@@ -2,6 +2,9 @@
 
 ## commons (development version)
 
+- Adjacent code cells in a document share one “Code” fold, in the drawer
+  and in shared copies.
+
 - [`trajectory_read()`](https://posit-dev.github.io/commons/r/dev/reference/trajectory_read.md)
   now refuses a project’s deployment record unless it names
   `CONNECT_SERVER` or, when that is unset, a server registered with
