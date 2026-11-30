@@ -593,6 +593,7 @@ strip_navigation_tags <- function(html) {
 # in place, since the view patches pieces by index. Code inside a fold is
 # escaped, so `</details>` only ever closes one.
 merge_code_folds <- function(html) {
+  # Matches the markup of the `source` hook in `inst/worker/worker.R`.
   fold <- "<details class=\"commons-code\"><summary>Code</summary>"
   leading <- paste0("(?s)^\\s*", fold, "((?:(?!</details>).)*)</details>\\s*")
   trailing <- paste0("(?s)", fold, "(?:(?!</details>).)*</details>\\s*$")
@@ -601,11 +602,11 @@ merge_code_folds <- function(html) {
     if (!is.na(previous) && grepl(leading, html[[i]], perl = TRUE)) {
       code <- regmatches(html[[i]], regexec(leading, html[[i]], perl = TRUE))[[1]][[2]]
       html[[i]] <- sub(leading, "", html[[i]], perl = TRUE)
-      html[[previous]] <- sub(
-        "</details>\\s*$",
-        paste0(code, "</details>\n"),
-        html[[previous]],
-        perl = TRUE
+      # Pasted rather than passed to `sub()`, which would read backslashes in the code.
+      html[[previous]] <- paste0(
+        sub("</details>\\s*$", "", html[[previous]], perl = TRUE),
+        code,
+        "</details>\n"
       )
     }
     if (!nzchar(trimws(html[[i]]))) {
