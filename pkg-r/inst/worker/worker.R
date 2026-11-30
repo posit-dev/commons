@@ -699,6 +699,7 @@ worker_knit_init <- function(dir) {
   # follows directly, such as a plot, is read as part of the HTML block.
   knitr::knit_hooks$set(
     source = function(x, options) {
+      # `merge_code_folds()` matches this markup to merge adjacent folds.
       paste0(
         "\n<details class=\"commons-code\"><summary>Code</summary>\n\n```r\n",
         paste(x, collapse = "\n"),
