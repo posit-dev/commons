@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 import warnings
 import weakref
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -46,7 +47,17 @@ from ._prompt import (
 from ._provenance import collect_appended_tags, derive_provenance_tag, provenance_aside
 from ._reminders import append_restored_conversation_reminder, append_turn_reminder
 from ._run_python import run_python_description, run_python_tools
+from ._semantic_models import semantic_registry
 from ._tools import FirstTouch, ToolContext, build_commons_tools
+from ._tracing import (
+    as_current,
+    check_trajectory_arguments,
+    commons_span,
+    enable_trajectory_tracing,
+    record_provenance_span,
+    start_turn_span,
+    trajectory_user,
+)
 
 __all__ = ["Commons"]
 
@@ -62,6 +73,9 @@ STOP_POLL_INTERVAL = 0.1
 
 # Frozen and empty, so every agent built without a semantic layer can share it.
 _NO_MEASURES = semantic_layer()
+
+
+logger = logging.getLogger(__name__)
 
 
 class Commons(Chat[Any, Any]):
@@ -102,7 +116,24 @@ class Commons(Chat[Any, Any]):
     limited checks instead. Warning! These checks are not intended to be a
     security boundary.
 
+    `log` requests trajectory capture with OpenTelemetry (default `False`).
+    It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
+    without it. On Posit Connect, the agent warns when the server cannot
+    record trajectories, and turns on the content's Content Observability
+    setting when the process is not yet traced. Connect must be >= 2026.09.0,
+    with `OpenTelemetry.Enabled` and `OpenTelemetry.AllowContentInstrumentation`
+    set to `true` by a server administrator. Elsewhere, the agent records only
+    when a tracer provider is already installed. Logging also records the
+    authenticated Shiny session user, when Connect supplies one, for
+    attribution. `share_with` is a sequence of Connect usernames granted
+    access to this content's trajectories once logging is live. Reading
+    traces needs editor-level access, so the named users are added as
+    collaborators on the content, which is a wider grant than trace access.
+    They need an account that can publish. `share_with` applies only when
+    `log=True`.
+
     Construction raises a TypeError if `client` is not a `chatlas.Chat`, if
+    `log` is not a bool, if `share_with` is not a sequence of strings, if
     an entry of `data_sources` is not a `DataSource`, or if a layer is not
     the layer its argument claims; a ValueError if `data_sources` names no
     source, a measure asks for an injection no named source can fill, or
@@ -120,6 +151,8 @@ class Commons(Chat[Any, Any]):
         *,
         instructions: str | None = None,
         network: Literal["none", "full"] = "none",
+        log: bool = False,
+        share_with: Sequence[str] | None = None,
     ) -> None:
         if not isinstance(client, Chat):
             raise TypeError(
@@ -145,74 +178,94 @@ class Commons(Chat[Any, Any]):
                 f"{type(semantic_layer).__name__}."
             )
         check_instructions(instructions)
-        # Built here so a host that cannot sandbox the session fails now,
-        # before any model asks to run code. The process starts on first use.
-        worker = Worker(
-            network=network,
-            measure_sources=list(semantic_layer.source_text.values()),
-        )
-
-        # Share the provider, which knows the chosen model; shallow-copy
-        # the chat kwargs so later changes don't cross between the two.
-        super().__init__(
-            provider=client.provider, kwargs_chat=copy.copy(client.kwargs_chat)
-        )
-        # chatlas never generates one, so an id the caller chose is explicitly kept
-        self.conversation_id = client.conversation_id
-        _carry_model_params(self, client)
-
-        self._sources = sources
-        self._context_layer = augment_context_layer(context_layer, sources.values())
-        self._definitions = build_registry(sources)
-        self._measures = semantic_layer.measures
-        # The injectables side stays here because it is the only part that
-        # knows what a DataSource is: a measure asks for a source by name and
-        # receives whatever that source is queried through.
-        self._injections = resolve_injections(
-            self._measures, _measure_injectables(data_sources, sources)
-        )
-        self._first_touch = FirstTouch()
-        self._handles = HandleStore()
-        self._citation_request = CitationRequest()
-        self._corpus = build_citation_corpus(
-            self._context_layer, self._measures.values(), sources
-        )
-        self._restore_reminder_pending = False
-
-        context = ToolContext(
-            sources=sources,
-            measures=self._measures,
-            definitions=self._definitions,
-            context_layer=self._context_layer,
-            handles=self._handles,
-            citation_request=self._citation_request,
-            injections=self._injections,
-            first_touch=self._first_touch,
-        )
-        tools = build_commons_tools(context)
-        self._python = WorkerThread(worker)
-        # Close the session's process and thread when the agent is
-        # collected or the interpreter exits. The callback names only the
-        # WorkerThread, so the finalizer never keeps the agent alive.
-        weakref.finalize(self, self._python.close)
-        self._run_python, self._run_python_sync = run_python_tools(
-            self._python,
-            context,
-            run_python_description(
-                [tool.name for tool in tools],
-                has_measures=bool(self._measures),
+        check_trajectory_arguments(log, share_with)
+        definitions = build_registry(sources)
+        semantic = semantic_registry(sources)
+        with commons_span(
+            "commons_agent_create",
+            {
+                "commons.agent.n_data_sources": len(sources),
+                "commons.agent.has_context_layer": context_layer is not None,
+                "commons.agent.n_measures": len(semantic_layer.measures),
+                "commons.agent.n_definitions": len(definitions.records),
+                "commons.agent.n_semantic_members": len(semantic.members),
+                "commons.agent.n_calculations": len(semantic.calculations),
+            },
+        ):
+            # Built here so a host that cannot sandbox the session fails now,
+            # before any model asks to run code. The process starts on first use.
+            worker = Worker(
                 network=network,
-            ),
-            network,
-        )
-        tools.append(self._run_python)
-        self.set_tools(list(tools))
-        self.system_prompt = _system_prompt(
-            sources,
-            self._definitions,
-            instructions=instructions,
-            tools=tools,
-            model=self.model,
+                measure_sources=list(semantic_layer.source_text.values()),
+            )
+
+            # Share the provider, which knows the chosen model; shallow-copy
+            # the chat kwargs so later changes don't cross between the two.
+            super().__init__(
+                provider=client.provider, kwargs_chat=copy.copy(client.kwargs_chat)
+            )
+            # chatlas never generates one, so an id the caller chose is explicitly kept
+            self.conversation_id = client.conversation_id
+            _carry_model_params(self, client)
+
+            self._sources = sources
+            self._context_layer = augment_context_layer(context_layer, sources.values())
+            self._definitions = definitions
+            self._measures = semantic_layer.measures
+            # The injectables side stays here because it is the only part that
+            # knows what a DataSource is: a measure asks for a source by name and
+            # receives whatever that source is queried through.
+            self._injections = resolve_injections(
+                self._measures, _measure_injectables(data_sources, sources)
+            )
+            self._first_touch = FirstTouch()
+            self._handles = HandleStore()
+            self._citation_request = CitationRequest()
+            self._corpus = build_citation_corpus(
+                self._context_layer, self._measures.values(), sources
+            )
+            self._restore_reminder_pending = False
+
+            context = ToolContext(
+                sources=sources,
+                measures=self._measures,
+                definitions=self._definitions,
+                context_layer=self._context_layer,
+                handles=self._handles,
+                citation_request=self._citation_request,
+                injections=self._injections,
+                first_touch=self._first_touch,
+            )
+            tools = build_commons_tools(context)
+            self._python = WorkerThread(worker)
+            # Close the session's process and thread when the agent is
+            # collected or the interpreter exits. The callback names only the
+            # WorkerThread, so the finalizer never keeps the agent alive.
+            weakref.finalize(self, self._python.close)
+            self._run_python, self._run_python_sync = run_python_tools(
+                self._python,
+                context,
+                run_python_description(
+                    [tool.name for tool in tools],
+                    has_measures=bool(self._measures),
+                    network=network,
+                ),
+                network,
+            )
+            tools.append(self._run_python)
+            self.set_tools(list(tools))
+            self.system_prompt = _system_prompt(
+                sources,
+                self._definitions,
+                instructions=instructions,
+                tools=tools,
+                model=self.model,
+            )
+
+        # After construction succeeds, so a failure has changed nothing on
+        # Connect, and outside the setup span, which times only the build.
+        self._tracing = enable_trajectory_tracing(
+            log=log, share_with=share_with, stacklevel=_CALLER
         )
 
     def __repr__(self) -> str:
@@ -252,11 +305,15 @@ class Commons(Chat[Any, Any]):
         swap = any(tool.name == EXECUTION_TOOL for tool in self.get_tools())
         if swap:
             self.register_tool(self._run_python_sync, force=True)
+        turn = start_turn_span(trajectory_user()) if self._tracing else None
         try:
-            response = super().chat(
-                *inputs, echo=echo, stream=stream, kwargs=kwargs
-            )
+            with as_current(turn):
+                response = super().chat(
+                    *inputs, echo=echo, stream=stream, kwargs=kwargs
+                )
         finally:
+            if turn is not None:
+                turn.end()
             if swap:
                 self.register_tool(self._run_python, force=True)
         self._consume_restore_reminder(was_pending)
@@ -300,7 +357,9 @@ class Commons(Chat[Any, Any]):
             kwargs=kwargs,
             controller=controller,
         )
-        return self._projected(raw, from_index, was_pending, controller)
+        # Read now: the stream is pulled outside the session that asked.
+        user = trajectory_user() if self._tracing else None
+        return self._projected(raw, from_index, was_pending, controller, user)
 
     # Citations are always projected, so reserved model markup cannot reach
     # the browser whatever the display layer does with the stream.
@@ -310,45 +369,69 @@ class Commons(Chat[Any, Any]):
         from_index: int,
         was_pending: bool,
         controller: StreamController | None = None,
+        user: str | None = None,
     ) -> AsyncGenerator[str | Content, None]:
-        scanner = CitationScanner(self._corpus)
-        # chatlas checks the controller only between chunks, so a running
-        # run_python call would otherwise finish before a stop takes effect.
-        watch = (
-            asyncio.ensure_future(self._stop_python_when(controller))
-            if controller is not None
-            else None
-        )
+        # `raw` is the stream chatlas returns, before citation projection.
+        turn = start_turn_span(user) if self._tracing else None
         try:
-            async for chunk in raw:
-                # A provider's structured content passes through untouched;
-                # only the model's own text can carry the reserved dialect.
-                if not isinstance(chunk, str):
-                    yield chunk
-                    continue
-                projected = scanner.feed(chunk)
-                if projected:
-                    yield projected
+            scanner = CitationScanner(self._corpus)
+            # chatlas checks the controller only between chunks, so a running
+            # run_python call would otherwise finish before a stop takes effect.
+            watch = (
+                asyncio.ensure_future(self._stop_python_when(controller))
+                if controller is not None
+                else None
+            )
+            try:
+                while True:
+                    # chatlas starts its spans on the first pull of `raw`,
+                    # under whatever is current then. The turn span is current
+                    # only while `raw` is pulled: this generator's body runs in
+                    # whichever context pulls it, so a span attached across a
+                    # `yield` could be detached in another.
+                    with as_current(turn):
+                        try:
+                            chunk = await anext(raw)
+                        except StopAsyncIteration:
+                            break
+                    # A provider's structured content passes through untouched;
+                    # only the model's own text can carry the reserved dialect.
+                    if not isinstance(chunk, str):
+                        yield chunk
+                        continue
+                    projected = scanner.feed(chunk)
+                    if projected:
+                        yield projected
+            finally:
+                if watch is not None:
+                    watch.cancel()
+                # A consumer that walks away early without cancelling still
+                # closes the provider's stream.
+                await raw.aclose()
+
+            self._consume_restore_reminder(was_pending)
+
+            tail = scanner.finish()
+            if tail:
+                yield tail
+
+            tag = derive_provenance_tag(
+                collect_appended_tags(self.get_turns(), from_index),
+                scanner.any_verified,
+            )
+            if turn is not None:
+                try:
+                    record_provenance_span(turn, tag, scanner.candidates)
+                except Exception:
+                    # Telemetry must not cost the user the answer.
+                    logger.debug("Recording the provenance span failed", exc_info=True)
+
+            aside = provenance_aside(tag)
+            if aside:
+                yield aside
         finally:
-            if watch is not None:
-                watch.cancel()
-            # A consumer that walks away early without cancelling still
-            # closes the provider's stream.
-            await raw.aclose()
-
-        self._consume_restore_reminder(was_pending)
-
-        tail = scanner.finish()
-        if tail:
-            yield tail
-
-        tag = derive_provenance_tag(
-            collect_appended_tags(self.get_turns(), from_index),
-            scanner.any_verified,
-        )
-        aside = provenance_aside(tag)
-        if aside:
-            yield aside
+            if turn is not None:
+                turn.end()
 
     async def _stop_python_when(self, controller: StreamController) -> None:
         """Stop the Python session's calls once ``controller`` is cancelled."""
@@ -396,8 +479,16 @@ class Commons(Chat[Any, Any]):
         Failures propagate: a direct call is typically warming caches ahead
         of a deployment, so a cold cache should fail the deploy.
         """
-        if self._context_layer is not None:
-            self._context_layer.prewarm()
+        layer = self._context_layer
+        if layer is not None and layer.docs:
+            with commons_span(
+                "commons_context_prewarm",
+                {
+                    "commons.context.n_docs": len(layer.docs),
+                    "commons.context.cache_hit": layer._is_built(),
+                },
+            ):
+                layer.prewarm()
         for source in self._sources.values():
             source.ensure_loaded()
 
@@ -438,8 +529,8 @@ class Commons(Chat[Any, Any]):
             self._restore_reminder_pending = False
 
 
-# Called straight from __init__, so one stacklevel reaches whoever built the
-# agent from every warning below.
+# The stacklevel that reaches whoever built the agent, from a function called
+# straight from __init__: the warnings below, and trajectory logging setup.
 _CALLER = 3
 
 

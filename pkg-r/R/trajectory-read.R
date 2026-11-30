@@ -16,8 +16,8 @@
 #'     rsconnect, the deployed content's traces; otherwise, the local trace
 #'     directory that [agent()] writes to.
 #'   * A Connect content GUID, a content URL (`.../content/<guid>/`), a
-#'     vanity URL (`.../content/<name>/`), or a dashboard URL
-#'     (`.../connect/#/apps/<guid>/`).
+#'     vanity URL written as `<server>/content/<name>/` for content at
+#'     `<server>/<name>/`, or a dashboard URL (`.../connect/#/apps/<guid>/`).
 #'   * A directory of OTLP NDJSON trace files (`trace-*.jsonl`).
 #' @param ... These dots are for future extensions and must be empty.
 #' @param n Keep only the `n` most recent conversations, after `from`/`to`
@@ -27,7 +27,10 @@
 #'   string in a standard format like `"2026-07-22"` or
 #'   `"2026-07-22 14:30:00"`; dates and strings are interpreted in local
 #'   time. A conversation that continues past `to` is returned with its
-#'   history as of `to`.
+#'   history as of `to`. A conversation that started before `from` is
+#'   returned with the history its latest call in the window recorded, and
+#'   its exchanges take provenance only from calls in the window, so an
+#'   exchange answered only before `from` has no record.
 #'
 #' @details
 #' Reading traces from Connect requires the `CONNECT_API_KEY` environment
@@ -35,7 +38,8 @@
 #' URL, the project's deployment record, or the sole Connect server registered
 #' with rsconnect), and editor-level access to the content: you must own it or
 #' be a collaborator. See the `share_with` argument of
-#' [agent()].
+#' [agent()]. A deployment record is used only when it names `CONNECT_SERVER`
+#' or, if that is unset, a server registered with rsconnect.
 #'
 #' @return A list of conversations, named by conversation id and ordered
 #'   oldest-first. Each conversation is a list with a `turns` field containing
@@ -317,8 +321,10 @@ trajectory_guid_server <- function(call = rlang::caller_env()) {
     return(server)
   }
 
-  deployment <- find_rsconnect_deployment()
+  # The GUID names the content, so which record is read needs no notice.
+  deployment <- find_rsconnect_deployment(quiet = TRUE)
   if (!is.null(deployment)) {
+    check_record_server(deployment, call)
     return(deployment$server)
   }
 
@@ -374,6 +380,7 @@ resolve_default_source <- function(call = rlang::caller_env()) {
 
   deployment <- find_rsconnect_deployment()
   if (!is.null(deployment)) {
+    check_record_server(deployment, call)
     return(list(
       kind = "connect",
       guid = deployment$guid,
@@ -405,8 +412,13 @@ content_url_guid <- function(x) {
   if (!grepl("^https?://", x)) {
     return(NULL)
   }
+  # Drop the query, but keep the fragment, where a dashboard URL names the GUID.
+  x <- sub("\\?[^#]*", "", x)
   guid <- "([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})"
-  match <- regmatches(x, regexec(paste0("^(.*?)/content/", guid), x))[[1]]
+  match <- regmatches(
+    x,
+    regexec(paste0("^(.*?)(?:/__api__/v1)?/content/", guid), x)
+  )[[1]]
   if (length(match) > 0) {
     return(list(server = match[2], guid = match[3]))
   }
@@ -435,8 +447,11 @@ content_vanity_url <- function(x) {
 }
 
 # Find the project's Connect deployment record (written by rsconnect under
-# rsconnect/). The record's `url` field carries the content GUID.
-find_rsconnect_deployment <- function(dir = getwd()) {
+# rsconnect/). The record's `url` field has the content GUID. Records whose
+# server is trusted, as check_record_server() decides, are preferred to the
+# others. With several records naming more than one deployment, reports which
+# one is read unless `quiet`.
+find_rsconnect_deployment <- function(dir = getwd(), quiet = FALSE) {
   files <- rsconnect_record_files(dir)
   if (length(files) == 0) {
     return(NULL)
@@ -447,20 +462,84 @@ find_rsconnect_deployment <- function(dir = getwd()) {
     return(NULL)
   }
 
-  if (length(deployments) > 1) {
-    mtimes <- vapply(
-      deployments,
-      function(dep) as.numeric(file.mtime(dep$file)),
-      numeric(1)
-    )
-    deployments <- deployments[order(mtimes, decreasing = TRUE)]
+  mtimes <- vapply(
+    deployments,
+    function(dep) as.numeric(file.mtime(dep$file)),
+    numeric(1)
+  )
+  deployments <- deployments[order(mtimes, decreasing = TRUE)]
+  servers <- vapply(
+    deployments,
+    function(dep) deployment_server_key(dep$server),
+    character(1)
+  )
+  preferred <- servers %in% trusted_server_keys()
+  chosen <- deployments[[if (any(preferred)) which(preferred)[[1]] else 1]]
+
+  keys <- paste(vapply(deployments, `[[`, character(1), "guid"), servers)
+  if (!quiet && length(unique(keys)) > 1) {
+    suffix <- ""
+    if (any(preferred) && !all(preferred)) {
+      suffix <- if (nzchar(Sys.getenv("CONNECT_SERVER"))) {
+        " that names CONNECT_SERVER"
+      } else {
+        " that names a registered Connect server"
+      }
+    }
     cli::cli_inform(
-      "Reading trajectories for the most recent deployment,
-       {.val {deployments[[1]]$name}} on {.url {deployments[[1]]$server}}."
+      "Reading trajectories for {.val {chosen$name}} ({chosen$guid}) on
+       {.url {chosen$server}}, from the most recently modified deployment
+       record{suffix}."
     )
   }
 
-  deployments[[1]]
+  chosen
+}
+
+# A record chooses where CONNECT_API_KEY is sent, so a project's record may
+# send it only to CONNECT_SERVER, or, when that is unset, to a Connect server
+# registered with rsconnect.
+check_record_server <- function(deployment, call = rlang::caller_env()) {
+  if (deployment_server_key(deployment$server) %in% trusted_server_keys()) {
+    return(invisible())
+  }
+  record <- deployment$server
+  server <- Sys.getenv("CONNECT_SERVER")
+  reason <- if (nzchar(server)) {
+    "which is not {.envvar CONNECT_SERVER} ({.url {server}})."
+  } else {
+    "which is not a registered Connect server, and {.envvar CONNECT_SERVER}
+     is not set."
+  }
+  cli::cli_abort(
+    c(
+      paste(
+        "The deployment record {.file {deployment$file}} names the Connect
+         server {.url {record}},",
+        reason
+      ),
+      i = "To read trajectories from {.url {record}}, set
+           {.envvar CONNECT_SERVER} and {.envvar CONNECT_API_KEY} for that
+           server."
+    ),
+    call = call
+  )
+}
+
+trusted_server_keys <- function() {
+  server <- Sys.getenv("CONNECT_SERVER")
+  servers <- if (nzchar(server)) server else registered_connect_servers()
+  vapply(servers, deployment_server_key, character(1), USE.NAMES = FALSE)
+}
+
+# A server URL's scheme and host are case-insensitive; the rest of it is not.
+deployment_server_key <- function(server) {
+  server <- sub("/+(__api__/*)?$", "", server)
+  parts <- regmatches(server, regexec("^([^:/]+://[^/?#]*)(.*)$", server))[[1]]
+  if (length(parts) == 0) {
+    return(server)
+  }
+  paste0(tolower(parts[[2]]), parts[[3]])
 }
 
 # Walk a few levels down looking for rsconnect/ directories rather than

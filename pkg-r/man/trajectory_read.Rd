@@ -14,8 +14,8 @@ content's own traces; in a project that has been deployed with
 rsconnect, the deployed content's traces; otherwise, the local trace
 directory that \code{\link[=agent]{agent()}} writes to.
 \item A Connect content GUID, a content URL (\verb{.../content/<guid>/}), a
-vanity URL (\verb{.../content/<name>/}), or a dashboard URL
-(\verb{.../connect/#/apps/<guid>/}).
+vanity URL written as \verb{<server>/content/<name>/} for content at
+\verb{<server>/<name>/}, or a dashboard URL (\verb{.../connect/#/apps/<guid>/}).
 \item A directory of OTLP NDJSON trace files (\verb{trace-*.jsonl}).
 }}
 
@@ -29,7 +29,10 @@ filtering. \code{NULL} (the default) keeps all of them.}
 string in a standard format like \code{"2026-07-22"} or
 \code{"2026-07-22 14:30:00"}; dates and strings are interpreted in local
 time. A conversation that continues past \code{to} is returned with its
-history as of \code{to}.}
+history as of \code{to}. A conversation that started before \code{from} is
+returned with the history its latest call in the window recorded, and
+its exchanges take provenance only from calls in the window, so an
+exchange answered only before \code{from} has no record.}
 }
 \value{
 A list of conversations, named by conversation id and ordered
@@ -56,7 +59,8 @@ variable (and \code{CONNECT_SERVER}, when the server can't be inferred from the
 URL, the project's deployment record, or the sole Connect server registered
 with rsconnect), and editor-level access to the content: you must own it or
 be a collaborator. See the \code{share_with} argument of
-\code{\link[=agent]{agent()}}.
+\code{\link[=agent]{agent()}}. A deployment record is used only when it names \code{CONNECT_SERVER}
+or, if that is unset, a server registered with rsconnect.
 }
 \examples{
 \dontrun{

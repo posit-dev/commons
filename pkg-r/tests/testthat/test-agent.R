@@ -396,7 +396,9 @@ test_that("prewarm() propagates failures", {
   expect_error(agent$prewarm(), "index build exploded")
 })
 
-test_that("prewarm() records a cache-miss build and its own span", {
+# The shared setup-span fixture covers the in-memory build. Only R has an
+# on-disk context cache, so its persistent build is checked here.
+test_that("prewarm() with an on-disk cache records a persistent store build", {
   # requires duckdb extensions via ragnar (#400)
   skip_on_cran()
   skip_if_not_installed("otelsdk")
@@ -408,34 +410,11 @@ test_that("prewarm() records a cache-miss build and its own span", {
   agent <- test_agent(context_layer = context_layer(files = path))
 
   recorded <- otelsdk::with_otel_record(agent$prewarm())
-  names <- vapply(recorded$traces, `[[`, character(1), "name")
-  expect_true("commons_context_store_build" %in% names)
-
-  build_span <- recorded$traces[[which(names == "commons_context_store_build")]]
-  expect_equal(build_span$attributes[["commons.context.n_docs"]], 1L)
-
-  prewarm_span <- recorded$traces[[which(names == "commons_context_prewarm")]]
-  expect_equal(prewarm_span$attributes[["commons.context.n_docs"]], 1L)
-  expect_equal(prewarm_span$attributes[["commons.context.cache_hit"]], FALSE)
-})
-
-test_that("prewarm() records a cache hit without a build span", {
-  # requires duckdb extensions via ragnar (#400)
-  skip_on_cran()
-  skip_if_not_installed("otelsdk")
-  withr::local_options(commons.context_cache = withr::local_tempdir())
-
-  path <- withr::local_tempfile(fileext = ".md")
-  writeLines(c("# Revenue", "", "Revenue means booked revenue."), path)
-  agent <- test_agent(context_layer = context_layer(files = path))
-  agent$prewarm()
-
-  recorded <- otelsdk::with_otel_record(agent$prewarm())
-  names <- vapply(recorded$traces, `[[`, character(1), "name")
-  expect_false("commons_context_store_build" %in% names)
-
-  prewarm_span <- recorded$traces[[which(names == "commons_context_prewarm")]]
-  expect_equal(prewarm_span$attributes[["commons.context.cache_hit"]], TRUE)
+  span_names <- vapply(recorded$traces, `[[`, character(1), "name")
+  build_span <- recorded$traces[[which(
+    span_names == "commons_context_store_build"
+  )]]
+  expect_true(build_span$attributes[["commons.context.persistent"]])
 })
 
 test_that("prewarm() warms board pins in the background without loading them", {
@@ -498,16 +477,6 @@ test_that("a measure injected a board source loads its pins when it runs", {
   )
   expect_match(res@value, "3")
   expect_equal(DBI::dbListTables(data_source_state(src)$con), "orders")
-})
-
-test_that("agent() records an agent-creation span", {
-  skip_if_not_installed("otelsdk")
-
-  recorded <- otelsdk::with_otel_record(test_agent())
-  names <- vapply(recorded$traces, `[[`, character(1), "name")
-  span <- recorded$traces[[which(names == "commons_agent_create")]]
-  expect_equal(span$attributes[["commons.agent.n_data_sources"]], 1L)
-  expect_equal(span$attributes[["commons.agent.has_context_layer"]], FALSE)
 })
 
 # Split a real ellmer response inside reserved markup to test chunk invariance.
@@ -700,7 +669,7 @@ test_that("stream_async preserves structured provider content", {
   expect_identical(chunks[[3]]@text, "after.")
 })
 
-test_that("stream_async records provenance at span creation and completion", {
+test_that("stream_async records provenance on a child of the turn span", {
   skip_if_not_installed("otelsdk")
   withr::local_envvar(
     OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = "true"
@@ -725,7 +694,9 @@ test_that("stream_async records provenance at span creation and completion", {
   names <- vapply(recorded$traces, `[[`, character(1), "name")
   span <- recorded$traces[[which(names == "commons_conversation_turn")]]
   provenance_span <- recorded$traces[[which(names == "commons_provenance")]]
-  expect_identical(span$attributes[["commons.provenance.tag"]], "B")
+  contract <- shared_fixture("traces")$provenance
+  expect_null(span$attributes[[contract$tag_attribute]])
+  expect_null(span$attributes[[contract$candidates_attribute]])
   expect_identical(
     provenance_span$attributes[["commons.provenance.tag"]],
     "B"
@@ -805,7 +776,7 @@ test_that("a trusted-only agent streams no provenance or citation markers", {
   )))
 
   names <- vapply(recorded$traces, `[[`, character(1), "name")
-  spans <- recorded$traces[names == "commons_conversation_turn"]
+  spans <- recorded$traces[names == "commons_provenance"]
   expect_length(spans, 2)
   for (span in spans) {
     expect_identical(span$attributes[["commons.provenance.tag"]], "A")

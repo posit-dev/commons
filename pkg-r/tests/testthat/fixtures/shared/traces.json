@@ -53,5 +53,157 @@
         "after": "yes"
       }
     ]
+  },
+  "setup_spans": {
+    "description": "The spans each package records while it sets up, whether or not trajectory logging is on. Span and attribute names are visible to anyone who reads a trace store. Each scenario names a setup both suites know how to run; a span recorded by it must have exactly the listed attributes, and a span named in `absent` must not be recorded. Sources have two tables, `orders` and `customers`. The context layer has two documents and no on-disk cache; `context prewarm cache hit` records the second of two prewarms. In `agent create`, the agent has one source, the context layer, and no semantic layer or dictionary. In `agent create with measures`, it has no context layer, one measure, and one source whose dictionary declares two definitions on `orders`. Semantic members and calculations come only from warehouse semantic views, so no scenario here has any.",
+    "scenarios": [
+      {
+        "name": "frames source",
+        "spans": [
+          { "name": "commons_data_source_create", "attributes": { "commons.data_source.kind": "frames" } },
+          { "name": "commons_data_source_load_frames", "attributes": { "commons.data_source.n_tables": 2 } }
+        ]
+      },
+      {
+        "name": "connection source",
+        "spans": [
+          { "name": "commons_data_source_create", "attributes": { "commons.data_source.kind": "connection" } },
+          { "name": "commons_data_source_list_tables", "attributes": { "commons.data_source.n_tables": 2 } }
+        ]
+      },
+      {
+        "name": "board source",
+        "spans": [
+          { "name": "commons_data_source_create", "attributes": { "commons.data_source.kind": "board" } },
+          { "name": "commons_data_source_list_pins", "attributes": { "commons.data_source.n_tables": 2 } }
+        ],
+        "absent": ["commons_data_source_read_board"]
+      },
+      {
+        "name": "board read",
+        "spans": [
+          { "name": "commons_data_source_read_board", "attributes": { "commons.data_source.n_tables": 2 } }
+        ]
+      },
+      {
+        "name": "context search",
+        "spans": [
+          { "name": "commons_context_store_build", "attributes": { "commons.context.n_docs": 2, "commons.context.persistent": false } }
+        ]
+      },
+      {
+        "name": "context prewarm",
+        "spans": [
+          { "name": "commons_context_prewarm", "attributes": { "commons.context.n_docs": 2, "commons.context.cache_hit": false } },
+          { "name": "commons_context_store_build", "attributes": { "commons.context.n_docs": 2, "commons.context.persistent": false } }
+        ]
+      },
+      {
+        "name": "context prewarm cache hit",
+        "spans": [
+          { "name": "commons_context_prewarm", "attributes": { "commons.context.n_docs": 2, "commons.context.cache_hit": true } }
+        ],
+        "absent": ["commons_context_store_build"]
+      },
+      {
+        "name": "agent create",
+        "spans": [
+          {
+            "name": "commons_agent_create",
+            "attributes": {
+              "commons.agent.n_data_sources": 1,
+              "commons.agent.has_context_layer": true,
+              "commons.agent.n_measures": 0,
+              "commons.agent.n_definitions": 0,
+              "commons.agent.n_semantic_members": 0,
+              "commons.agent.n_calculations": 0
+            }
+          }
+        ]
+      },
+      {
+        "name": "agent create with measures",
+        "spans": [
+          {
+            "name": "commons_agent_create",
+            "attributes": {
+              "commons.agent.n_data_sources": 1,
+              "commons.agent.has_context_layer": false,
+              "commons.agent.n_measures": 1,
+              "commons.agent.n_definitions": 2,
+              "commons.agent.n_semantic_members": 0,
+              "commons.agent.n_calculations": 0
+            }
+          }
+        ]
+      },
+      {
+        "name": "chat server",
+        "spans": [
+          { "name": "commons_server_start", "attributes": { "commons.server.id": "chat" } }
+        ]
+      }
+    ]
+  },
+  "conversation_turn": {
+    "description": "The span each package opens around one turn when trajectory logging is live. The turn's chat spans descend from it. It records the authenticated session user when there is one, set when the span starts. `session_user` is what the session reports; `module` true means the turn runs in a Shiny module's scope of that session, which reports the same user. `recorded` null means the attribute is absent.",
+    "span": "commons_conversation_turn",
+    "user_attribute": "commons.connect.user",
+    "conversation_attribute": "gen_ai.conversation.id",
+    "user_cases": [
+      { "name": "no session", "session": false, "recorded": null },
+      { "name": "an anonymous session", "session_user": null, "recorded": null },
+      { "name": "an empty user", "session_user": "", "recorded": null },
+      { "name": "a user that is not a string", "session_user": 1, "recorded": null },
+      { "name": "several users", "session_user": ["alice", "bob"], "recorded": null },
+      { "name": "an authenticated user", "session_user": "alice", "recorded": "alice" },
+      { "name": "a module session", "session_user": "alice", "module": true, "recorded": "alice" }
+    ]
+  },
+  "provenance": {
+    "description": "The span each package records once per completed answer when trajectory logging is live, as a child of the turn span, with both attributes set when the span starts. The turn span records neither attribute. The tag attribute is absent when the answer has no provenance tag. The candidates attribute is a JSON string: each package serializes `decisions` and the parsed result must equal `expected`.",
+    "span": "commons_provenance",
+    "tag_attribute": "commons.provenance.tag",
+    "candidates_attribute": "commons.citation.candidates",
+    "tag_cases": [
+      { "name": "no tag", "tag": null, "recorded": null },
+      { "name": "a tag", "tag": "B", "recorded": "B" }
+    ],
+    "candidates_cases": [
+      { "name": "no citations", "decisions": [], "expected": [] },
+      {
+        "name": "an accepted citation names its source",
+        "decisions": [{ "quote": "Orders are one row per placed order.", "status": "accepted", "label": "orders notes", "kind": "prose" }],
+        "expected": [{ "quote": "Orders are one row per placed order.", "status": "accepted", "label": "orders notes", "kind": "prose" }]
+      },
+      {
+        "name": "a rejected citation has no source",
+        "decisions": [{ "quote": "Orders are perfect.", "status": "rejected" }],
+        "expected": [{ "quote": "Orders are perfect.", "status": "rejected" }]
+      },
+      {
+        "name": "a malformed body has no quote",
+        "decisions": [{ "quote": null, "status": "malformed" }],
+        "expected": [{ "quote": null, "status": "malformed" }]
+      },
+      {
+        "name": "decisions keep their order",
+        "decisions": [{ "quote": "b", "status": "rejected" }, { "quote": "a", "status": "rejected" }],
+        "expected": [{ "quote": "b", "status": "rejected" }, { "quote": "a", "status": "rejected" }]
+      }
+    ]
+  },
+  "file_naming": {
+    "description": "The file names `trajectory_read()` reads in a trace directory when `OTEL_EXPORTER_OTLP_TRACES_FILE` is unset, so a writer must use a name marked `read`. `trace-latest.jsonl` is skipped because it is a hard link to the newest numbered file, which is already read. R's otelsdk numbers its files from `trace-0.jsonl`.",
+    "cases": [
+      { "file": "trace.jsonl", "read": true },
+      { "file": "trace-0.jsonl", "read": true },
+      { "file": "trace-1.jsonl", "read": true },
+      { "file": "trace-12.jsonl", "read": true },
+      { "file": "trace-latest.jsonl", "read": false },
+      { "file": "trace-1.jsonl.bak", "read": false },
+      { "file": "spans.jsonl", "read": false },
+      { "file": "trace-1.json", "read": false }
+    ]
   }
 }

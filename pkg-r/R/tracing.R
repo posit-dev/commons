@@ -82,7 +82,7 @@ warn_if_connect_tracing_unsupported <- function() {
         settings$version,
         ", but trajectory logging requires Connect >= 2026.09.0."
       ),
-      i = "Please ask your server administration to upgrade."
+      i = "Please ask your server administrator to upgrade."
     ))
   } else if (identical(settings$allow_content_instrumentation, FALSE)) {
     cli::cli_warn(c(
@@ -145,7 +145,7 @@ commons_span_set_attribute <- function(span, name, value) {
   invisible(NULL)
 }
 
-# Connect can snapshot attributes when a span starts, before late mutations.
+# Both attributes are set as the span starts, where samplers can see them.
 record_provenance_span <- function(tag, decisions) {
   attributes <- list(
     "commons.citation.candidates" = jsonlite::toJSON(
