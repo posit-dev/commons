@@ -199,6 +199,8 @@ biodiversity <- data_source(
 )
 ```
 
+commons can use any DBI connection, but some features are available only for some databases. See the "Supported databases" section of `?data_source` for the list.
+
 ### Data dictionaries
 
 Data dictionaries provide structured, source-specific documentation for a data source. Use a data dictionary to specify what each table represents, column meanings and types, relationships between tables, glossary terms, and trusted `definitions`. commons supports the [`data-dict.yaml` specification](https://data-dict.tidyverse.org/).

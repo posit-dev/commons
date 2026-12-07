@@ -81,6 +81,35 @@ failure), the error surfaces at that first use and the read is retried
 on the next one.
 }
 }
+\section{Supported databases}{
+
+commons can use any DBI connection. The agent writes SQL for the connected
+database, and commons runs that SQL through the connection. Some features
+are available only for some databases:\tabular{lllll}{
+   Feature \tab DuckDB \tab Snowflake \tab Databricks \tab Other \cr
+   SQL queries \tab Yes \tab Yes \tab Yes \tab Yes \cr
+   \code{definitions} \tab Yes \tab Yes \tab Yes \tab No \cr
+   Semantic layer \tab No \tab Semantic views \tab Metric views \tab No \cr
+   \code{exclude} \tab No \tab Yes \tab Yes \tab No \cr
+   Identity check \tab No \tab Yes \tab Yes \tab No \cr
+}
+
+\itemize{
+\item \strong{SQL queries}: the agent queries tables with SQL.
+\item \strong{\code{definitions}}: commons compiles \code{definitions} from a data dictionary.
+See the \verb{Data dictionaries} section.
+\item \strong{Semantic layer}: commons imports the warehouse's semantic layer. See
+\code{vignette("commons")}.
+\item \strong{\code{exclude}}: the \code{exclude} argument omits objects by name.
+\item \strong{Identity check}: commons checks the connection's identity before it
+runs SQL the agent writes. See \code{vignette("governance")}.
+}
+
+Data frames and pins boards always use DuckDB. If a data dictionary
+declares \code{definitions} and the connection is to a database other than
+DuckDB, Snowflake, or Databricks, \code{data_source()} fails.
+}
+
 \section{Data dictionaries}{
 
 A data dictionary describes a data source's tables and columns: what each
