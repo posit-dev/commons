@@ -86,18 +86,28 @@ on the next one.
 commons can use any DBI connection. The agent writes SQL for the connected
 database, and commons runs that SQL through the connection. Some features
 are available only for some databases:\tabular{lllll}{
-   Feature \tab DuckDB \tab Snowflake \tab Databricks \tab Other databases \cr
-   The agent queries tables with SQL \tab Yes \tab Yes \tab Yes \tab Yes \cr
-   Compile \code{definitions} from a data dictionary (see the \verb{Data dictionaries} section) \tab Yes \tab Yes \tab Yes \tab No \cr
-   Import warehouse semantic layers (see \code{vignette("commons")}) \tab No \tab Semantic views \tab Metric views \tab No \cr
-   Omit objects by name with \code{exclude} \tab No \tab Yes \tab Yes \tab No \cr
-   Check the connection's identity before running SQL the agent writes (see \code{vignette("governance")}) \tab No \tab Yes \tab Yes \tab No \cr
+   Feature \tab DuckDB \tab Snowflake \tab Databricks \tab Other \cr
+   SQL queries \tab Yes \tab Yes \tab Yes \tab Yes \cr
+   \code{definitions} \tab Yes \tab Yes \tab Yes \tab No \cr
+   Semantic layer \tab No \tab Semantic views \tab Metric views \tab No \cr
+   \code{exclude} \tab No \tab Yes \tab Yes \tab No \cr
+   Identity check \tab No \tab Yes \tab Yes \tab No \cr
 }
 
+\itemize{
+\item \strong{SQL queries}: the agent queries tables with SQL.
+\item \strong{\code{definitions}}: commons compiles \code{definitions} from a data dictionary.
+See the \verb{Data dictionaries} section.
+\item \strong{Semantic layer}: commons imports the warehouse's semantic layer. See
+\code{vignette("commons")}.
+\item \strong{\code{exclude}}: the \code{exclude} argument omits objects by name.
+\item \strong{Identity check}: commons checks the connection's identity before it
+runs SQL the agent writes. See \code{vignette("governance")}.
+}
 
 Data frames and pins boards always use DuckDB. If a data dictionary
-declares \code{definitions} and the connection is to another database,
-\code{data_source()} fails.
+declares \code{definitions} and the connection is to a database other than
+DuckDB, Snowflake, or Databricks, \code{data_source()} fails.
 }
 
 \section{Data dictionaries}{

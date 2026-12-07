@@ -69,17 +69,26 @@
 #' database, and commons runs that SQL through the connection. Some features
 #' are available only for some databases:
 #'
-#' | Feature | DuckDB | Snowflake | Databricks | Other databases |
+#' | Feature | DuckDB | Snowflake | Databricks | Other |
 #' |---|---|---|---|---|
-#' | The agent queries tables with SQL | Yes | Yes | Yes | Yes |
-#' | Compile `definitions` from a data dictionary (see the `Data dictionaries` section) | Yes | Yes | Yes | No |
-#' | Import warehouse semantic layers (see `vignette("commons")`) | No | Semantic views | Metric views | No |
-#' | Omit objects by name with `exclude` | No | Yes | Yes | No |
-#' | Check the connection's identity before running SQL the agent writes (see `vignette("governance")`) | No | Yes | Yes | No |
+#' | SQL queries | Yes | Yes | Yes | Yes |
+#' | `definitions` | Yes | Yes | Yes | No |
+#' | Semantic layer | No | Semantic views | Metric views | No |
+#' | `exclude` | No | Yes | Yes | No |
+#' | Identity check | No | Yes | Yes | No |
+#'
+#' * **SQL queries**: the agent queries tables with SQL.
+#' * **`definitions`**: commons compiles `definitions` from a data dictionary.
+#'   See the `Data dictionaries` section.
+#' * **Semantic layer**: commons imports the warehouse's semantic layer. See
+#'   `vignette("commons")`.
+#' * **`exclude`**: the `exclude` argument omits objects by name.
+#' * **Identity check**: commons checks the connection's identity before it
+#'   runs SQL the agent writes. See `vignette("governance")`.
 #'
 #' Data frames and pins boards always use DuckDB. If a data dictionary
-#' declares `definitions` and the connection is to another database,
-#' `data_source()` fails.
+#' declares `definitions` and the connection is to a database other than
+#' DuckDB, Snowflake, or Databricks, `data_source()` fails.
 #'
 #' @section Data dictionaries:
 #' A data dictionary describes a data source's tables and columns: what each
