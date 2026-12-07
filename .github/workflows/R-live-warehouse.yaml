@@ -3,10 +3,10 @@ name: "R: Live warehouse tests"
 on:
   push:
     branches: [main]
-    paths: [pkg-r/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/workflows/R-live-warehouse.yaml]
+    paths: [pkg-r/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/scripts/databricks-workspace-active.py, .github/workflows/R-live-warehouse.yaml]
   workflow_dispatch:
   pull_request:
-    paths: [pkg-r/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/workflows/R-live-warehouse.yaml]
+    paths: [pkg-r/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/scripts/databricks-workspace-active.py, .github/workflows/R-live-warehouse.yaml]
 
 permissions:
   contents: read
@@ -66,6 +66,9 @@ jobs:
       - name: Check the configuration
         id: configured
         run: ../.github/scripts/live-warehouse-configured.sh '${{ matrix.backend }}'
+      - name: Check that the Databricks workspace is active
+        if: steps.configured.outputs.run == 'true' && matrix.backend == 'databricks'
+        run: python3 ../.github/scripts/databricks-workspace-active.py
 
       # Each driver installs where odbc::snowflake() and odbc::databricks()
       # look for it by default.
