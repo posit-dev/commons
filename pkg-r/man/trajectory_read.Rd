@@ -51,8 +51,7 @@ spans—see the \code{log} argument of \code{\link[=agent]{agent()}} for how cap
 enabled—and read back from Posit Connect's content observability store or
 from local trace files.
 
-This feature requires Connect >= 2026.09.0. A read stops with an error when
-the server reports an older version.
+This feature requires Connect >= 2026.09.0.
 }
 \details{
 Reading traces from Connect requires the \code{CONNECT_API_KEY} environment
