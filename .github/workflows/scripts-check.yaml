@@ -23,3 +23,6 @@ jobs:
 
       - name: Test docs-postprocess.py
         run: python3 .github/scripts/test_docs_postprocess.py
+
+      - name: Test databricks-workspace-active.py
+        run: python3 .github/scripts/test_databricks_workspace_active.py

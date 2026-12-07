@@ -3,10 +3,10 @@ name: "Py: Live warehouse tests"
 on:
   push:
     branches: [main]
-    paths: [pkg-py/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/workflows/py-live-warehouse.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/scripts/databricks-workspace-active.py, .github/workflows/py-live-warehouse.yaml]
   workflow_dispatch:
   pull_request:
-    paths: [pkg-py/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/workflows/py-live-warehouse.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/live-warehouse-configured.sh, .github/scripts/databricks-workspace-active.py, .github/workflows/py-live-warehouse.yaml]
 
 permissions:
   contents: read
@@ -70,6 +70,9 @@ jobs:
       - name: Check the configuration
         id: configured
         run: ../.github/scripts/live-warehouse-configured.sh '${{ matrix.backend }}'
+      - name: Check that the Databricks workspace is active
+        if: steps.configured.outputs.run == 'true' && matrix.backend == 'databricks'
+        run: python3 ../.github/scripts/databricks-workspace-active.py
       - uses: astral-sh/setup-uv@v6
         if: steps.configured.outputs.run == 'true'
         with:
