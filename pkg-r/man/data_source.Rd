@@ -81,6 +81,25 @@ failure), the error surfaces at that first use and the read is retried
 on the next one.
 }
 }
+\section{Supported databases}{
+
+commons can use any DBI connection. The agent writes SQL for the connected
+database, and commons runs that SQL through the connection. Some features
+are available only for some databases:\tabular{lllll}{
+   Feature \tab DuckDB \tab Snowflake \tab Databricks \tab Other databases \cr
+   The agent queries tables with SQL \tab Yes \tab Yes \tab Yes \tab Yes \cr
+   Compile \code{definitions} from a data dictionary (see the \verb{Data dictionaries} section) \tab Yes \tab Yes \tab Yes \tab No \cr
+   Import warehouse semantic layers (see \code{vignette("commons")}) \tab No \tab Semantic views \tab Metric views \tab No \cr
+   Omit objects by name with \code{exclude} \tab No \tab Yes \tab Yes \tab No \cr
+   Check the connection's identity before running SQL the agent writes (see \code{vignette("governance")}) \tab No \tab Yes \tab Yes \tab No \cr
+}
+
+
+Data frames and pins boards always use DuckDB. If a data dictionary
+declares \code{definitions} and the connection is to another database,
+\code{data_source()} fails.
+}
+
 \section{Data dictionaries}{
 
 A data dictionary describes a data source's tables and columns: what each

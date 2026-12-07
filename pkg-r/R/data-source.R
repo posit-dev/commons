@@ -64,6 +64,23 @@
 #'   [data-dict.yaml](https://data-dict.tidyverse.org/) format. See the
 #'   `Data dictionaries` section.
 #'
+#' @section Supported databases:
+#' commons can use any DBI connection. The agent writes SQL for the connected
+#' database, and commons runs that SQL through the connection. Some features
+#' are available only for some databases:
+#'
+#' | Feature | DuckDB | Snowflake | Databricks | Other databases |
+#' |---|---|---|---|---|
+#' | The agent queries tables with SQL | Yes | Yes | Yes | Yes |
+#' | Compile `definitions` from a data dictionary (see the `Data dictionaries` section) | Yes | Yes | Yes | No |
+#' | Import warehouse semantic layers (see `vignette("commons")`) | No | Semantic views | Metric views | No |
+#' | Omit objects by name with `exclude` | No | Yes | Yes | No |
+#' | Check the connection's identity before running SQL the agent writes (see `vignette("governance")`) | No | Yes | Yes | No |
+#'
+#' Data frames and pins boards always use DuckDB. If a data dictionary
+#' declares `definitions` and the connection is to another database,
+#' `data_source()` fails.
+#'
 #' @section Data dictionaries:
 #' A data dictionary describes a data source's tables and columns: what each
 #' table's rows represent, what its columns mean, allowed values and units,
