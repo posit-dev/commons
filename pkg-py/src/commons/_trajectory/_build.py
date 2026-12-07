@@ -112,7 +112,7 @@ class _Candidate:
 def build_trajectories(spans: Sequence[Span]) -> dict[str, Trajectory]:
     """The conversations the chat spans record, keyed by conversation id, oldest first."""
     index = span_index(spans)
-    chat_spans = [span for span in spans if is_chat_span(span)]
+    chat_spans = conversation_chat_spans(spans, index)
     latest = latest_chat_spans(chat_spans)
     by_conversation = chat_spans_by_conversation(chat_spans)
     turns_of = functools.partial(
@@ -188,6 +188,38 @@ def _nanos(at: datetime) -> int:
 
 def is_chat_span(span: Span) -> bool:
     return span.attributes.get("gen_ai.operation.name") == "chat"
+
+
+def conversation_chat_spans(
+    spans: Sequence[Span], index: dict[_SpanKey, Span]
+) -> list[Span]:
+    """The chat spans that record a conversation's calls.
+
+    A chat span below another chat span is a provider SDK's own record of the
+    request the outer span records. It has no conversation id and no messages,
+    so it is left out.
+    """
+    chat_spans = [span for span in spans if is_chat_span(span)]
+    keys = {_span_key(span) for span in chat_spans}
+    return [span for span in chat_spans if not _below_chat_span(span, index, keys)]
+
+
+def _below_chat_span(
+    span: Span, index: dict[_SpanKey, Span], chat_keys: set[_SpanKey]
+) -> bool:
+    # The step limit ends a cycle.
+    current = span
+    for _ in range(len(index)):
+        if not current.parent_span_id:
+            return False
+        key = (span.trace_id, current.parent_span_id)
+        if key in chat_keys:
+            return True
+        parent = index.get(key)
+        if parent is None:
+            return False
+        current = parent
+    return False
 
 
 def span_time(span: Span) -> int:

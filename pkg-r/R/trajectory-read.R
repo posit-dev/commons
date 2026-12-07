@@ -243,8 +243,8 @@ enough_trace_lines <- function(n, from, to) {
     if (has_severed_ancestry(kept)) {
       return(FALSE)
     }
-    chat_spans <- Filter(is_chat_span, kept)
     index <- span_index(kept)
+    chat_spans <- conversation_chat_spans(kept, index)
     latest <- latest_chat_spans(chat_spans)
     latest <- Filter(function(span) {
       key <- paste(span$trace_id, span$span_id)
@@ -810,6 +810,38 @@ is_chat_span <- function(span) {
   identical(span$attributes[["gen_ai.operation.name"]], "chat")
 }
 
+# The chat spans that record a conversation's calls. A chat span below another
+# chat span is a provider SDK's own record of the request the outer span
+# records. It has no conversation id and no messages, so it is left out.
+conversation_chat_spans <- function(spans, index) {
+  chat_spans <- Filter(is_chat_span, spans)
+  keys <- vapply(
+    chat_spans,
+    function(span) paste(span$trace_id, span$span_id),
+    character(1)
+  )
+  Filter(function(span) !below_chat_span(span, index, keys), chat_spans)
+}
+
+# The step limit ends a cycle.
+below_chat_span <- function(span, index, chat_keys) {
+  current <- span
+  for (i in seq_len(length(index))) {
+    if (!nzchar(current$parent_span_id)) {
+      return(FALSE)
+    }
+    key <- paste(span$trace_id, current$parent_span_id)
+    if (key %in% chat_keys) {
+      return(TRUE)
+    }
+    current <- index[[key]]
+    if (is.null(current)) {
+      return(FALSE)
+    }
+  }
+  FALSE
+}
+
 split_exchanges <- function(turns) {
   out <- list()
   current <- NULL
@@ -933,7 +965,7 @@ posixct_nanos <- function(time) {
 # input history to be omitted.
 build_trajectories <- function(spans) {
   index <- span_index(spans)
-  chat_spans <- Filter(is_chat_span, spans)
+  chat_spans <- conversation_chat_spans(spans, index)
   if (length(chat_spans) == 0) {
     return(list())
   }
