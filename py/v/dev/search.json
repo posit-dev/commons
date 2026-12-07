@@ -429,7 +429,7 @@
     "href": "package-info.html",
     "title": "Package Info",
     "section": "",
-    "text": "Package\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\nchatlas\n&gt;=0.22.0\n2026-09-04\n\n\n\nhtmltools\n&gt;=0.6\n2026-05-21\n\n\n\nopentelemetry-api\n&gt;=1.0\n2026-10-29\n\n\n\npydantic\n&gt;=2\n2026-11-19\n\n\n\nduckdb\n&gt;=1.0\n2026-11-20\n\n\n\nraghilda\n&gt;=0.2.1\n2026-09-02\n\n\n\nsqlalchemy\n&gt;=2.0\n2026-11-16\n\n\n\npyyaml\n&gt;=6\n2026-11-20\n\n\n\njinja2\n&gt;=3\n2025-03-05\n\n\n\npyarrow\n&gt;=17\n2026-11-03\n\n\n\nsqlglot\n&gt;=25\n2026-11-24\n\n\n\ngoogle-re2\n&gt;=1.1.20251105\n2025-11-05\n\n\n\nhttpx\n&gt;=0.27\n2024-12-06"
+    "text": "Package\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\nchatlas\n&gt;=0.22.0\n2026-09-04\n\n\n\nhtmltools\n&gt;=0.6\n2026-05-21\n\n\n\nopentelemetry-api\n&gt;=1.0\n2026-12-04\n\n\n\npydantic\n&gt;=2\n2026-11-19\n\n\n\nduckdb\n&gt;=1.0\n2026-11-20\n\n\n\nraghilda\n&gt;=0.2.1\n2026-09-02\n\n\n\nsqlalchemy\n&gt;=2.0\n2026-12-04\n\n\n\npyyaml\n&gt;=6\n2026-11-20\n\n\n\njinja2\n&gt;=3\n2025-03-05\n\n\n\npyarrow\n&gt;=17\n2026-11-03\n\n\n\nsqlglot\n&gt;=25\n2026-12-04\n\n\n\ngoogle-re2\n&gt;=1.1.20251105\n2025-11-05\n\n\n\nhttpx\n&gt;=0.27\n2026-11-26"
   },
   {
     "objectID": "package-info.html#shiny",
@@ -443,7 +443,7 @@
     "href": "package-info.html#tracing",
     "title": "Package Info",
     "section": "tracing",
-    "text": "tracing\n\n\n\nPackage\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\nopentelemetry-sdk\n&gt;=1.39\n2026-10-29\n\n\n\nopentelemetry-exporter-otlp-json-file\n—\n2026-10-29"
+    "text": "tracing\n\n\n\nPackage\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\nopentelemetry-sdk\n&gt;=1.39\n2026-12-04\n\n\n\nopentelemetry-exporter-otlp-json-file\n—\n2026-12-04"
   },
   {
     "objectID": "reference/Commons.__deepcopy__.html",
@@ -813,6 +813,17 @@
     "title": "Introduction to commons",
     "section": "Examples",
     "text": "Examples\nHere are short examples of a data dictionary, a measure file, and a context document for the biodiversity example:\n\nData dictionary\ndictionaries/biodiversity.yaml\ntables:\n  - name: observations\n    description: Species observations by nature preserve.\n    columns:\n      - name: count\n        description: Individuals observed during surveys.\n\n\nMeasure file\nmeasures/biodiversity.py\nfrom typing import Annotated, Any\n\nfrom pydantic import Field\n\nimport commons\n\n\n@commons.measure(description=\"Species richness by site.\")\ndef biodiversity_by_site(\n    biodiversity: commons.Injected[Any],\n    site: Annotated[str, Field(description=\"Site name.\")],\n) -&gt; Any:\n    return biodiversity.execute(\n        \"SELECT COUNT(DISTINCT species) AS species_richness \"\n        \"FROM observations WHERE obs_site = ?\",\n        [site],\n    ).fetchdf()\nThe biodiversity parameter receives the connection of the data source named biodiversity. The model supplies site.\n\n\nContext document\ncontext/biodiversity.md\n# Interpreting survey results\n\nObserved individuals reflect organisms recorded during surveys. They are not a complete population census of a nature preserve.",
+    "crumbs": [
+      "User Guide",
+      "Introduction to commons"
+    ]
+  },
+  {
+    "objectID": "user-guide/get-started.html#supported-databases",
+    "href": "user-guide/get-started.html#supported-databases",
+    "title": "Introduction to commons",
+    "section": "Supported databases",
+    "text": "Supported databases\ncommons can use any SQLAlchemy Engine. The agent writes SQL for the connected database, and commons runs that SQL through the engine. Some features are available only for some databases:\n\n\n\nFeature\nDuckDB\nSnowflake\nDatabricks\nOther databases\n\n\n\n\nThe agent queries tables with SQL\nYes\nYes\nYes\nYes\n\n\nCompile definitions from a data dictionary\nYes\nYes\nYes\nNo\n\n\nImport warehouse semantic layers\nNo\nSemantic views\nMetric views\nNo\n\n\nOmit objects by name with exclude\nNo\nYes\nYes\nNo\n\n\nCheck the connection’s identity before running SQL the agent writes (see Security and governance)\nNo\nYes\nYes\nNo\n\n\n\nData frames and pins boards always use DuckDB. If a data dictionary declares definitions and the engine is for another database, commons.data_source() fails.",
     "crumbs": [
       "User Guide",
       "Introduction to commons"

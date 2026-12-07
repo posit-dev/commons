@@ -199,7 +199,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="80" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -266,6 +266,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </ul></li>
   <li><a href="#data-sources" id="toc-data-sources" class="nav-link" data-scroll-target="#data-sources">Data sources</a>
   <ul class="collapse">
+  <li><a href="#supported-databases" id="toc-supported-databases" class="nav-link" data-scroll-target="#supported-databases">Supported databases</a></li>
   <li><a href="#data-dictionaries" id="toc-data-dictionaries" class="nav-link" data-scroll-target="#data-dictionaries">Data dictionaries</a></li>
   </ul></li>
   <li><a href="#project-directory-organization" id="toc-project-directory-organization" class="nav-link" data-scroll-target="#project-directory-organization">Project directory organization</a></li>
@@ -496,6 +497,59 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>A Snowflake or Databricks engine also imports its catalog, so commons can resolve the selection against the warehouse and check access. <code>exclude</code> drops objects from the catalog listing by glob:</p>
 <div class="sourceCode" id="cb11"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>warehouse <span class="op">=</span> commons.data_source(engine, exclude<span class="op">=</span>[<span class="st">"TMP_*"</span>])</span></code></pre></div>
 <p>If the catalog is too large for the system prompt, the agent gets a <code>search_catalog</code> tool instead of a table listing. The system prompt reports only the number of selected catalog objects and tells the agent to call <code>search_catalog</code> before <code>describe_table</code>. The agent then searches the catalog for objects that match the question and describes only those before it writes SQL.</p>
+<section id="supported-databases" class="level2">
+<h2 class="anchored" data-anchor-id="supported-databases">Supported databases</h2>
+<p><code>commons</code> can use any SQLAlchemy <code>Engine</code>. The agent writes SQL for the connected database, and <code>commons</code> runs that SQL through the engine. Some features are available only for some databases:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Feature</th>
+<th>DuckDB</th>
+<th>Snowflake</th>
+<th>Databricks</th>
+<th>Other databases</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The agent queries tables with SQL</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr class="even">
+<td>Compile <a href="#definitions"><code>definitions</code></a> from a data dictionary</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No</td>
+</tr>
+<tr class="odd">
+<td>Import <a href="#warehouse-semantic-layers">warehouse semantic layers</a></td>
+<td>No</td>
+<td>Semantic views</td>
+<td>Metric views</td>
+<td>No</td>
+</tr>
+<tr class="even">
+<td>Omit objects by name with <code>exclude</code></td>
+<td>No</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No</td>
+</tr>
+<tr class="odd">
+<td>Check the connection’s identity before running SQL the agent writes (see <a href="../user-guide/governance.html#sql-code-execution">Security and governance</a>)</td>
+<td>No</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No</td>
+</tr>
+</tbody>
+</table>
+<p>Data frames and pins boards always use DuckDB. If a data dictionary declares <code>definitions</code> and the engine is for another database, <a href="../reference/data_source.html#commons.data_source" class="gdls-link gdls-code">commons.data_source()</a> fails.</p>
+</section>
 <section id="data-dictionaries" class="level2">
 <h2 class="anchored" data-anchor-id="data-dictionaries">Data dictionaries</h2>
 <p>A data dictionary provides structured documentation for one data source. Use it to state what each table represents, the meaning and type of each column, relationships between tables, and glossary terms. It also holds trusted <code>definitions</code>. <code>commons</code> reads the <a href="https://data-dict.tidyverse.org/"><code>data-dict.yaml</code> specification</a>.</p>
