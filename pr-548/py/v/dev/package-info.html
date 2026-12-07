@@ -100,39 +100,6 @@ ul.task-list li input[type="checkbox"] {
   }
 })();
 </script>
-<script>
-(function () {
-  var tries = 0;
-  function fix() {
-    var link = document.querySelector('[class*="announcement-banner"] a');
-    if (!link) {
-      if (tries++ < 100) return window.setTimeout(fix, 50);
-      return;
-    }
-    if (link.dataset.commonsOffsetApplied) return;
-    var ann = document.querySelector('meta[name$="announcement"]');
-    var raw = ann ? ann.getAttribute("data-url") || "" : "";
-    if (!raw || /^([a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(raw)) return;
-    var off = document.querySelector('meta[name="quarto:offset"]');
-    var prefix = (off ? off.getAttribute("content") || "./" : "./");
-    var fixed = prefix.replace(/\/?$/, "/") + raw;
-    link.setAttribute("href", fixed);
-    // Quarto stashes the pre-rewrite href here and its external-link
-    // pass restores it, which would undo the line above. That pass
-    // treats this link as external whenever the served prefix differs
-    // from site_url, which is the case in every pull request preview,
-    // so both the opt-out class and the stashed value are set.
-    link.classList.add("no-external");
-    link.dataset.originalHref = fixed;
-    link.dataset.commonsOffsetApplied = "1";
-  }
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", fix);
-  } else {
-    fix();
-  }
-})();
-</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script>document.head.appendChild(Object.assign(document.createElement('link'),{rel:'stylesheet',href:(document.querySelector('meta[name="quarto:offset"]')||{content:''}).content+'termshow.css'}));</script>
 <script>document.head.appendChild(Object.assign(document.createElement('link'),{rel:'stylesheet',href:(document.querySelector('meta[name="quarto:offset"]')||{content:''}).content+'gd-lightbox.css'}));</script>
@@ -147,8 +114,7 @@ ul.task-list li input[type="checkbox"] {
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <script src="theme-init.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/posit-dev/supported-by-posit/js/badge.min.js"></script>
-<meta name="gd-announcement" data-content="Heads up! <code>commons</code> for Python is <em>still in beta</em> and is not yet equal to the R package in functionality. Click here to see specific feature parity." data-type="info" data-dismissable="true" data-url="user-guide/feature-parity.html" data-style="" data-position="above-navbar">
-<meta name="gd-version-map" content="{&quot;versions&quot;:[{&quot;tag&quot;:&quot;dev&quot;,&quot;label&quot;:&quot;0.2.0 (dev)&quot;,&quot;path_prefix&quot;:&quot;v/dev&quot;,&quot;prerelease&quot;:true},{&quot;tag&quot;:&quot;0.1.0b2&quot;,&quot;label&quot;:&quot;0.1.0b2&quot;,&quot;latest&quot;:true,&quot;path_prefix&quot;:&quot;&quot;,&quot;prerelease&quot;:true}],&quot;pages&quot;:{}}">
+<meta name="gd-version-map" content="{&quot;versions&quot;:[{&quot;tag&quot;:&quot;dev&quot;,&quot;label&quot;:&quot;0.2.0 (dev)&quot;,&quot;path_prefix&quot;:&quot;v/dev&quot;,&quot;prerelease&quot;:true},{&quot;tag&quot;:&quot;0.1.0&quot;,&quot;label&quot;:&quot;0.1.0&quot;,&quot;latest&quot;:true,&quot;path_prefix&quot;:&quot;&quot;}],&quot;pages&quot;:{}}">
 <script>document.addEventListener("DOMContentLoaded",function(){var base="https://posit-dev.github.io/commons/py";var path=window.location.pathname;var prefix="/v/dev/";if(path.startsWith(prefix)){path=path.slice(prefix.length-1)}var link=document.createElement("link");link.rel="canonical";link.href=base+path;document.head.appendChild(link)});</script>
 
 
@@ -197,7 +163,7 @@ ul.task-list li input[type="checkbox"] {
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="80" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -276,7 +242,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code class="gd-no-link">opentelemetry-api</code></td>
 <td><code>&gt;=1.0</code></td>
-<td>2026-10-29</td>
+<td>2026-12-04</td>
 <td><a href="https://pypi.org/project/opentelemetry-api/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 <tr class="even">
@@ -300,7 +266,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code class="gd-no-link">sqlalchemy</code></td>
 <td><code>&gt;=2.0</code></td>
-<td>2026-11-16</td>
+<td>2026-12-04</td>
 <td><a href="https://pypi.org/project/sqlalchemy/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 <tr class="even">
@@ -324,7 +290,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code class="gd-no-link">sqlglot</code></td>
 <td><code>&gt;=25</code></td>
-<td>2026-11-24</td>
+<td>2026-12-04</td>
 <td><a href="https://pypi.org/project/sqlglot/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 <tr class="even">
@@ -336,7 +302,7 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code class="gd-no-link">httpx</code></td>
 <td><code>&gt;=0.27</code></td>
-<td>2024-12-06</td>
+<td>2026-11-26</td>
 <td><a href="https://pypi.org/project/httpx/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 </tbody>
@@ -392,13 +358,13 @@ ul.task-list li input[type="checkbox"] {
 <tr class="odd">
 <td><code class="gd-no-link">opentelemetry-sdk</code></td>
 <td><code>&gt;=1.39</code></td>
-<td>2026-10-29</td>
+<td>2026-12-04</td>
 <td><a href="https://pypi.org/project/opentelemetry-sdk/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 <tr class="even">
 <td><code class="gd-no-link">opentelemetry-exporter-otlp-json-file</code></td>
 <td>—</td>
-<td>2026-10-29</td>
+<td>2026-12-04</td>
 <td><a href="https://pypi.org/project/opentelemetry-exporter-otlp-json-file/" class="gd-pypi-link"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></td>
 </tr>
 </tbody>
@@ -840,7 +806,6 @@ ul.task-list li input[type="checkbox"] {
 </div>
 </div>
 </footer>
-<script src="announcement-banner.js"></script>
 <script src="github-widget.js"></script>
 <script src="copy-page.js"></script>
 <script src="sidebar-wrap.js"></script>
