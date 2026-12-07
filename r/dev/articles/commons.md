@@ -251,6 +251,11 @@ biodiversity <- data_source(
 )
 ```
 
+commons can use any DBI connection, but some features are available only
+for some databases. See the “Supported databases” section of
+[`?data_source`](https://posit-dev.github.io/commons/r/dev/reference/data_source.md)
+for the list.
+
 ### Data dictionaries
 
 Data dictionaries provide structured, source-specific documentation for

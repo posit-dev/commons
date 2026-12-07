@@ -130,6 +130,24 @@ failure), the error surfaces at that first use and the read is retried
 on the next one.</p></li>
 </ul></div>
     <div class="section level2">
+    <h2 id="supported-databases">Supported databases<a class="anchor" aria-label="anchor" href="#supported-databases"></a></h2>
+
+
+<p>commons can use any DBI connection. The agent writes SQL for the connected
+database, and commons runs that SQL through the connection. Some features
+are available only for some databases:</p><table class="table table"><tr><td>Feature</td><td>DuckDB</td><td>Snowflake</td><td>Databricks</td><td>Other</td></tr><tr><td>SQL queries</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr><tr><td><code>definitions</code></td><td>Yes</td><td>Yes</td><td>Yes</td><td>No</td></tr><tr><td>Semantic layer</td><td>No</td><td>Semantic views</td><td>Metric views</td><td>No</td></tr><tr><td><code>exclude</code></td><td>No</td><td>Yes</td><td>Yes</td><td>No</td></tr><tr><td>Identity check</td><td>No</td><td>Yes</td><td>Yes</td><td>No</td></tr></table><ul><li><p><strong>SQL queries</strong>: the agent queries tables with SQL.</p></li>
+<li><p><strong><code>definitions</code></strong>: commons compiles <code>definitions</code> from a data dictionary.
+See the <code>Data dictionaries</code> section.</p></li>
+<li><p><strong>Semantic layer</strong>: commons imports the warehouse's semantic layer. See
+<code><a href="../articles/commons.html">vignette("commons")</a></code>.</p></li>
+<li><p><strong><code>exclude</code></strong>: the <code>exclude</code> argument omits objects by name.</p></li>
+<li><p><strong>Identity check</strong>: commons checks the connection's identity before it
+runs SQL the agent writes. See <code><a href="../articles/governance.html">vignette("governance")</a></code>.</p></li>
+</ul><p>Data frames and pins boards always use DuckDB. If a data dictionary
+declares <code>definitions</code> and the connection is to a database other than
+DuckDB, Snowflake, or Databricks, <code>data_source()</code> fails.</p>
+    </div>
+    <div class="section level2">
     <h2 id="data-dictionaries">Data dictionaries<a class="anchor" aria-label="anchor" href="#data-dictionaries"></a></h2>
 
 
