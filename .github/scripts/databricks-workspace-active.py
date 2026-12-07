@@ -61,14 +61,31 @@ def outcome(status: int, body: str, host: str) -> tuple[int, str]:
         message = PAUSED_MESSAGE.format(host=host)
         return 1, f"::error title=Databricks workspace paused::{message}"
     if status != 200:
-        return 0, f"::warning::Starting the warehouse returned HTTP {status}: {body}"
+        # An annotation ends at the first newline, and an error page can be long.
+        summary = " ".join(body.split())[:300]
+        return 0, f"::warning::Starting the warehouse returned HTTP {status}: {summary}"
     return 0, "The Databricks workspace is active."
+
+
+def warehouse_id(http_path: str) -> str:
+    """The warehouse ID at the end of a SQL warehouse's HTTP path."""
+    return urllib.parse.urlsplit(http_path).path.rstrip("/").rsplit("/", 1)[-1]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # urllib copies the Authorization header to a redirect's target, even on
+    # another host. Refused, a redirect is returned as an HTTPError instead.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _post(url: str, data: bytes, headers: dict[str, str]) -> tuple[int, str]:
     request = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with _opener.open(request, timeout=30) as response:
             return response.status, response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode()
@@ -86,7 +103,7 @@ def _github_oidc_token(audience: str) -> str:
             "Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
         },
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with _opener.open(request, timeout=30) as response:
         return json.load(response)["value"]
 
 
@@ -119,11 +136,10 @@ def main() -> int:
     host = "https://" + os.environ["DATABRICKS_HOST"].removeprefix("https://").rstrip(
         "/"
     )
-    warehouse = os.environ["DATABRICKS_HTTP_PATH"].rstrip("/").rsplit("/", 1)[-1]
-    scope = json.loads(CONTRACT.read_text())["backends"]["databricks"]["connection"][
-        "scopes"
-    ]
     try:
+        warehouse = warehouse_id(os.environ["DATABRICKS_HTTP_PATH"])
+        contract = json.loads(CONTRACT.read_text())
+        scope = contract["backends"]["databricks"]["connection"]["scopes"]
         token = _access_token(host, scope)
         status, body = _post(
             f"{host}/api/2.0/sql/warehouses/{warehouse}/start",
