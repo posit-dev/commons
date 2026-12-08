@@ -462,9 +462,13 @@ class ArtifactStore:
                 outcome = future.result()
             except Exception as exc:  # noqa: BLE001 - a failed render is its own outcome
                 outcome = KnitOutcome(html=[], errors=[str(exc)])
-            write_error = self._settle(
-                artifact, version, frontmatter, doc.body, run, outcome
-            )
+            try:
+                write_error = self._settle(
+                    artifact, version, frontmatter, doc.body, run, outcome
+                )
+            except Exception as exc:  # noqa: BLE001 - whoever waits must hear back
+                logger.warning("Version %d of %r did not settle: %s", version, id, exc)
+                write_error = str(exc) or type(exc).__name__
             if write_error:
                 outcome = dataclasses.replace(outcome, write_error=write_error)
             rendered.set_result(outcome)
@@ -536,8 +540,11 @@ class ArtifactStore:
                     artifact.id,
                     write_error,
                 )
-        if latest:
-            with self._lock:
+        with self._lock:
+            # A newer version may have settled while these files were written.
+            latest = version == len(artifact.versions)
+            shown = shown and latest and artifact.run is run
+            if latest:
                 artifact.write_error = write_error
         if shown:
             failure = (
