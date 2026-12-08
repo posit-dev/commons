@@ -60,11 +60,27 @@ def test_documents_are_validated_as_the_shared_cases_say(case: dict[str, Any]) -
         assert document.body == case["expected"]["body"]
 
 
-@pytest.mark.parametrize("prefix", ["", "\n", "-", "--", "---", "---\ntitle: A"])
+STREAMED: dict[str, Any] = SPEC["streamed"]
+
+
+def test_the_streamed_cases_are_not_empty() -> None:
+    assert STREAMED["undecided"]
+    assert STREAMED["decided"]
+
+
+@pytest.mark.parametrize("prefix", STREAMED["undecided"])
 def test_a_streamed_source_waits_until_frontmatter_is_decided(prefix: str) -> None:
     assert split_artifact_source(prefix, complete=False) is None
 
 
-def test_a_streamed_source_without_frontmatter_is_all_body() -> None:
-    assert split_artifact_source("# Sales", complete=False) == ("", "# Sales")
-    assert split_artifact_source("---\ntitle: A\n---\nB") == ("title: A", "B")
+@pytest.mark.parametrize("case", STREAMED["decided"], ids=lambda case: case["source"])
+def test_a_streamed_source_splits_once_it_can_tell(case: dict[str, Any]) -> None:
+    split = split_artifact_source(case["source"], complete=case["complete"])
+    assert split == (case["yaml"], case["body"])
+
+
+def test_a_yaml_tag_whose_value_cannot_be_built_is_invalid_yaml() -> None:
+    # PyYAML raises ValueError, not YAMLError, for `!!int nope`.
+    with pytest.raises(ArtifactInvalid) as raised:
+        parse_artifact_document("---\ntitle: !!int nope\n---\nBody.\n")
+    assert raised.value.slug == "invalid_yaml"
