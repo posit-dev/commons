@@ -199,3 +199,23 @@ def test_an_empty_result_keeps_a_repeated_column(sales_commons: Commons) -> None
     result = sales_commons.run_sql("SELECT 1 AS x, 2 AS x FROM sales WHERE 1 = 0")
 
     assert result.column_names == ["x", "x"]
+
+
+def test_the_overview_counts_only_models_not_read_yet() -> None:
+    from commons._data_source import TableId
+    from commons._semantic_models import SemanticModel, SemanticStub
+
+    source = data_source(sales=sales())
+    for label in ("revenue", "churn"):
+        source.semantic_stubs[label] = SemanticStub(
+            id=TableId(label), backend="snowflake_semantic_view"
+        )
+    built = Commons(data_sources=source)
+    assert "Semantic models not read yet: 2." in repr(built)
+    assert ".metrics(" in repr(built)
+
+    source.semantic_models["revenue"] = SemanticModel(
+        id=TableId("revenue"), name="revenue", backend="snowflake_semantic_view"
+    )
+
+    assert "Semantic models not read yet: 1." in repr(built)
