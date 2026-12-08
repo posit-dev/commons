@@ -438,8 +438,15 @@ class ArtifactStore:
                 outcome = KnitOutcome(html=[], errors=[str(exc)])
             try:
                 self._settle(artifact, version, frontmatter, doc.body, run, outcome)
-            finally:
-                rendered.set_result(outcome)
+            except Exception as exc:  # noqa: BLE001 - the outcome reports it
+                outcome = KnitOutcome(
+                    html=outcome.html,
+                    errors=[
+                        *outcome.errors,
+                        f"The version could not be written: {exc}",
+                    ],
+                )
+            rendered.set_result(outcome)
 
         run.finish(source).add_done_callback(settle)
         artifact.rendered = rendered
@@ -605,7 +612,11 @@ class ArtifactStore:
                 continue
             outcome = item.rendered.result()
             artifact = self.get(id)
-            path = artifact.versions[-1].dir if artifact is not None else None
+            path = (
+                artifact.versions[item.version - 1].dir
+                if artifact is not None
+                else None
+            )
             report = path / "report.html" if path is not None else None
             if outcome.errors:
                 self.remind(errors_reminder(id, item.version, outcome.errors))
