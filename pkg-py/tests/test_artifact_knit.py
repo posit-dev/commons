@@ -303,6 +303,7 @@ def test_a_measure_returning_a_numpy_number_reaches_the_document(
 
 
 def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) -> None:
+    from decimal import Decimal
     from fractions import Fraction
 
     import numpy as np
@@ -316,11 +317,13 @@ def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) ->
             "all": [np.float64(1.5)],
             "grew": np.bool_(True),
             "half": Fraction(1, 2),
+            "whole": Fraction(2**60 + 1, 1),
+            "price": Decimal("0.25"),
         }
 
-    @measure(description="An exact ratio.")
+    @measure(description="A ratio.")
     def ratio() -> Any:
-        return Fraction(2**60 + 1, 1)
+        return Fraction(1, 3)
 
     dictionary = tmp_path / "data-dict.yaml"
     dictionary.write_text(DICTIONARY, encoding="utf-8")
@@ -334,10 +337,17 @@ def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) ->
         semantic_layer=semantic_layer(counts, ratio),
     )
     value = resolve_artifact_input(commons, "measure", {"name": "counts"})
-    assert value == {"EMEA": 2, "all": [1.5], "grew": True, "half": 0.5}
+    assert value == {
+        "EMEA": 2,
+        "all": [1.5],
+        "grew": True,
+        "half": 0.5,
+        "whole": 2**60 + 1,
+        "price": 0.25,
+    }
     assert type(value["EMEA"]) is int
     assert type(value["grew"]) is bool
-    # A float would round it, so it is refused rather than changed.
+    # A float would round a third, so it is refused rather than changed.
     with pytest.raises(ValueError, match="neither a table nor a value"):
         resolve_artifact_input(commons, "measure", {"name": "ratio"})
 
@@ -366,14 +376,21 @@ def test_a_measures_styled_table_reaches_documents_as_its_data(tmp_path: Path) -
     assert list(value["n"]) == [1, 2]
 
 
-def test_a_number_numpy_holds_more_exactly_than_a_float_is_refused() -> None:
+def test_a_long_double_a_float_would_round_is_refused() -> None:
     import numpy as np
 
-    big = np.longdouble(2**53) + np.longdouble(1)
-    if float(big) == big:
+    third = np.longdouble(1) / np.longdouble(3)
+    if float(third) == third:
         pytest.skip("this platform's long double is a float")
     with pytest.raises(ValueError, match="neither a table nor a value"):
-        resolve_artifact_input(_ValueCommons([big]), "metrics", {})
+        resolve_artifact_input(_ValueCommons([third]), "metrics", {})
+
+
+def test_a_numpy_array_is_refused_rather_than_unwrapped() -> None:
+    import numpy as np
+
+    with pytest.raises(ValueError, match="neither a table nor a value"):
+        resolve_artifact_input(_ValueCommons(np.array([3])), "metrics", {})
 
 
 def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
