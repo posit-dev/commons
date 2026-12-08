@@ -94,14 +94,38 @@ PENDING_INLINE = '<span class="commons-pending">…</span>'
 KNIT_INIT = '''
 def _commons_call(method, arguments):
     value = _commons_request(method, arguments)
-    # A table arrives as Arrow; documents work with pandas where it exists.
+    # A table arrives as Arrow or polars; documents work with pandas where it
+    # exists.
     if hasattr(value, "to_pandas"):
         try:
-            import pandas  # noqa: F401
+            import pandas
         except ImportError:
             return value
-        return value.to_pandas()
+        return _as_pandas(value, pandas)
     return value
+
+
+def _as_pandas(value, pandas):
+    """``value`` as a pandas frame, keeping integer columns with nulls exact."""
+    import pyarrow
+
+    table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
+    frame = table.to_pandas()
+    # pandas would hold these as floats, which round large integers.
+    nullable = {
+        pyarrow.int8(): pandas.Int8Dtype(),
+        pyarrow.int16(): pandas.Int16Dtype(),
+        pyarrow.int32(): pandas.Int32Dtype(),
+        pyarrow.int64(): pandas.Int64Dtype(),
+        pyarrow.uint8(): pandas.UInt8Dtype(),
+        pyarrow.uint16(): pandas.UInt16Dtype(),
+        pyarrow.uint32(): pandas.UInt32Dtype(),
+        pyarrow.uint64(): pandas.UInt64Dtype(),
+    }
+    for i, column in enumerate(table.columns):
+        if column.type in nullable and column.null_count:
+            frame.isetitem(i, column.to_pandas(types_mapper=nullable.get))
+    return frame
 
 
 class _CommonsProxy:
@@ -604,6 +628,10 @@ def _is_plain_value(value: Any) -> bool:
     return False
 
 
+# Most digits an integer may have and still be written as JSON.
+_INT_DIGITS = sys.get_int_max_str_digits() or 4300
+
+
 def _plain(value: Any) -> Any:
     """``value`` with every number made Python's when that keeps it exact.
 
@@ -636,7 +664,10 @@ def _plain(value: Any) -> Any:
             number = float(exact)
             if number == value:
                 return number
-            # A whole number too large for a float to hold exactly.
+            # A whole number too large for a float to hold exactly, unless it
+            # has more digits than the channel could take.
+            if abs(getattr(exact, "adjusted", lambda: 0)()) > _INT_DIGITS:
+                return value
             whole = int(exact)
             if whole == value:
                 return whole
