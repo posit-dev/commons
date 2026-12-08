@@ -21,6 +21,7 @@ import html
 import json
 import numbers
 import re
+import sys
 import threading
 import weakref
 from collections.abc import Callable, Sequence
@@ -615,19 +616,22 @@ def _plain(value: Any) -> Any:
         return {key: _plain(item) for key, item in value.items()}
     if isinstance(value, (str, bool, int, float)):
         return value
-    if type(value).__module__ == "numpy" and getattr(value, "shape", None) == ():
-        # NumPy's scalars, such as a pandas column's sum or a comparison. An
-        # array, even of one element, keeps its shape and is refused.
+    numpy = sys.modules.get("numpy")
+    if numpy is not None and isinstance(value, numpy.generic):
+        # NumPy's scalars, such as a pandas column's sum or a comparison.
+        # Arrays, even of one element, keep their shape and are refused.
         item = value.item()
         if isinstance(item, (bool, int, float)):
             return item
+        value = item
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Rational) and value.denominator == 1:
+        return int(value.numerator)
     if isinstance(value, numbers.Number):
-        # Decimal and Fraction among them; `Number` itself promises no int().
+        # Decimal among them; `Number` itself promises no float().
         exact: Any = value
         try:
-            whole = int(exact)
-            if whole == value:
-                return whole
             number = float(exact)
         except (ArithmeticError, TypeError, ValueError):
             return value
