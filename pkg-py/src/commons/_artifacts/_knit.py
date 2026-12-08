@@ -246,6 +246,10 @@ class ArtifactRun:
         with self._lock:
             return [dict(unit) for unit in self._units]
 
+    def html(self) -> list[str]:
+        """Each piece's HTML as last sent to the view."""
+        return list(self._sent)
+
     def stop(self) -> None:
         """Stop the code still running or waiting, which becomes an error in place.
 

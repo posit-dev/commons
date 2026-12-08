@@ -116,7 +116,11 @@
   // The stylesheet is inlined because the frame's opaque origin makes its
   // requests cross-site, so they go without the cookie a login-gated host
   // like Connect needs.
-  const nonce = crypto.randomUUID();
+  // getRandomValues, unlike randomUUID, also works on a page served over
+  // plain HTTP from another host.
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   let documentCss = null;
   const loadDocumentCss = () => {
     documentCss ??= fetch(new URL("commons-document.css", assetRoot))
