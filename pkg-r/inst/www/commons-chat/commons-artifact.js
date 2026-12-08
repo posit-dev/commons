@@ -66,7 +66,9 @@
         Object.assign(a, { status: "failed", error: scanErrors[msg.reason] });
         break;
       case "select":
-        state.current = a.id;
+      case "restore":
+        // A restore refreshes a document without changing which one is shown.
+        if (msg.type === "select") state.current = a.id;
         Object.assign(a, {
           pieces: [],
           status: msg.status,
