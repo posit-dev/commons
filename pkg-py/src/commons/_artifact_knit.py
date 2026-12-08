@@ -18,6 +18,7 @@ import asyncio
 import base64
 import concurrent.futures
 import html
+import json
 import numbers
 import re
 import threading
@@ -38,6 +39,7 @@ from ._artifacts import (
 from ._execution._backend import Network
 from ._execution._driver import Failure, Worker
 from ._execution._protocol import (
+    STREAM_LIMIT,
     Error,
     OpaqueValue,
     Plot,
@@ -46,6 +48,7 @@ from ._execution._protocol import (
     encode_value,
 )
 from ._execution._thread import WorkerThread
+from ._measure_results import _is_instance
 from ._rows import rows_to_markdown
 
 __all__ = [
@@ -472,10 +475,31 @@ def _value_markdown(value: Any) -> str:
         return ""
     if isinstance(value, OpaqueValue):
         return _code_block(value.text)
-    rows = _table_rows(value)
-    if rows is not None:
-        return "\n" + rows_to_markdown(rows, max_rows=TABLE_ROWS) + "\n\n"
+    if _is_table(value):
+        rows = _table_rows(_head(value, TABLE_ROWS))
+        if rows is not None:
+            table = rows_to_markdown(rows, max_rows=TABLE_ROWS)
+            hidden = _row_count(value) - len(rows)
+            if hidden > 0:
+                table += f"\n\n{hidden} more rows not shown"
+            return "\n" + table + "\n\n"
     return _code_block(repr(value))
+
+
+def _head(value: Any, n: int) -> Any:
+    """The first ``n`` rows of a frame, without reading the rest."""
+    if hasattr(value, "slice") and hasattr(value, "num_rows"):
+        return value.slice(0, n)
+    if hasattr(value, "head"):
+        return value.head(n)
+    return value
+
+
+def _row_count(value: Any) -> int:
+    try:
+        return len(value)
+    except TypeError:
+        return 0
 
 
 def _plot_markdown(plot: Plot) -> str:
@@ -532,28 +556,66 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     if not isinstance(arguments, dict) or not _is_plain_value(arguments):
         raise ValueError("Arguments must be strings, numbers, or lists of them.")
     value = getattr(commons, method)(**arguments)
-    if not (_is_table(value) or _is_plain_value(value)):
-        raise ValueError(
-            "It returned neither a table nor a value, which documents can't use."
-        )
-    if encode_value(value).get("encoding") == "repr":
+    if method == "measure":
+        value = _measure_data(value)
+    if not _is_table(value):
+        if not _is_plain_value(value):
+            raise ValueError(
+                "It returned neither a table nor a value, which documents can't use."
+            )
+        value = _plain(value)
+    payload = encode_value(value)
+    if (
+        payload.get("encoding") == "repr"
+        or len(json.dumps(payload)) > STREAM_LIMIT // 2
+    ):
         # Only its text would reach the document, which would then show
         # that text as if it were the answer.
         raise ValueError(
-            "The answer is too large to send to the document. Ask for fewer rows."
+            "The answer can't be sent to the document whole: it is too large, "
+            "or it holds values a table can't keep."
         )
     return value
 
 
+def _measure_data(value: Any) -> Any:
+    """The data behind a measure's styled table or plot, as call_measure keeps it."""
+    if _is_instance(value, "great_tables", "GT"):
+        return getattr(value, "_tbl_data", value)
+    if _is_instance(value, "plotnine", "ggplot") and _is_table(value.data):
+        return value.data
+    return value
+
+
+def _is_number(value: Any) -> bool:
+    """A number that crosses exactly: Python's or NumPy's integers and floats."""
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        return True
+    # NumPy's scalars, such as a pandas column's sum.
+    return type(value).__module__ == "numpy" and isinstance(value, numbers.Real)
+
+
 def _is_plain_value(value: Any) -> bool:
-    # numbers.Real covers NumPy's scalars, such as a pandas column's sum.
-    if value is None or isinstance(value, (str, bool, numbers.Real)):
+    if value is None or isinstance(value, str) or _is_number(value):
         return True
     if isinstance(value, list):
         return all(_is_plain_value(item) for item in value)
     if isinstance(value, dict):
         return all(isinstance(k, str) and _is_plain_value(v) for k, v in value.items())
     return False
+
+
+def _plain(value: Any) -> Any:
+    """``value`` with NumPy's scalars made Python's, at any depth."""
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if type(value).__module__ == "numpy":
+        return value.item()
+    return value
 
 
 # --- the run ------------------------------------------------------------------

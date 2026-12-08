@@ -300,3 +300,80 @@ def test_a_measure_returning_a_numpy_number_reaches_the_document(
         semantic_layer=semantic_layer(order_count),
     )
     assert resolve_artifact_input(commons, "measure", {"name": "order_count"}) == 3
+
+
+def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) -> None:
+    from fractions import Fraction
+
+    import numpy as np
+
+    from commons import measure, semantic_layer
+
+    @measure(description="Counts by region.")
+    def counts() -> Any:
+        return {"EMEA": np.int64(2), "all": [np.float64(1.5)]}
+
+    @measure(description="An exact ratio.")
+    def ratio() -> Any:
+        return Fraction(2**60 + 1, 1)
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={
+            "sales_db": data_source(
+                sales=pd.DataFrame({"revenue": [1.0], "region": ["EMEA"]}),
+                dictionary=dictionary,
+            )
+        },
+        semantic_layer=semantic_layer(counts, ratio),
+    )
+    value = resolve_artifact_input(commons, "measure", {"name": "counts"})
+    assert value == {"EMEA": 2, "all": [1.5]}
+    assert type(value["EMEA"]) is int
+    # A float would round it, so it is refused rather than changed.
+    with pytest.raises(ValueError, match="neither a table nor a value"):
+        resolve_artifact_input(commons, "measure", {"name": "ratio"})
+
+
+def test_a_measures_styled_table_reaches_documents_as_its_data(tmp_path: Path) -> None:
+    from great_tables import GT
+
+    from commons import measure, semantic_layer
+
+    @measure(description="A styled table.")
+    def styled() -> Any:
+        return GT(pd.DataFrame({"n": [1, 2]}))
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={
+            "sales_db": data_source(
+                sales=pd.DataFrame({"revenue": [1.0], "region": ["EMEA"]}),
+                dictionary=dictionary,
+            )
+        },
+        semantic_layer=semantic_layer(styled),
+    )
+    value = resolve_artifact_input(commons, "measure", {"name": "styled"})
+    assert list(value["n"]) == [1, 2]
+
+
+def test_a_long_table_shows_its_first_rows_and_counts_the_rest() -> None:
+    from commons._artifact_knit import _value_markdown
+
+    markdown = _value_markdown(pd.DataFrame({"n": range(120)}))
+    assert "| 49 |" in markdown
+    assert "| 50 |" not in markdown
+    assert "70 more rows not shown" in markdown
+
+
+def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:
+    run = ArtifactRun("report", "Report", resolve=lambda m, a: None, notify=Recorder())
+    words = ""
+    for word in ["One", "two", "three", "four"]:
+        words += f" {word}"
+        run.update(f"First.\n\nSecond{words}", complete=False)
+    run.cancel()
+    assert len(run._cache) == 2
