@@ -275,3 +275,28 @@ def test_adjacent_code_folds_merge_into_one() -> None:
     merged = merge_code_folds(pieces)
     assert merged[0] == f"{fold}<pre>a</pre><pre>b</pre></details>\n"
     assert merged[1] == "<p>out</p>"
+
+
+def test_a_measure_returning_a_numpy_number_reaches_the_document(
+    tmp_path: Path,
+) -> None:
+    import numpy as np
+
+    from commons import measure, semantic_layer
+
+    @measure(description="Count the orders.")
+    def order_count() -> Any:
+        return np.int64(3)
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={
+            "sales_db": data_source(
+                sales=pd.DataFrame({"revenue": [1.0], "region": ["EMEA"]}),
+                dictionary=dictionary,
+            )
+        },
+        semantic_layer=semantic_layer(order_count),
+    )
+    assert resolve_artifact_input(commons, "measure", {"name": "order_count"}) == 3

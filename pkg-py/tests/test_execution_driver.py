@@ -1205,3 +1205,16 @@ async def test_cancelling_a_call_waiting_on_the_host_keeps_the_session():
         assert isinstance(reply, Result)
         assert reply.value == 5
         assert not worker.take_restart()
+
+
+async def test_repeated_requests_do_not_extend_the_time_limit():
+    async with make_worker(call_timeout=1) as worker:
+        reply = await worker.run(
+            "while True:\n"
+            "    try:\n"
+            "        _commons_request('measure', {})\n"
+            "    except RuntimeError:\n"
+            "        pass"
+        )
+        assert isinstance(reply, Failure)
+        assert "time limit" in reply.message

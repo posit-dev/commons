@@ -17,8 +17,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import concurrent.futures
-import hashlib
 import html
+import numbers
 import re
 import threading
 import weakref
@@ -37,7 +37,14 @@ from ._artifacts import (
 )
 from ._execution._backend import Network
 from ._execution._driver import Failure, Worker
-from ._execution._protocol import Error, OpaqueValue, Plot, Result, Text
+from ._execution._protocol import (
+    Error,
+    OpaqueValue,
+    Plot,
+    Result,
+    Text,
+    encode_value,
+)
 from ._execution._thread import WorkerThread
 from ._rows import rows_to_markdown
 
@@ -436,6 +443,13 @@ def _code_block(text: str, info: str = "") -> str:
     return f"{fence}{info}\n{text}\n{fence}\n\n"
 
 
+def _is_table(value: Any) -> bool:
+    """Whether ``value`` is a frame, without reading its rows."""
+    return not isinstance(value, dict) and any(
+        hasattr(value, name) for name in ("to_pylist", "to_dicts", "to_dict")
+    )
+
+
 def _table_rows(value: Any) -> list[dict[str, Any]] | None:
     """A frame's rows, from whichever frame library it came from."""
     if hasattr(value, "to_pylist"):
@@ -518,15 +532,22 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     if not isinstance(arguments, dict) or not _is_plain_value(arguments):
         raise ValueError("Arguments must be strings, numbers, or lists of them.")
     value = getattr(commons, method)(**arguments)
-    if _table_rows(value) is not None or _is_plain_value(value):
-        return value
-    raise ValueError(
-        "It returned neither a table nor a value, which documents can't use."
-    )
+    if not (_is_table(value) or _is_plain_value(value)):
+        raise ValueError(
+            "It returned neither a table nor a value, which documents can't use."
+        )
+    if encode_value(value).get("encoding") == "repr":
+        # Only its text would reach the document, which would then show
+        # that text as if it were the answer.
+        raise ValueError(
+            "The answer is too large to send to the document. Ask for fewer rows."
+        )
+    return value
 
 
 def _is_plain_value(value: Any) -> bool:
-    if value is None or isinstance(value, (str, int, float, bool)):
+    # numbers.Real covers NumPy's scalars, such as a pandas column's sum.
+    if value is None or isinstance(value, (str, bool, numbers.Real)):
         return True
     if isinstance(value, list):
         return all(_is_plain_value(item) for item in value)
@@ -799,9 +820,13 @@ class ArtifactRun:
             return
         front = dict(self._front or {})
         front.setdefault("title", self.title)
+        # The cache keeps only what this render used, so a block that grew
+        # chunk by chunk leaves no trail of its earlier renderings.
+        used: dict[str, str] = {}
         rendered = artifact_header_html(front) + merge_code_folds(
-            [self._piece_html(piece) for piece in self._pieces]
+            [self._piece_html(piece, used) for piece in self._pieces]
         )
+        self._cache = used
         old = self._sent
         changed = [
             i for i, text in enumerate(rendered) if i >= len(old) or old[i] != text
@@ -818,7 +843,7 @@ class ArtifactRun:
                 }
             )
 
-    def _piece_html(self, piece: dict[str, Any]) -> str:
+    def _piece_html(self, piece: dict[str, Any], used: dict[str, str]) -> str:
         if piece["kind"] == "cell":
             index = piece.get("unit")
             if index is None:
@@ -836,10 +861,10 @@ class ArtifactRun:
                 else unit["value"]
             )
         text = _substitute_inline(piece["text"], values)
-        key = hashlib.sha256(text.encode()).hexdigest()
-        cached = self._cache.get(key)
+        cached = used.get(text) or self._cache.get(text)
         if cached is None:
-            cached = self._cache[key] = markdown_fragment_html(convert_divs(text))
+            cached = markdown_fragment_html(convert_divs(text))
+        used[text] = cached
         return cached
 
 
