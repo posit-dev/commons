@@ -1,7 +1,5 @@
 # commons (development version)
 
-* The provenance marker now shows when an answer ends with a table or a code block. After a list, it shows below the list (#331).
-
 * Adjacent code cells in a document share one "Code" fold, in the drawer and in shared copies.
 
 * `trajectory_read()` now refuses a project's deployment record unless it names `CONNECT_SERVER` or, when that is unset, a server registered with rsconnect. This stops a cloned project from sending your `CONNECT_API_KEY` to a server you didn't choose. To read from the record's server, set `CONNECT_SERVER` and `CONNECT_API_KEY` for it (#550).
