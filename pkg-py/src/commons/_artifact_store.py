@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import dataclasses
 import html
 import logging
@@ -380,16 +381,19 @@ class ArtifactStore:
         ``notice`` says why the stream was refused, and stays on view until
         the next version. Returns whether the view was given back.
         """
-        with self._lock:
+        previous = stream.previous
+        # The restored run can't send a piece between the copy and its send,
+        # which would leave the view on the older copy.
+        sending = previous.sending if previous is not None else contextlib.nullcontext()
+        with self._lock, sending:
             artifact = self.artifacts.get(id)
             if artifact is None or artifact.run is not stream.run:
                 return False
-            artifact.run = stream.previous
+            artifact.run = previous
             if notice:
                 artifact.notice = notice
             # Not "select": the view may be showing another document.
-            event = {**artifact_select_event(artifact), "type": "restore"}
-        self.notify(event)
+            self.notify({**artifact_select_event(artifact), "type": "restore"})
         return True
 
     def _watch_streamed(
@@ -572,7 +576,9 @@ class ArtifactStore:
             latest = version == len(artifact.versions)
             if latest:
                 artifact.write_error = write_error
-            if shown and latest and artifact.run is run:
+            # Whether the run is on view now: a rewrite may have dropped
+            # since, giving the view back to it.
+            if latest and artifact.run is run:
                 self.notify(
                     {
                         "type": "status",
