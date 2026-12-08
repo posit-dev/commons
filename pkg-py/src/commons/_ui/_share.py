@@ -84,10 +84,17 @@ _TOKEN_HEADER = "posit-connect-user-session-token"
 # How long the people search waits for typing to pause.
 _SEARCH_DELAY = 0.25
 
-_ACCESS_CHOICES = {
-    "restricted": "Restricted",
-    "app": "Anyone who can access this app",
-}
+# App access types a copy can take as its own.
+_OPEN_ACCESS = ("all", "logged_in")
+
+
+def _access_choices(app_access: str | None) -> dict[str, str]:
+    """General access a copy can have, given who can open the app."""
+    choices = {"restricted": "Restricted"}
+    if app_access in _OPEN_ACCESS or app_access is None:
+        choices["app"] = "Anyone who can access this app"
+    return choices
+
 
 _ICONS = {
     "box-arrow-up": (
@@ -188,7 +195,6 @@ class _Share:
 
     target: ShareTarget
     receipt: dict[str, Any] | None
-    inherited: dict[str, str]
     access: str
     applied: str
     people: list[dict[str, Any]] = field(default_factory=list)
@@ -482,7 +488,6 @@ class _ShareDialog:
         share = _Share(
             target=target,
             receipt=receipt,
-            inherited=dict((receipt or {}).get("inherited") or {}),
             access=access,
             applied=access,
         )
@@ -546,7 +551,6 @@ class _ShareDialog:
             # copy's access choices don't carry over to the new one.
             self.receipts.forget(target)
             self.receipts.remember(target, opened.content)
-            share.inherited = {}
             share.access = "restricted"
             share.applied = "restricted"
             # The receipt's copy may be gone, so the dialog shows the new one.
@@ -640,15 +644,33 @@ class _ShareDialog:
             access = await asyncio.to_thread(app_access, visitor)
             async with self.locked():
                 self.show(share, app_access=access.get("access_type"))
+                if self.current is share:
+                    self.offer_access(share, access.get("access_type"))
             return await asyncio.to_thread(app_people, visitor, access)
         except Exception:
             logger.debug("Couldn't read who can open the app.", exc_info=True)
             return []
 
+    def offer_access(self, share: _Share, app_access: str | None) -> None:
+        """Offer "Anyone who can access this app" when the app is open.
+
+        For an app open to everyone, or to everyone signed in, the copy can
+        take the same access type. An app that lists its people isn't
+        offered it, since granting them one by one would leave the copy's
+        list to drift from the app's.
+        """
+        if app_access in _OPEN_ACCESS:
+            ui.update_select(
+                self.ids.access,
+                choices=_access_choices(app_access),
+                selected=share.pending_access or share.access,
+                session=self.session,
+            )
+
     async def load_people(self, share: _Share) -> None:
         visitor, content, user = share.visitor, share.content, share.user
         assert visitor is not None and content is not None and user is not None
-        skip = {*share.inherited, user["guid"]}
+        skip = {user["guid"]}
 
         def person(item: dict[str, Any]) -> dict[str, Any]:
             found = principal(visitor, item["principal_type"], item["principal_guid"])
@@ -687,44 +709,24 @@ class _ShareDialog:
         assert visitor is not None and content is not None
         guid = content["guid"]
         try:
+            access_type = "acl"
             if access == "app":
                 app = await asyncio.to_thread(app_access, visitor)
                 async with self.locked():
                     self.show(share, app_access=app.get("access_type"))
-                if app.get("access_type") != "acl":
-                    await asyncio.to_thread(
-                        set_access, visitor, guid, app.get("access_type")
+                access_type = app.get("access_type")
+                if access_type not in _OPEN_ACCESS:
+                    raise RuntimeError(
+                        f"The app's access type is {access_type!r}, which a "
+                        "copy can't take."
                     )
-                else:
-                    await asyncio.to_thread(set_access, visitor, guid, "acl")
-                    principals = list(app.get("principals") or [])
-                    # The app's permissions don't list its owner.
-                    if app.get("owner_guid"):
-                        principals.append(
-                            {
-                                "principal_guid": app["owner_guid"],
-                                "principal_type": "user",
-                            }
-                        )
-                    await self.inherit_people(share, principals)
-            else:
-                await asyncio.to_thread(set_access, visitor, guid, "acl")
-                await self.revoke_inherited(share)
+            await asyncio.to_thread(set_access, visitor, guid, access_type)
             async with self.locked():
                 share.applied = access
-                self.receipts.update(
-                    share.target,
-                    {"general": access, "inherited": dict(share.inherited)},
-                )
+                self.receipts.update(share.target, {"general": access})
                 await self.save_history()
         except Exception as err:  # noqa: BLE001 - the viewer hears why
-            if access == "app" and share.applied != "app":
-                # Grants made before the failure would let people in while
-                # the dialog says the copy is restricted.
-                with contextlib.suppress(Exception):
-                    await self.revoke_inherited(share)
             async with self.locked():
-                self.receipts.update(share.target, {"inherited": dict(share.inherited)})
                 # A change queued after this one still runs, so only the
                 # latest is undone.
                 if share.access == access:
@@ -734,45 +736,6 @@ class _ShareDialog:
                         self.ids.access, selected=share.applied, session=self.session
                     )
                 self.fail(share, err, "Changing who can see the copy")
-
-    async def inherit_people(
-        self, share: _Share, principals: Sequence[dict[str, Any]]
-    ) -> None:
-        """Grant the app's people access, remembering which grants came from
-        the app, so choosing "Restricted" again removes only those."""
-        visitor, content, user = share.visitor, share.content, share.user
-        assert visitor is not None and content is not None and user is not None
-        taken = {user["guid"], *(p["guid"] for p in share.people), *share.inherited}
-        wanted: dict[str, str] = {}
-        for item in principals:
-            guid = item["principal_guid"]
-            if guid not in taken and guid not in wanted:
-                wanted[guid] = item["principal_type"]
-
-        async def one(guid: str, kind: str) -> None:
-            permission = await asyncio.to_thread(
-                grant, visitor, content["guid"], guid, kind
-            )
-            share.inherited[guid] = permission["id"]
-
-        # Every grant settles before a failure is raised, so a rollback
-        # sees them all.
-        results = await asyncio.gather(
-            *(one(g, k) for g, k in wanted.items()), return_exceptions=True
-        )
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-
-    async def revoke_inherited(self, share: _Share) -> None:
-        visitor, content = share.visitor, share.content
-        assert visitor is not None and content is not None
-
-        async def one(guid: str, permission_id: str) -> None:
-            await asyncio.to_thread(revoke, visitor, content["guid"], permission_id)
-            share.inherited.pop(guid, None)
-
-        await asyncio.gather(*(one(g, p) for g, p in list(share.inherited.items())))
 
     # -- people ----------------------------------------------------------
 
@@ -829,31 +792,21 @@ class _ShareDialog:
         ui.update_text(self.ids.search, value="", session=self.session)
         self.view["results"].set([])
         self.view["empty"].set(None)
-        inherited = share.inherited.pop(guid, None)
 
         async def granted() -> None:
             visitor, content = share.visitor, share.content
             assert visitor is not None and content is not None
             try:
-                if inherited is not None:
-                    # Already a viewer through the app's access; now they're
-                    # on the list in their own right.
-                    permission_id = inherited
-                else:
-                    permission = await asyncio.to_thread(
-                        grant, visitor, content["guid"], guid, person["type"]
-                    )
-                    permission_id = permission["id"]
+                permission = await asyncio.to_thread(
+                    grant, visitor, content["guid"], guid, person["type"]
+                )
+                permission_id = permission["id"]
                 async with self.locked():
                     share.people = [
                         *share.people,
                         {**person, "permission_id": permission_id},
                     ]
                     self.show(share, people=share.people)
-                    self.receipts.update(
-                        share.target, {"inherited": dict(share.inherited)}
-                    )
-                    await self.save_history()
             except Exception as err:  # noqa: BLE001 - the viewer hears why
                 async with self.locked():
                     self.fail(share, err, "Adding a person")
@@ -1157,7 +1110,9 @@ def share_dialog(
     access_input = ui.input_select(
         ns(ids.access),
         None,
-        choices=_ACCESS_CHOICES,
+        # Until the app's access is known, only a copy shared with the app
+        # before is offered that again.
+        choices=_access_choices(None if access == "app" else "acl"),
         selected=access,
         width="fit-content",
     )
@@ -1319,8 +1274,8 @@ def _person_tag(person: dict[str, Any]) -> Tag:
 def share_access_note(access: str, app_access: str | None = None) -> Tag:
     """What "Anyone who can access this app" means for the app's access.
 
-    It copies the app's access, which ranges from a list of people to anyone
-    on the internet.
+    It copies the app's access, which is anyone signed in to Connect or
+    anyone on the internet.
     """
     if access != "app":
         text = "Only people with access can open it with the link."
@@ -1330,8 +1285,6 @@ def share_access_note(access: str, app_access: str | None = None) -> Tag:
         text = "Anyone signed in to Posit Connect can open it with the link."
     else:
         text = "Anyone who can open this app can open it with the link."
-        if app_access == "acl":
-            text += " People given access to the app later won't be added."
     return div(
         _bs_icon("people" if access == "app" else "lock"),
         span(text),

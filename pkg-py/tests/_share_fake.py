@@ -90,8 +90,6 @@ class ShareConnect:
     sessions: dict[str, str] = field(
         default_factory=lambda: {"session-token": "ada", "bob-session": "bob"}
     )
-    # Principals a grant to fails for, so one grant of several can fail.
-    refused: set[str] = field(default_factory=set)
     # Task polls that 404 before the task is known.
     unknown_polls: int = 0
     task_code: int = 0
@@ -219,8 +217,6 @@ class ShareConnect:
         if parts[2] == "deploy":
             return httpx.Response(200, json={"task_id": self.next_id("task")})
         if parts[2] == "permissions":
-            if method == "POST" and body["principal_guid"] in self.refused:
-                return httpx.Response(500, json={"error": "boom"})
             if method == "POST":
                 permission = {
                     "id": self.next_id("p"),
