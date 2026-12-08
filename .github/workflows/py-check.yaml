@@ -96,7 +96,27 @@ jobs:
             arch: arm
     steps:
       - uses: actions/checkout@v6
+      - name: Check that the host CPU runs 32-bit code
+        # Some arm64 runners have CPUs that run only 64-bit code, and an
+        # arm/v7 binary then fails with "exec format error". Emulation would
+        # hide the kernel's 32-bit syscall ABI that these legs test, so skip
+        # the leg with a warning on such a host. Any other failure fails.
+        id: host
+        run: |
+          lscpu
+          if docker run --rm --platform '${{ matrix.platform }}' \
+              python:3.13-slim true 2> "$RUNNER_TEMP/probe.err"; then
+            echo "runs-32bit=true" >> "$GITHUB_OUTPUT"
+          elif grep -q 'exec format error' "$RUNNER_TEMP/probe.err"; then
+            cat "$RUNNER_TEMP/probe.err"
+            echo "::warning::This runner's CPU cannot run ${{ matrix.arch }} code, so the ${{ matrix.arch }} seccomp tables were not tested. A re-run may get a runner that can."
+            echo "runs-32bit=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/probe.err"
+            exit 1
+          fi
       - name: Refuse to pass on a skip
+        if: steps.host.outputs.runs-32bit == 'true'
         # needs_seccomp skips the live tests when arch detection or the
         # filter install fails, and a leg where all ten skip has tested
         # nothing. Fail first instead, in the same environment the suite
@@ -118,6 +138,7 @@ jobs:
           print(f'{arch.name}: a filter installs')
           "
       - name: Engage Landlock and seccomp together
+        if: steps.host.outputs.runs-32bit == 'true'
         # The pair the worker engages on a host with Landlock. The suite
         # below covers seccomp alone, and the Landlock tests import commons.
         # Run once under each personality: setarch linux32 reports the
@@ -149,6 +170,7 @@ jobs:
               $personality python -c "$script"
           done
       - name: Run the seccomp suite under a 32-bit personality
+        if: steps.host.outputs.runs-32bit == 'true'
         # seccomp=unconfined lifts docker's own filter, which refuses some
         # of the calls these tests make unfiltered as a control (ptrace,
         # pidfd_getfd) and would turn the live checks into skips. The
