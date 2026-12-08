@@ -151,9 +151,8 @@ def test_a_runs_outcome_is_announced_with_its_lock_free() -> None:
         other.join()
 
     try:
-        # The cell is still running when the callback is added, so the
-        # callback runs from the run's own completion.
-        outcome = run.finish("```{python}\n1 + 1\n```\n")
+        # The cell sleeps so the callback is attached well before it ends.
+        outcome = run.finish("```{python}\nimport time\ntime.sleep(0.5)\n```\n")
         outcome.add_done_callback(check)
         outcome.result(timeout=60)
         for _ in range(100):

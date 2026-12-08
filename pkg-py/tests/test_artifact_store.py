@@ -9,6 +9,7 @@ document sessions, and a real Commons over DuckDB.
 from __future__ import annotations
 
 import os
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -521,6 +522,59 @@ def test_a_disk_failure_reaches_the_view_a_dropped_rewrite_gave_back(
     statuses = [e for e in after if e["type"] == "status"]
     assert statuses
     assert "disk full" in statuses[-1]["error"]
+    store.close()
+
+
+def test_a_version_written_after_a_reset_says_nothing_to_the_new_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    scan = store.scan_handler()
+    settle = store._settle
+
+    def open_then_settle(*args: Any) -> str:
+        scan({"type": "open", "id": "notes", "title": "Notes"})
+        return settle(*args)
+
+    def drop_reset_then_fail(*args: Any) -> None:
+        scan({"type": "error", "id": "notes", "reason": "unclosed"})
+        store.reset()
+        events.clear()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_settle", open_then_settle)
+    monkeypatch.setattr(
+        "commons._artifact_store.write_artifact_dir", drop_reset_then_fail
+    )
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    assert events == []
+    store.close()
+
+
+def test_a_broken_view_does_not_stop_a_version_even_where_warnings_are_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = ArtifactStore(lambda m, a: None)
+
+    def broken(event: dict[str, Any]) -> None:
+        raise RuntimeError("the view is gone")
+
+    store.listener = broken
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+        assert not isinstance(committed, str)
+        committed.rendered.result(timeout=60)
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    assert artifact.status == "ready"
+    assert "A document event was not shown" in caplog.text
     store.close()
 
 
