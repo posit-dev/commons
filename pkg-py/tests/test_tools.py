@@ -394,15 +394,16 @@ def test_a_card_leaves_out_the_citation_request(
 def test_a_sql_card_keeps_its_query_and_cells_literal() -> None:
     """A backtick run in the query or markup in a cell must not reshape the card."""
     sql = "SELECT '```' AS fence"
-    rows = [{"fence": "```", "cell": "<b>bold</b>\n\n**not markdown**"}]
+    rows = [{"fence": "```", "cell": "<b>bold</b>\n\n**not**\r\r_markdown_"}]
 
     card = query_display_markdown(sql, rows)
 
     assert card.startswith(f"````sql\n{sql}\n````\n\n<table>")
     assert "&lt;b&gt;bold&lt;/b&gt;" in card
     assert "<b>" not in card
-    # A blank line would end the HTML block and hand the cell to Markdown.
-    assert "\n\n" not in card.split("<table>", 1)[1]
+    # A line break would let a blank line end the HTML block.
+    table = card.split("<table>", 1)[1]
+    assert "\n" not in table and "\r" not in table
 
 
 # ---- describe_table --------------------------------------------------------

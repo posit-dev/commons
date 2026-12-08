@@ -274,13 +274,13 @@ def query_display_markdown(sql: str, rows: list[dict[str, Any]]) -> str:
 
     The code block gets shinychat's highlighting and copy button. The fence is
     longer than any backtick run in the query, so the query cannot close it.
-    The rows are escaped HTML, and a blank line inside a cell would end the
-    HTML block and let Markdown read the rest, so blank lines are collapsed;
-    a table cell shows them as a space either way.
+    The rows are escaped HTML on one line: a blank line, or a run of carriage
+    returns, inside a cell would end the HTML block and let Markdown read the
+    rest. A table cell shows a line break as a space either way.
     """
     longest = max((len(run) for run in re.findall(r"`+", sql)), default=0)
     fence = "`" * max(3, longest + 1)
-    table = re.sub(r"\n\s*\n", "\n", str(_value_html(rows, True)))
+    table = re.sub(r"[\r\n]+", " ", str(_value_html(rows, True)))
     return f"{fence}sql\n{sql}\n{fence}\n\n{table}"
 
 
