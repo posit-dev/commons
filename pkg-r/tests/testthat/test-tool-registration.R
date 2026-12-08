@@ -87,7 +87,7 @@ fixture_semantic_stubs <- function(specs) {
   stats::setNames(stubs, vapply(specs, `[[`, character(1), "name"))
 }
 
-fixture_tools <- function(spec, shape_name) {
+fixture_tools <- function(spec, shape_name, trusted_only = FALSE) {
   shape <- spec$shapes$values[[shape_name]]
   source_names <- unlist(shape$sources)
   broad <- unlist(shape$catalog_searchable) %||% character()
@@ -138,7 +138,8 @@ fixture_tools <- function(spec, shape_name) {
     measure_provenance = list(),
     citation_request = NULL,
     fn_sources = list(),
-    worker = list(network = "none")
+    worker = list(network = "none"),
+    trusted_only = isTRUE(trusted_only)
   )
   build_commons_tools(NULL, private)
 }
@@ -149,7 +150,11 @@ test_that("tool registration matches the shared contract", {
   pending <- unlist(spec$pending_tools$names)
 
   for (case in tool_registration_cases(spec, "registration")) {
-    names <- vapply(fixture_tools(spec, case$shape), tool_name, character(1))
+    names <- vapply(
+      fixture_tools(spec, case$shape, case$trusted_only),
+      tool_name,
+      character(1)
+    )
     # run_r is built here and run_python is built by its own owner in the
     # Python package, so neither is part of what the two agree on.
     expect_identical(
@@ -164,7 +169,7 @@ test_that("tool descriptions match the shared contract", {
   spec <- tool_registration_spec()
 
   for (case in tool_registration_cases(spec, "descriptions")) {
-    tools <- fixture_tools(spec, case$shape)
+    tools <- fixture_tools(spec, case$shape, case$trusted_only)
     names <- vapply(tools, tool_name, character(1))
     expect_true(case$tool %in% names, info = case$name)
     expect_identical(

@@ -74,6 +74,8 @@ The table below lists how each provenance outcome can occur:
 
 The agent does not decide the provenance outcome. `commons` derives it from the tools the agent called and the citations it made.
 
+To turn off the lower-trust path altogether, use `commons.Agent(client, commons=..., mode="trusted only")`. In this mode, the agent can't write its own SQL or Python code; it answers only with trusted calculations. If no trusted calculation answers a question, it tells the user so. Since every answer comes from a trusted calculation, answers have no provenance markers. The agent needs at least one trusted calculation, and it starts no Python process, so it also works on a host that cannot sandbox one.
+
 [^mixed-answer]: An answer that uses both a trusted calculation and custom SQL or Python gets the outcome for custom code: `Cited` or `Untrusted`, never `Trusted`.
 
 ## Information layers

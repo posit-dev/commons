@@ -241,6 +241,7 @@ class DataDictionary(_Permissive):
         table: str,
         columns_text: str | None,
         ambient_cap_chars: int = AMBIENT_GLOSSARY_CAP_CHARS,
+        trusted_only: bool = False,
     ) -> list[str]:
         """The body of a table's entry, without the heading.
 
@@ -260,7 +261,7 @@ class DataDictionary(_Permissive):
                 entry.description,
                 entry.details,
                 columns_text,
-                definitions_entry_text(entry.compiled_definitions),
+                definitions_entry_text(entry.compiled_definitions, trusted_only),
                 self._relationships_text(table, entry.authored_name),
             )
             if part

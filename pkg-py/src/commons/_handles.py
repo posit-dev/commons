@@ -82,3 +82,15 @@ def _first_rows(frame: Any, count: int) -> Any:
 
 def _note(handle: str) -> str:
     return f"Available to `run_python` as `{handle}`."
+
+
+def register(handles: HandleStore | None, value: Any) -> str | None:
+    """`handles.register(value)`, or nothing for an agent without a store."""
+    return handles.register(value) if handles is not None else None
+
+
+def register_rows(
+    handles: HandleStore | None, rows: list[dict[str, Any]]
+) -> str | None:
+    """`handles.register_rows(rows)`, or nothing for an agent without a store."""
+    return handles.register_rows(rows) if handles is not None else None

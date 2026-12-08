@@ -35,7 +35,7 @@ from commons._run_python import (
     run_python_result,
     session_can_import,
 )
-from tests._agents import new_agent
+from tests._agents import citation_request_of, new_agent, python_of
 
 from ._provider import scripted_chat, text
 
@@ -489,7 +489,7 @@ def test_the_network_argument_reaches_the_description_and_annotations() -> None:
     assert "The session has network access" in rules
     assert tool.annotations is not None
     assert tool.annotations.get("openWorldHint") is True
-    assert agent._python._worker._network == "full"
+    assert python_of(agent)._worker._network == "full"
 
 
 def test_a_network_other_than_none_or_full_is_refused() -> None:
@@ -525,7 +525,7 @@ def test_the_first_run_python_result_of_a_turn_asks_for_citations() -> None:
     )
     agent.chat("What is one plus one?", echo="none")
     run = tool_results(agent)[-1]
-    assert run.value == f"2\n\n{agent._citation_request.reminder}"
+    assert run.value == f"2\n\n{citation_request_of(agent).reminder}"
 
 
 def test_dropping_the_agent_stops_its_session_thread() -> None:
@@ -534,7 +534,7 @@ def test_dropping_the_agent_stops_its_session_thread() -> None:
         data_source(sales=frame()),
     )
     agent.chat("Go.", echo="none")
-    thread = agent._python._thread
+    thread = python_of(agent)._thread
     assert thread is not None and thread.is_alive()
     del agent
     gc.collect()
