@@ -119,13 +119,8 @@ test_that("provenance_aside matches the shared fixture", {
       next
     }
     entry <- provenance_display[[tag]]
-    expect_true(
-      startsWith(
-        aside,
-        paste0(fixture$leading, '<shiny-aside label="', entry$label, '"')
-      ),
-      info = case$name
-    )
+    prefix <- paste0(fixture$leading, '<shiny-aside label="', entry$label, '"')
+    expect_identical(substr(aside, 1, nchar(prefix)), prefix, info = case$name)
     expect_match(aside, entry$body, fixed = TRUE, info = case$name)
   }
 })

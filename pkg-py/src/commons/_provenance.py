@@ -144,9 +144,7 @@ def provenance_aside(tag: Tag | None) -> str:
     because the verified citation's own aside already says as much.
 
     The outcome's icon is omitted when no asset bundle serves it. The marker
-    starts with a blank line, so it still renders after an answer that ends in
-    a table or code block; after a paragraph, shinychat joins it to that
-    paragraph.
+    starts on a block of its own, as the shared fixture describes.
     """
     if tag is None or tag is Tag.B:
         return ""

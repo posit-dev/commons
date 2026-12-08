@@ -35,8 +35,7 @@ derive_provenance_tag <- function(tags, verified) {
 }
 
 # Verified citation asides already identify cited answers. The marker starts
-# with a blank line, so it still renders after an answer that ends in a table or
-# code block; after a paragraph, shinychat joins it to that paragraph.
+# on a block of its own; see tests/shared/provenance.json.
 provenance_aside <- function(tag) {
   entry <- provenance_display[[tag]]
   if (is.null(entry) || identical(tag, "B")) {

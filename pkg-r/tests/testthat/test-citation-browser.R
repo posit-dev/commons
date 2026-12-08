@@ -494,8 +494,9 @@ test_that("the provenance marker renders after any final block", {
     app$get_js(paste0(
       "Array.from(document.querySelectorAll(", pills, "))",
       ".map((pill) => { const p = pill.closest('p');",
+      "if (!p) return 'no P';",
       "return p.innerText.startsWith('The answer') ? 'P:answer' :",
-      "'P after ' + p.previousElementSibling.tagName; })",
+      "'P after ' + p.previousElementSibling?.tagName; })",
       ".join('|');"
     )),
     "P:answer|P after TABLE|P after UL|P after PRE"
