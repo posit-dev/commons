@@ -667,7 +667,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_agent.py#L304-L337" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_agent.py#L334-L385" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Agent</span><span class="op">.</span><span class="sig-name">chat</span>(
@@ -679,6 +679,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-text">
 <p>A reminder queued with <a href="Agent.queue_restore_reminder.html#commons.Agent.queue_restore_reminder" class="gdls-link gdls-code">queue_restore_reminder()</a> rides this turn, and a turn that fails leaves it queued for the next one.</p>
+<p>Documents the reply writes are saved after it, and one that runs with errors gets up to two hidden turns in which the model fixes it.</p>
 </div>
 
 

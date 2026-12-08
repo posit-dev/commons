@@ -4,7 +4,6 @@ While both Python and R packages are first-class implementations of `commons`, t
 
 | R-only feature | What a Python agent does instead |
 |----|----|
-| Reports written as Quarto documents, shown in the chat's drawer and revised with `edit_artifact` | Answers in the chat only |
-| Sharing a conversation, document, plot, or table to Posit Connect | No equivalent yet ([\#517](https://github.com/posit-dev/commons/issues/517)) |
+| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup the model wrote |
 
 This page will shrink (and eventually disappear) as the Python package matures.

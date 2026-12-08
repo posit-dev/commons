@@ -673,7 +673,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_ui/_server.py#L19-L52" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_ui/_server.py#L24-L79" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">ui</span><span class="op">.</span><span class="sig-name">server</span>(
@@ -683,8 +683,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 )</span></code></pre></div>
 </div>
 <div class="doc-text">
-<p>Pair this with a page built on <a href="ui.theme.html#commons.ui.theme" class="gdls-link gdls-code">commons.ui.theme()</a>, so the chat assets the answers reference are served. In a deployed app, build the agent inside the server function and pass it here, so each session gets its own agent state.</p>
+<p>Pair this with a page built on <a href="ui.theme.html#commons.ui.theme" class="gdls-link gdls-code">commons.ui.theme()</a>, so the chat assets the answers reference are served, and give the page a drawer, such as <code>shinychat.chat_drawer(width=640, open=False)</code>: the documents the agent writes open there. In a deployed app, build the agent inside the server function and pass it here, so each session gets its own agent state.</p>
 <p>A <code>client</code> that is not a commons agent raises <code>TypeError</code>: a plain chatlas chat has none of the citation or provenance handling the chat surface renders.</p>
+<p>On Posit Connect, viewers can publish a read-only copy of a conversation, document, plot, or table. Sharing is available only when the app runs on Posit Connect. Shared items are published as the viewer who shares them, so only viewers whose Connect account can publish content can share. Items can only be shared with people who can view the app. Sharing works on a default Connect installation, but administrators may have turned it off.</p>
 </div>
 <section id="parameters" class="level2 doc-parameters">
 <h2 class="doc-parameters">Parameters</h2>

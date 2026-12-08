@@ -95,6 +95,14 @@ provenance markers. It starts no Python process, so it needs no sandbox,
 and it cannot be combined with `network="full"`. It needs at least one
 measure, governed metric, or warehouse semantic model.
 
+A normal agent can also write documents: reports in Quarto's format,
+whose cells run when they render, each document in its own sandboxed
+session. In `stream_async()` a document knits as it streams, and when it
+runs with errors the model fixes them before the answer ends. `chat()`
+saves each document after the reply and prints where it was written.
+Each version is a directory holding `report.qmd`, `_quarto.yml`, and the
+rendered `report.html`.
+
 `log` requests trajectory capture with OpenTelemetry (default `False`).
 It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
 without it. On Posit Connect, the agent warns when the server cannot
@@ -251,6 +259,9 @@ Ask a question and wait for the whole answer.
 
 A reminder queued with `queue_restore_reminder()` rides this turn,
 and a turn that fails leaves it queued for the next one.
+
+Documents the reply writes are saved after it, and one that runs
+with errors gets up to two hidden turns in which the model fixes it.
 
 stream_async(self, *args: 'Content | str', content: "Literal['text', 'all']" = 'text', echo: 'EchoOptions' = 'none', data_model: 'type[BaseModel] | None' = None, kwargs: 'SubmitInputArgsT | None' = None, controller: 'StreamController | None' = None) -> 'AsyncGenerator[Any, None]'
 
@@ -588,13 +599,22 @@ server(id: 'str', client: 'Agent', **kwargs: 'Any') -> 'shinychat.Chat'
 Wire a commons agent to the chat element `id` on the page.
 
 Pair this with a page built on `commons.ui.theme()`, so the chat assets
-the answers reference are served. In a deployed app, build the agent
+the answers reference are served, and give the page a drawer, such as
+`shinychat.chat_drawer(width=640, open=False)`: the documents the agent
+writes open there. In a deployed app, build the agent
 inside the server function and pass it here, so each session gets its
 own agent state.
 
 A `client` that is not a commons agent raises `TypeError`: a plain
 chatlas chat has none of the citation or provenance handling the chat
 surface renders.
+
+On Posit Connect, viewers can publish a read-only copy of a conversation,
+document, plot, or table. Sharing is available only when the app runs on Posit
+Connect. Shared items are published as the viewer who shares them, so
+only viewers whose Connect account can publish content can share. Items
+can only be shared with people who can view the app. Sharing works on a
+default Connect installation, but administrators may have turned it off.
 
 Parameters
 ----------
@@ -983,7 +1003,13 @@ app = commons.ui.app(agent)
 import shinychat
 from shiny import App
 
-app_ui = shinychat.page_chat("Biodiversity", id="chat", theme=commons.ui.theme())
+# The drawer is where the documents the agent writes open.
+app_ui = shinychat.page_chat(
+    "Biodiversity",
+    id="chat",
+    theme=commons.ui.theme(),
+    drawer=shinychat.chat_drawer(width=640, open=False),
+)
 
 
 def app_server(input, output, session):
@@ -1143,8 +1169,7 @@ While both Python and R packages are first-class implementations of `commons`, t
 
 | R-only feature | What a Python agent does instead |
 |---|---|
-| Reports written as Quarto documents, shown in the chat's drawer and revised with `edit_artifact` | Answers in the chat only |
-| Sharing a conversation, document, plot, or table to Posit Connect | No equivalent yet ([#517](https://github.com/posit-dev/commons/issues/517)) |
+| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup the model wrote |
 
 This page will shrink (and eventually disappear) as the Python package matures.
 

@@ -17,3 +17,5 @@ Agent.chat(
 
 
 A reminder queued with [queue_restore_reminder()](Agent.queue_restore_reminder.md#commons.Agent.queue_restore_reminder) rides this turn, and a turn that fails leaves it queued for the next one.
+
+Documents the reply writes are saved after it, and one that runs with errors gets up to two hidden turns in which the model fixes it.
