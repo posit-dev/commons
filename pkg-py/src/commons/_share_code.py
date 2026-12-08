@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import ast
 import html
+import importlib
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from chatlas.types import ContentText, ContentToolRequest, ContentToolResult
@@ -177,6 +178,10 @@ class _Chunk:
     uses: set[str]
     imports: list[str]
     body: str
+    # Names a method call may change in place, such as `df.dropna(inplace=True)`.
+    changes: set[str] = field(default_factory=set)
+    # Names the imports bind, which are modules rather than data.
+    modules: set[str] = field(default_factory=set)
 
 
 def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
@@ -201,27 +206,36 @@ def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
         code = _arguments(calls[index].request).get("code")
         return code if isinstance(code, str) else None
 
+    modules = {name for chunk in chunks.values() for name in chunk.modules}
     needed = set(target.uses)
     kept = [target]
     for i in sorted(chunks, reverse=True):
         if i == index:
             continue
         chunk = chunks[i]
-        if chunk.defs & needed:
+        changes = chunk.changes - modules
+        if (chunk.defs | changes) & needed:
             kept.insert(0, chunk)
-            needed = (needed - chunk.defs) | chunk.uses
+            # A change in place still needs the code that made the value.
+            needed = (needed - chunk.defs) | chunk.uses | changes
 
     handles = {
         name: code
         for name, code in _handle_calls(calls[:index]).items()
         if name in needed
     }
+    convert = _rows_conversion() if handles else None
     imports = list(
         dict.fromkeys(line for chunk in chunks.values() for line in chunk.imports)
     )
+    if convert and convert[0] and any(_ROWS_MARK in c for c in handles.values()):
+        imports.append(convert[0])
     sections = [
         "\n".join(imports),
-        "\n".join(f"{name} = {code}" for name, code in handles.items()),
+        "\n".join(
+            f"{name} = {_as_rows_frame(code, convert)}"
+            for name, code in handles.items()
+        ),
         *(chunk.body for chunk in kept),
     ]
     return "\n\n".join(section for section in sections if section)
@@ -253,25 +267,63 @@ def _chunk(code: str) -> _Chunk | None:
         return None
     lines = code.splitlines()
     imports: list[str] = []
+    modules: set[str] = set()
     dropped: set[int] = set()
     defs: set[str] = set()
     uses: set[str] = set()
+    changes: set[str] = set()
+    rest: list[ast.stmt] = []
     for statement in tree.body:
         if isinstance(statement, (ast.Import, ast.ImportFrom)):
             imports.append(ast.get_source_segment(code, statement) or "")
+            modules |= {
+                (alias.asname or alias.name).split(".")[0] for alias in statement.names
+            }
             end = statement.end_lineno or statement.lineno
             dropped.update(range(statement.lineno, end + 1))
             continue
+        rest.append(statement)
         defs |= _defs(statement)
+        changes |= _changes(statement)
         uses |= {
             node.id
             for node in ast.walk(statement)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
         }
-    body = "\n".join(
-        line for number, line in enumerate(lines, start=1) if number not in dropped
-    ).strip()
-    return _Chunk(defs=defs, uses=uses, imports=imports, body=body)
+    shares_line = any(
+        line in dropped
+        for statement in rest
+        for line in range(statement.lineno, (statement.end_lineno or 0) + 1)
+    )
+    if shares_line:
+        # An import shares a line with other code, so the rest is kept
+        # statement by statement.
+        body = "\n".join(ast.get_source_segment(code, s) or "" for s in rest)
+    else:
+        body = "\n".join(
+            line for number, line in enumerate(lines, start=1) if number not in dropped
+        ).strip()
+    return _Chunk(
+        defs=defs,
+        uses=uses,
+        imports=imports,
+        body=body,
+        changes=changes,
+        modules=modules,
+    )
+
+
+def _changes(statement: ast.stmt) -> set[str]:
+    """The variable a statement's own method call may change in place."""
+    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+        return set()
+    func = statement.value.func
+    if not isinstance(func, ast.Attribute):
+        return set()
+    root = func.value
+    while isinstance(root, (ast.Subscript, ast.Attribute)):
+        root = root.value
+    return {root.id} if isinstance(root, ast.Name) else set()
 
 
 def _defs(statement: ast.stmt) -> set[str]:
@@ -299,6 +351,35 @@ def _defs(statement: ast.stmt) -> set[str]:
     return names
 
 
+# Marks the handle code whose result `run_python` received as rows made a frame.
+_ROWS_MARK = "\0rows"
+
+
+def _rows_conversion() -> tuple[str, str] | None:
+    """The import and call that make an Arrow table the frame type rows become.
+
+    A query's rows reach `run_python` as the frame type the app can build,
+    while `commons` answers with an Arrow table.
+    """
+    for library, convert in (
+        ("pandas", "{}.to_pandas()"),
+        ("polars", "pl.from_arrow({})"),
+    ):
+        try:
+            importlib.import_module(library)
+        except ImportError:
+            continue
+        return ("import polars as pl" if library == "polars" else "", convert)
+    return None
+
+
+def _as_rows_frame(code: str, convert: tuple[str, str] | None) -> str:
+    if _ROWS_MARK not in code:
+        return code
+    code = code.replace(_ROWS_MARK, "")
+    return code if convert is None else convert[1].format(code)
+
+
 def _handle_calls(calls: Sequence[_ToolCall]) -> dict[str, str]:
     """The handles earlier calls made available, as the code behind each."""
     out: dict[str, str] = {}
@@ -309,10 +390,13 @@ def _handle_calls(calls: Sequence[_ToolCall]) -> dict[str, str]:
         if match is None:
             continue
         arguments = _arguments(call.request)
-        if call.request.name == "run_sql":
-            out[match.group(1)] = _sql_call_code(arguments)
+        name = call.request.name
+        if name == "run_sql":
+            code = _sql_call_code(arguments)
         else:
-            out[match.group(1)] = _trusted_call_code(call.request.name, arguments)
+            code = _trusted_call_code(name, arguments)
+        # A measure's own value is kept as it is; the rest are rows.
+        out[match.group(1)] = code if name == "call_measure" else code + _ROWS_MARK
     return out
 
 
