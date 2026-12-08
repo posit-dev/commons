@@ -58,6 +58,17 @@ test_that("rich measure results follow the shared fixture", {
     if (isTRUE(expect$frame_handle)) {
       expect_s3_class(get_handle(store, "r1"), "data.frame")
     }
+    share <- regmatches(html, regexec(
+      'data-commons-share-kind="(\\w+)"(?: data-commons-share-title="([^"]*)")?',
+      html,
+      perl = TRUE
+    ))[[1]]
+    if (is.null(expect$share)) {
+      expect_length(share, 0)
+    } else {
+      expect_identical(share[2], expect$share$kind, label = case$name)
+      expect_identical(html_unescape(share[3]), expect$share$title, label = case$name)
+    }
     expect_identical(res@extra$commons_tag, "A")
     expect_identical(res@extra$display$open, TRUE)
   }

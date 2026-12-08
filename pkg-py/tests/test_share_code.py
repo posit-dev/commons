@@ -1,0 +1,226 @@
+"""Finding a shared plot or table in the turns, and the code that remakes it.
+
+A shared copy shows the code behind its output, so a reader can run it
+against the app's ``commons``. Code that leaves out a step it depends on,
+or keeps one that failed, does not run.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from chatlas import AssistantTurn, UserTurn
+from chatlas.types import ContentText, ContentToolRequest, ContentToolResult
+
+from commons._share_code import plot_code_title, share_output_find
+from commons._share_markup import share_wrap
+
+
+def request(id: str, name: str, arguments: dict[str, Any]) -> ContentToolRequest:
+    return ContentToolRequest(id=id, name=name, arguments=arguments)
+
+
+def result(
+    req: ContentToolRequest, value: Any, html: str | None = None
+) -> ContentToolResult:
+    return ContentToolResult(
+        value=value, request=req, extra={"display": {"html": html}}
+    )
+
+
+def tool_turns(*pairs: tuple[ContentToolRequest, ContentToolResult]) -> list[Any]:
+    return [
+        UserTurn([ContentText(text="Plot revenue by region.")]),
+        AssistantTurn([req for req, _ in pairs]),
+        UserTurn([res for _, res in pairs]),
+    ]
+
+
+def share_id(html: str) -> str:
+    match = re.search(r"[0-9a-f]{16}", html)
+    assert match is not None
+    return match.group(0)
+
+
+def test_a_plots_code_keeps_only_the_earlier_code_it_depends_on() -> None:
+    sql = request("a", "run_sql", {"sql": "SELECT region, revenue FROM sales"})
+    measure = request(
+        "b", "call_measure", {"name": "orders", "arguments": '{"region":"EMEA"}'}
+    )
+    setup = request(
+        "c",
+        "run_python",
+        {"code": "import pandas as pd\nby_region = r1.groupby('region').size()"},
+    )
+    unrelated = request("d", "run_python", {"code": "x = 1\nx + 1"})
+    failed = request("e", "run_python", {"code": "by_region = 1 / 0"})
+    plot = request(
+        "f",
+        "run_python",
+        {"code": "import matplotlib.pyplot as plt\nby_region.plot.bar()"},
+    )
+    plot_html = share_wrap('<img src="data:image/png;base64,AA">', "figure")
+    turns = tool_turns(
+        (sql, result(sql, "Available to `run_python` as `r1`.\nschema")),
+        (measure, result(measure, "6\n\nAvailable to `run_python` as `r2`.")),
+        (setup, result(setup, "(The code ran but produced no output.)")),
+        (unrelated, result(unrelated, "2")),
+        (
+            failed,
+            result(failed, "Traceback (most recent call last):\nZeroDivisionError"),
+        ),
+        (plot, result(plot, [], html=plot_html)),
+    )
+
+    found = share_output_find(turns, share_id(plot_html))
+
+    assert found is not None
+    assert found.kind == "figure"
+    assert found.question == "Plot revenue by region."
+    assert found.html == '<img src="data:image/png;base64,AA">'
+    assert found.code == (
+        "import pandas as pd\nimport matplotlib.pyplot as plt\n\n"
+        "r1 = commons.run_sql(query='SELECT region, revenue FROM sales')\n\n"
+        "by_region = r1.groupby('region').size()\n\n"
+        "by_region.plot.bar()"
+    )
+
+
+def test_a_table_from_a_trusted_call_or_sql_is_that_call() -> None:
+    def code(name: str, arguments: dict[str, Any]) -> str | None:
+        html = share_wrap("<table></table>", "table")
+        req = request("a", name, arguments)
+        found = share_output_find(
+            tool_turns((req, result(req, "1", html))), share_id(html)
+        )
+        assert found is not None
+        return found.code
+
+    assert (
+        code(
+            "call_measure",
+            {"name": "orders", "arguments": '{"region":"EMEA","year":2026}'},
+        )
+        == "commons.measure(name='orders', arguments={'region': 'EMEA', 'year': 2026})"
+    )
+    assert code("call_measure", {"name": "orders", "arguments": "{}"}) == (
+        "commons.measure(name='orders')"
+    )
+    assert code(
+        "call_metrics",
+        {
+            "metrics": ["revenue"],
+            "dimensions": ["region", "year"],
+            "where": [{"column": "year", "op": ">=", "value": 2025}],
+            "source": None,
+        },
+    ) == (
+        "commons.metrics(\n"
+        "    metrics=['revenue'],\n"
+        "    dimensions=['region', 'year'],\n"
+        "    where=[['year', '>=', 2025]],\n"
+        ")"
+    )
+    assert code("run_sql", {"sql": "SELECT *\nFROM sales", "source": "warehouse"}) == (
+        'commons.run_sql(query=r"""SELECT *\nFROM sales""", source=\'warehouse\')'
+    )
+
+
+def test_assignments_are_found_where_code_makes_them_but_not_in_functions() -> None:
+    from commons._share_code import _chunk
+
+    chunk = _chunk(
+        "a = 1\n"
+        "b['x'] = 2\n"
+        "c.attr = 3\n"
+        "def f():\n    inner = 2\n"
+        "for d in range(3):\n    pass\n"
+        "e, (g, h) = 1, (2, 3)\n"
+        "from os import path\n"
+    )
+
+    assert chunk is not None
+    assert chunk.defs == {"a", "b", "c", "f", "d", "e", "g", "h"}
+    assert chunk.imports == ["from os import path"]
+    assert "import" not in chunk.body
+
+
+def test_an_id_that_is_not_in_the_turns_finds_nothing() -> None:
+    assert share_output_find(tool_turns(), "abc123") is None
+    assert share_output_find(tool_turns(), "<script>") is None
+
+
+def test_a_plot_or_table_has_its_own_title_when_it_sets_one() -> None:
+    assert plot_code_title(
+        "ax.set_title('Species by site')\nax.set_xlabel('Site')"
+    ) == ("Species by site")
+    assert (
+        plot_code_title("p = ggplot(d) + labs(title='Richness', x='Site')")
+        == "Richness"
+    )
+    assert plot_code_title("plt.suptitle(label='Counts')") == "Counts"
+    assert plot_code_title("plt.title(my_title)") is None
+    assert plot_code_title("not Python (") is None
+    assert plot_code_title("ax1.set_title('A')\nax2.set_title('B')") is None
+
+    html = share_wrap("<table></table>", "table", "Counts <b>&</b> rates\n by site")
+    req = request("a", "run_sql", {"sql": "SELECT 1"})
+    found = share_output_find(tool_turns((req, result(req, "1", html))), share_id(html))
+
+    assert found is not None
+    assert found.title == "Counts & rates by site"
+
+
+def test_a_queried_table_is_offered_for_sharing_with_its_query() -> None:
+    import pandas as pd
+
+    from commons import data_source
+    from commons._tools import ToolContext, build_commons_tools
+
+    tools = build_commons_tools(
+        ToolContext(sources={"db": data_source(sales=pd.DataFrame({"n": [1, 2]}))})
+    )
+    run_sql = next(tool for tool in tools if tool.name == "run_sql")
+    req = request("a", "run_sql", {"sql": "SELECT n FROM sales"})
+    res = run_sql.func(sql="SELECT n FROM sales")
+    assert isinstance(res, ContentToolResult)
+    res.request = req
+    markdown = res.extra["display"]["markdown"]
+
+    # The query shows above the table, which keeps the wrapper the browser
+    # offers a share button for.
+    assert markdown.startswith("```sql\nSELECT n FROM sales\n```\n\n")
+    found = share_output_find(tool_turns((req, res)), share_id(markdown))
+    assert found is not None
+    assert found.kind == "table"
+    assert "<td>2</td>" in found.html
+    assert found.code == "commons.run_sql(query='SELECT n FROM sales')"
+
+
+def test_each_plot_python_draws_is_offered_for_sharing() -> None:
+    from commons._execution._protocol import Plot
+    from commons._run_python import _display_html
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + (2).to_bytes(4, "big") * 2
+    html = str(
+        _display_html("ax.set_title('Counts')", [Plot(png=png, display_png=png)] * 2)
+    )
+
+    assert html.count('data-commons-share-kind="figure"') == 2
+    assert html.count('data-commons-share-title="Counts"') == 2
+
+
+def test_query_rows_become_a_shareable_table() -> None:
+    """Rows from a query also have columns, and must still show as a table to share.
+
+    A `run_sql`, `call_metrics`, or `call_calculation` card gets its rows this way,
+    so a viewer could not share any queried table if they were read as a frame.
+    """
+    from commons._backends import Rows
+    from commons._display import value_html
+
+    html = str(value_html(Rows(["n"], [(1,), (2,)]), from_query=True))
+
+    assert 'data-commons-share-kind="table"' in html
+    assert "<td>2</td>" in html
