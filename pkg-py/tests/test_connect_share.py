@@ -15,6 +15,7 @@ import pytest
 
 from commons._connect_share import (
     ShareError,
+    app_access,
     app_info,
     grant,
     permissions,
@@ -205,3 +206,20 @@ def test_access_changes_reach_the_copy_as_viewer_grants(
 
     revoke(opened.visitor, guid, bob["id"])
     assert connect.viewers(guid) == ["g1"]
+
+
+def test_an_apps_access_is_read_with_its_own_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.permissions["app"].append(
+        {"id": "app-p2", "principal_guid": "g1", "principal_type": "group"}
+    )
+    opened = share_open("session-token", "publisher", "Orders")
+
+    access = app_access(opened.visitor)
+
+    # Ada is not on the app's list, so only the app's key can read it.
+    assert access["access_type"] == "acl"
+    assert access["owner_guid"] == "olive"
+    assert [p["principal_guid"] for p in access["principals"]] == ["bob", "g1"]
