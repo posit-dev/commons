@@ -21,6 +21,7 @@ from commons._citations import CitationRequest
 from commons._data_dictionary import DataDictionary
 from commons._data_source import TableId
 from commons._definitions import ExportRecord, Registry
+from commons._display import query_display_markdown
 from commons._handles import HandleStore
 from commons._measures import as_measure
 from commons._provenance import TAG_EXTRA_KEY, Tag
@@ -388,6 +389,20 @@ def test_a_card_leaves_out_the_citation_request(
     for text in case["shows"]:
         assert text in str(shown)
     assert request.reminder not in str(shown)
+
+
+def test_a_sql_card_keeps_its_query_and_cells_literal() -> None:
+    """A backtick run in the query or markup in a cell must not reshape the card."""
+    sql = "SELECT '```' AS fence"
+    rows = [{"fence": "```", "cell": "<b>bold</b>\n\n**not markdown**"}]
+
+    card = query_display_markdown(sql, rows)
+
+    assert card.startswith(f"````sql\n{sql}\n````\n\n<table>")
+    assert "&lt;b&gt;bold&lt;/b&gt;" in card
+    assert "<b>" not in card
+    # A blank line would end the HTML block and hand the cell to Markdown.
+    assert "\n\n" not in card.split("<table>", 1)[1]
 
 
 # ---- describe_table --------------------------------------------------------

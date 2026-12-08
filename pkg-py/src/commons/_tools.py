@@ -46,7 +46,7 @@ from ._display import (
     measure_display_html,
     measure_display_with_custom_html,
     measure_source_footer,
-    query_display_html,
+    query_display_markdown,
     tool_display,
     visible_result_note,
 )
@@ -948,7 +948,7 @@ def _run_sql(context: ToolContext) -> Tool:
                 body,
                 tag=Tag.B,
                 title=DATA_RETRIEVAL.settled,
-                html=query_display_html(expanded, rows),
+                markdown=query_display_markdown(expanded, rows),
             ),
             context,
         )

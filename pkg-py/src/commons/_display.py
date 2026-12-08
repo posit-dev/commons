@@ -34,7 +34,7 @@ __all__ = [
     "measure_display_html",
     "measure_display_with_custom_html",
     "measure_source_footer",
-    "query_display_html",
+    "query_display_markdown",
     "tool_display",
     "visible_result_note",
 ]
@@ -269,11 +269,19 @@ def _args_html(args: Mapping[str, Any]) -> Tag | None:
     )
 
 
-def query_display_html(sql: str, rows: list[dict[str, Any]]) -> TagList:
-    """A SQL card: the query and its rows, as escaped HTML."""
-    return TagList(
-        tags.pre(tags.code(sql, class_="language-sql")), _value_html(rows, True)
-    )
+def query_display_markdown(sql: str, rows: list[dict[str, Any]]) -> str:
+    """A SQL card: the query in a code block, then its rows as an HTML table.
+
+    The code block gets shinychat's highlighting and copy button. The fence is
+    longer than any backtick run in the query, so the query cannot close it.
+    The rows are escaped HTML, and a blank line inside a cell would end the
+    HTML block and let Markdown read the rest, so blank lines are collapsed;
+    a table cell shows them as a space either way.
+    """
+    longest = max((len(run) for run in re.findall(r"`+", sql)), default=0)
+    fence = "`" * max(3, longest + 1)
+    table = re.sub(r"\n\s*\n", "\n", str(_value_html(rows, True)))
+    return f"{fence}sql\n{sql}\n{fence}\n\n{table}"
 
 
 def _value_html(value: Any, from_query: bool) -> TagChild:
