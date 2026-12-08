@@ -444,6 +444,8 @@ def test_a_refused_rewrite_of_a_version_not_on_disk_shows_both_reasons() -> None
     from commons._artifact_store import artifact_failure
 
     store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
     (store.root / "notes").write_text("in the way")
     committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
     assert not isinstance(committed, str)
@@ -465,6 +467,9 @@ def test_a_refused_rewrite_of_a_version_not_on_disk_shows_both_reasons() -> None
     failure = artifact_failure(artifact)
     assert "could not be saved to disk" in failure
     assert "format" in failure
+    # The last word the view gets says both.
+    assert events[-1]["type"] == "rejected"
+    assert events[-1]["error"] == failure
     store.close()
 
 
