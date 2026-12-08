@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import dataclasses
 import html
+import logging
 import re
 import shutil
 import tempfile
@@ -46,6 +48,8 @@ __all__ = [
     "edit_artifact_tools",
     "turns_artifact_values",
 ]
+
+logger = logging.getLogger(__name__)
 
 # How many hidden turns one response may spend fixing its documents.
 ARTIFACT_FOLLOWUP_LIMIT = 2
@@ -439,13 +443,8 @@ class ArtifactStore:
             try:
                 self._settle(artifact, version, frontmatter, doc.body, run, outcome)
             except Exception as exc:  # noqa: BLE001 - the outcome reports it
-                outcome = KnitOutcome(
-                    html=outcome.html,
-                    errors=[
-                        *outcome.errors,
-                        f"The version could not be written: {exc}",
-                    ],
-                )
+                logger.warning("Version %d of %r was not written", version, id)
+                outcome = dataclasses.replace(outcome, write_error=str(exc))
             rendered.set_result(outcome)
 
         run.finish(source).add_done_callback(settle)
@@ -558,6 +557,11 @@ class ArtifactStore:
                 title="Cancelled edit",
             )
         value = f"Saved version {version} of `{artifact.id}`."
+        if outcome.write_error:
+            value += (
+                " Its files could not be written, so the user can open it here"
+                f" but not from disk: {outcome.write_error}"
+            )
         if outcome.errors:
             value += (
                 " It ran with errors, which the user sees in the document:\n\n"
@@ -618,14 +622,21 @@ class ArtifactStore:
                 else None
             )
             report = path / "report.html" if path is not None else None
+            if outcome.write_error:
+                warnings.warn(
+                    f"Document {id!r} could not be written: {outcome.write_error}",
+                    stacklevel=3,
+                )
+                report = None
             if outcome.errors:
                 self.remind(errors_reminder(id, item.version, outcome.errors))
+                where = f"; see {report}" if report is not None else ""
                 warnings.warn(
-                    f"Document {id!r} ran with errors; see {report}.\n"
+                    f"Document {id!r} ran with errors{where}.\n"
                     + "\n".join(f"- {e}" for e in outcome.errors),
                     stacklevel=3,
                 )
-            elif echo:
+            elif echo and report is not None:
                 print(f"Knitted {id!r} to {report}.")
 
 

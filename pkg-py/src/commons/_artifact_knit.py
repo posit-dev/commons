@@ -734,10 +734,15 @@ def _plain(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class KnitOutcome:
-    """How a run went: each piece's HTML, and the errors to report to the model."""
+    """How a run went: each piece's HTML, and the errors to report to the model.
+
+    ``write_error`` says why the version's files could not be written, which
+    the model cannot fix, so it is kept apart from the document's errors.
+    """
 
     html: list[str]
     errors: list[str] = field(default_factory=list)
+    write_error: str = ""
 
 
 Notify = Callable[[dict[str, Any]], None]
