@@ -46,6 +46,7 @@ from ._display import (
     measure_display_html,
     measure_display_with_custom_html,
     measure_source_footer,
+    query_display_html,
     tool_display,
     visible_result_note,
 )
@@ -930,11 +931,10 @@ def _run_sql(context: ToolContext) -> Tool:
         label, resolved = _resolve_source(context.sources, source)
         expanded, applied = expand_tokens(sql, context.definitions.for_source(label))
         rows = resolved.query(expanded)
-        table = rows_to_markdown(rows)
         body = "\n\n".join(
             part
             for part in (
-                table,
+                rows_to_markdown(rows),
                 applied_text(applied),
                 context.handles.register_rows(rows),
                 *_first_touch_entries(resolved, expanded, label, context.first_touch),
@@ -948,7 +948,7 @@ def _run_sql(context: ToolContext) -> Tool:
                 body,
                 tag=Tag.B,
                 title=DATA_RETRIEVAL.settled,
-                markdown=f"```sql\n{expanded}\n```\n\n{table}",
+                html=query_display_html(expanded, rows),
             ),
             context,
         )

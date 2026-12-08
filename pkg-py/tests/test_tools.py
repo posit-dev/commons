@@ -385,6 +385,8 @@ def test_a_card_leaves_out_the_citation_request(
     display = result.extra["display"]
     shown = display.get("markdown") or display.get("html")
     assert shown
+    for text in case["shows"]:
+        assert text in str(shown)
     assert request.reminder not in str(shown)
 
 
@@ -799,9 +801,7 @@ def test_a_probe_that_could_not_be_read_is_raised_rather_than_hidden() -> None:
 def _warehouse_describe_source(
     backend: Any, table_id: TableId, label: str
 ) -> DataSource:
-    relation = Relation(
-        id=table_id, kind="table", description="Booked sales activity."
-    )
+    relation = Relation(id=table_id, kind="table", description="Booked sales activity.")
     return DataSource(
         backend=backend,
         tables=[label],
@@ -818,7 +818,9 @@ def test_describe_table_asks_a_warehouse_for_its_own_columns() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"), "SALES"
+                    backend,
+                    TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"),
+                    "SALES",
                 )
             }
         )
@@ -838,7 +840,9 @@ def test_a_warehouse_relation_is_described_only_once() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"), "SALES"
+                    backend,
+                    TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"),
+                    "SALES",
                 )
             }
         )
@@ -858,7 +862,9 @@ def test_describe_table_asks_databricks_for_its_own_columns() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="main", schema="sales", table="orders"), "orders"
+                    backend,
+                    TableId(catalog="main", schema="sales", table="orders"),
+                    "orders",
                 )
             }
         )

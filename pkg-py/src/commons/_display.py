@@ -34,6 +34,7 @@ __all__ = [
     "measure_display_html",
     "measure_display_with_custom_html",
     "measure_source_footer",
+    "query_display_html",
     "tool_display",
     "visible_result_note",
 ]
@@ -91,8 +92,7 @@ def tool_display(
 def visible_result_note(kind: str) -> str:
     """Tell the model the user can already see this result."""
     return (
-        f"This {kind} is already visible to the user. "
-        "**Do not recreate or repeat it**."
+        f"This {kind} is already visible to the user. **Do not recreate or repeat it**."
     )
 
 
@@ -269,6 +269,13 @@ def _args_html(args: Mapping[str, Any]) -> Tag | None:
     )
 
 
+def query_display_html(sql: str, rows: list[dict[str, Any]]) -> TagList:
+    """A SQL card: the query and its rows, as escaped HTML."""
+    return TagList(
+        tags.pre(tags.code(sql, class_="language-sql")), _value_html(rows, True)
+    )
+
+
 def _value_html(value: Any, from_query: bool) -> TagChild:
     rows = _as_rows(value, from_query)
     if rows is None:
@@ -284,9 +291,7 @@ def _value_html(value: Any, from_query: bool) -> TagChild:
             tags.thead(tags.tr(*(tags.th(column) for column in columns))),
             tags.tbody(
                 *(
-                    tags.tr(
-                        *(tags.td(render_value(row.get(c))) for c in columns)
-                    )
+                    tags.tr(*(tags.td(render_value(row.get(c))) for c in columns))
                     for row in shown
                 )
             ),

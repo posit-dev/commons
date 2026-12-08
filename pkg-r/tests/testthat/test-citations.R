@@ -256,6 +256,9 @@ test_that("tool result cards leave out the citation request", {
     display <- result@extra$display
     shown <- paste(c(display$markdown, as.character(display$html)), collapse = "")
     expect_true(nzchar(shown), info = case$name)
+    for (text in case$shows) {
+      expect_true(grepl(text, shown, fixed = TRUE), info = case$name)
+    }
     expect_false(grepl(reminder, shown, fixed = TRUE), info = case$name)
   }
 })
