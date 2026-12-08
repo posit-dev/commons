@@ -1,0 +1,195 @@
+{
+  "description": "How a document body is split into pieces (prose blocks and cells) and code units (cells and inline expressions) while it streams. Placeholders expand per runner: '{{engine}}' is the runner's own cell engine (r in R, python in Python), '{{other}}' is the other one, '{{inline}}' is the runner's inline expression prefix (r in R, {python} in Python), and '{{other_inline}}' is the other's. A piece lists its kind and whether it is complete; a cell piece also lists its engine and label. A unit lists its kind and its text: an inline expression's code, or a cell's whole text, fences included.",
+  "cases": [
+    {
+      "name": "prose blocks, a callout, and a labelled cell split apart",
+      "why": "Blank lines separate prose blocks, a ::: div stays whole across its blank line, and a cell is its own piece.",
+      "body": "Intro with `{{inline}} n`.\n\n::: {.callout-note}\nA note.\n\nStill the note.\n:::\n\n```{{{engine}}}\n#| label: totals\nsum(x)\n```\n\nAfter.",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": "totals",
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "inline",
+          "text": "n"
+        },
+        {
+          "kind": "cell",
+          "text": "```{{{engine}}}\n#| label: totals\nsum(x)\n```"
+        }
+      ]
+    },
+    {
+      "name": "a cell still arriving is not a unit yet",
+      "why": "Units run in order, so nothing runs until a cell's closing fence arrives.",
+      "body": "Done.\n\n```{{{engine}}}\nsum(x)\n``",
+      "complete": false,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": false
+        }
+      ],
+      "units": []
+    },
+    {
+      "name": "inline expressions after an unfinished cell wait for it",
+      "why": "Units run in document order, so the sequence stops at the first cell that has not closed.",
+      "body": "First `{{inline}} a`.\n\n```{{{engine}}}\nx\n\nLater `{{inline}} b`.",
+      "complete": false,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": false
+        }
+      ],
+      "units": [
+        {
+          "kind": "inline",
+          "text": "a"
+        }
+      ]
+    },
+    {
+      "name": "the last prose block of an unfinished stream is not complete",
+      "why": "More of the block may still arrive.",
+      "body": "One.\n\nTwo",
+      "complete": false,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": false
+        }
+      ],
+      "units": []
+    },
+    {
+      "name": "a plain code block keeps its blank lines in one prose block",
+      "why": "A fence without a {engine} header is display code, so the blank line inside it does not split the block.",
+      "body": "```\na\n\nb\n```\n\nNext.",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": []
+    },
+    {
+      "name": "a cell opened with four backticks closes only on four",
+      "why": "A shorter fence inside the cell is part of its code.",
+      "body": "````{{{engine}}}\nx <- \"```\"\n```\n````\n\nAfter.",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "````{{{engine}}}\nx <- \"```\"\n```\n````"
+        }
+      ]
+    },
+    {
+      "name": "a label in the cell header names the cell",
+      "why": "The first header item, when it is not an option, is the label.",
+      "body": "```{{{engine}} setup}\nx\n```",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": "setup",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "```{{{engine}} setup}\nx\n```"
+        }
+      ]
+    },
+    {
+      "name": "a cell in another engine is still a unit",
+      "why": "It is reported as an error when it runs, rather than shown as prose.",
+      "body": "```{{{other}}}\nx\n```",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "cell",
+          "engine": "{{other}}",
+          "label": null,
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "```{{{other}}}\nx\n```"
+        }
+      ]
+    },
+    {
+      "name": "the other engine's inline syntax is plain prose",
+      "why": "Only the runner's own inline expressions run.",
+      "body": "Shown as code: `{{other_inline}} n`.",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": []
+    }
+  ]
+}

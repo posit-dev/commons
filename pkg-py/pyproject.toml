@@ -23,6 +23,9 @@ dependencies = [
     "sqlglot>=25",
     "google-re2>=1.1.20251105",
     "httpx>=0.27",
+    # Renders documents' Markdown.
+    "markdown-it-py>=3",
+    "mdit-py-plugins>=0.4",
 ]
 
 [project.urls]

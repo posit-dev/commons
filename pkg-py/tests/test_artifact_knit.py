@@ -1,0 +1,277 @@
+"""Documents knit in their own sandboxed session as they stream.
+
+A document's numbers must come from code that runs when it renders, so each
+test here runs real cells in a real worker, with `commons` calls answered by a
+real Commons over DuckDB. What a reader sees is the HTML each piece becomes,
+and what the model is told is the list of errors, so those are what the tests
+check.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from commons import Commons, data_source
+from commons._artifact_knit import (
+    ArtifactRun,
+    KnitOutcome,
+    convert_divs,
+    markdown_fragment_html,
+    merge_code_folds,
+    resolve_artifact_input,
+)
+from commons._execution._driver import Worker
+from commons._execution._sandbox import protection_mode
+
+try:
+    _PROTECTION = protection_mode()
+except RuntimeError:
+    _PROTECTION = None
+
+needs_worker = pytest.mark.skipif(
+    _PROTECTION is None or os.name != "posix",
+    reason="this host cannot sandbox the worker",
+)
+
+DICTIONARY = """
+name: retail sales
+tables:
+  - name: sales
+    description: One row per order line.
+    columns:
+      - name: revenue
+        type: number(quantity)
+      - name: region
+        type: enum
+        values: [Americas, EMEA]
+    definitions:
+      - name: total_revenue
+        description: Revenue over every order line.
+        expr: SUM(revenue)
+"""
+
+
+@pytest.fixture
+def sales_commons(tmp_path: Path) -> Commons:
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    frame = pd.DataFrame(
+        {"revenue": [500.0, 900.0, 300.0], "region": ["EMEA", "Americas", "EMEA"]}
+    )
+    return Commons(
+        data_sources={"sales_db": data_source(sales=frame, dictionary=dictionary)}
+    )
+
+
+class Recorder:
+    """Collects what a run sends the view."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+
+    def __call__(self, event: dict[str, Any]) -> None:
+        with self.lock:
+            self.events.append(event)
+
+
+def quick_worker(**kwargs: Any) -> Worker:
+    return Worker(call_timeout=10, interrupt_grace=2, **kwargs)
+
+
+def knit(
+    source: str, commons: Commons | None = None, recorder: Recorder | None = None
+) -> KnitOutcome:
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda method, args: resolve_artifact_input(commons, method, args),
+        notify=recorder or Recorder(),
+        worker=quick_worker,
+    )
+    try:
+        return run.finish(source).result(timeout=60)
+    finally:
+        run.close()
+
+
+@needs_worker
+def test_cells_and_inline_expressions_knit_with_data_from_commons(
+    sales_commons: Commons,
+) -> None:
+    source = (
+        "---\ntitle: Revenue\nsubtitle: By region\n---\n\n"
+        "```{python}\n"
+        "revenue = commons.metrics('total_revenue', dimensions=['region'])\n"
+        "revenue.sort_values('region')\n"
+        "```\n\n"
+        "EMEA brought in `{python} int(revenue.set_index('region').loc['EMEA', 'total_revenue'])`.\n"
+    )
+    outcome = knit(source, sales_commons)
+
+    assert outcome.errors == []
+    page = "\n".join(outcome.html)
+    assert "<h1>Revenue</h1>" in page
+    assert '<p class="subtitle">By region</p>' in page
+    assert '<details class="commons-code"><summary>Code</summary>' in page
+    assert "<td>Americas</td>" in page
+    assert "EMEA brought in 800." in page
+
+
+@needs_worker
+def test_printed_output_figures_and_errors_reach_the_page() -> None:
+    source = (
+        "```{python}\nprint('hello from the cell')\n```\n\n"
+        "```{python}\n"
+        "import matplotlib.pyplot as plt\n"
+        "plt.plot([1, 2, 3])\n"
+        "```\n\n"
+        "```{python}\n#| label: broken\nundefined_name\n```\n"
+    )
+    outcome = knit(source)
+
+    page = "\n".join(outcome.html)
+    assert "hello from the cell" in page
+    assert '<img src="data:image/png;base64,' in page
+    assert '<div class="commons-cell-error">' in page
+    assert len(outcome.errors) == 1
+    assert outcome.errors[0].startswith("Cell 3 (`broken`): NameError")
+
+
+@needs_worker
+def test_a_cell_in_another_engine_is_an_error_and_later_cells_still_run() -> None:
+    outcome = knit("```{r}\n1 + 1\n```\n\n```{python}\n6 * 7\n```\n")
+
+    assert outcome.errors == ["Cell 1: Only Python cells run, not `r`."]
+    assert "42" in "\n".join(outcome.html)
+
+
+@needs_worker
+def test_a_cell_that_ends_the_session_leaves_later_cells_a_fresh_one(
+    sales_commons: Commons,
+) -> None:
+    source = (
+        "```{python}\nimport os\nos._exit(1)\n```\n\n"
+        "```{python}\nlen(commons.run_sql('SELECT * FROM sales'))\n```\n"
+    )
+    outcome = knit(source, sales_commons)
+
+    assert len(outcome.errors) == 1
+    assert outcome.errors[0].startswith("Cell 1:")
+    assert "<pre><code>3\n</code></pre>" in outcome.html[-1]
+
+
+@needs_worker
+def test_a_commons_call_the_host_refuses_is_the_cells_error(
+    sales_commons: Commons,
+) -> None:
+    outcome = knit(
+        "```{python}\ncommons.run_sql('DELETE FROM sales')\n```\n", sales_commons
+    )
+
+    assert len(outcome.errors) == 1
+    assert "disallowed operation: DELETE" in outcome.errors[0]
+
+
+@needs_worker
+def test_an_unchanged_cell_is_not_run_again_as_the_source_grows() -> None:
+    recorder = Recorder()
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda method, args: None,
+        notify=recorder,
+        worker=quick_worker,
+    )
+    cell = "```{python}\nimport random\nrandom.random()\n```\n"
+    try:
+        run.update(cell, complete=False)
+        run.update(cell + "\nMore prose", complete=False)
+        outcome = run.finish(cell + "\nMore prose.\n").result(timeout=60)
+    finally:
+        run.close()
+
+    # One run means one value: every piece update shows the same number.
+    cell_html = {
+        piece["html"]
+        for event in recorder.events
+        if event["type"] == "pieces"
+        for piece in event["pieces"]
+        if "commons-code" in piece["html"]
+    }
+    assert len(cell_html) == 1
+    assert outcome.errors == []
+
+
+def test_invalid_frontmatter_is_the_runs_only_error() -> None:
+    recorder = Recorder()
+    outcome = knit("---\ntitle: A\nengine: knitr\n---\n\nBody.\n", recorder=recorder)
+
+    assert outcome.html == []
+    assert len(outcome.errors) == 1
+    assert [e["status"] for e in recorder.events if e["type"] == "status"] == ["failed"]
+
+
+def test_prose_streams_to_the_view_as_pieces() -> None:
+    recorder = Recorder()
+    run = ArtifactRun("report", "Report", resolve=lambda m, a: None, notify=recorder)
+    run.update("---\ntitle: Notes\n---\n\nFirst block.\n\nSecond", complete=False)
+    run.update(
+        "---\ntitle: Notes\n---\n\nFirst block.\n\nSecond block.", complete=False
+    )
+    run.cancel()
+
+    first, second = (e for e in recorder.events if e["type"] == "pieces")
+    assert first["count"] == 3
+    assert [p["index"] for p in first["pieces"]] == [0, 1, 2]
+    # Only the piece that changed is sent again.
+    assert second["pieces"] == [{"index": 2, "html": "<p>Second block.</p>\n"}]
+
+
+def test_a_document_can_call_only_the_trusted_calculations_and_sql(
+    sales_commons: Commons,
+) -> None:
+    with pytest.raises(ValueError, match="only"):
+        resolve_artifact_input(sales_commons, "context", {"query": "x"})
+    with pytest.raises(ValueError, match="strings, numbers"):
+        resolve_artifact_input(sales_commons, "run_sql", {"query": object()})
+    table = resolve_artifact_input(
+        sales_commons, "run_sql", {"query": "SELECT count(*) AS n FROM sales"}
+    )
+    assert table.column("n").to_pylist() == [3]
+
+
+def test_navigation_tags_are_removed_from_the_page() -> None:
+    html = markdown_fragment_html(
+        '<meta http-equiv="refresh" content="0;url=https://example.com">\n\n'
+        '<form action="https://example.com"><input name="q"></form>\n'
+    )
+    assert "<meta" not in html
+    assert "<form" not in html
+    assert '<input name="q">' in html
+
+
+def test_callouts_keep_their_markdown() -> None:
+    html = markdown_fragment_html(
+        convert_divs('::: {.callout-warning title="Careful"}\nSmall **samples**.\n:::')
+    )
+    assert '<div class="callout callout-warning">' in html
+    assert '<p class="callout-title">Careful</p>' in html
+    assert "<strong>samples</strong>" in html
+
+
+def test_adjacent_code_folds_merge_into_one() -> None:
+    fold = '<details class="commons-code"><summary>Code</summary>'
+    pieces = [
+        f"{fold}<pre>a</pre></details>\n",
+        f"{fold}<pre>b</pre></details>\n<p>out</p>",
+    ]
+    merged = merge_code_folds(pieces)
+    assert merged[0] == f"{fold}<pre>a</pre><pre>b</pre></details>\n"
+    assert merged[1] == "<p>out</p>"

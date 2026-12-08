@@ -31,6 +31,8 @@ from commons._execution._protocol import (
     Plot,
     ProtocolError,
     Ready,
+    Reply,
+    Request,
     Result,
     Text,
     decode_message,
@@ -96,6 +98,21 @@ def test_an_error_carries_its_traceback():
         id="c1", message="NameError: name 'x' is not defined", traceback="..."
     )
     assert round_trip(error) == error
+
+
+def test_a_request_to_the_host_round_trips():
+    request = Request(id="r1", method="metrics", arguments={"metrics": ["n"]})
+    assert round_trip(request) == request
+
+
+def test_a_reply_carries_a_value_or_an_error():
+    assert round_trip(Reply(id="r1", value=[1, 2])) == Reply(id="r1", value=[1, 2])
+    assert round_trip(Reply(id="r1", error="no")) == Reply(id="r1", error="no")
+
+
+def test_a_request_with_extra_fields_is_refused():
+    with pytest.raises(ProtocolError, match="unknown field"):
+        decode_message(b'{"type": "request", "id": "r1", "method": "m", "x": 1}\n')
 
 
 def test_an_unknown_message_type_is_refused():

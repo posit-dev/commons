@@ -122,6 +122,11 @@ def parse_artifact_document(source: str) -> ArtifactDocument:
     return ArtifactDocument(frontmatter=_validate_frontmatter(yaml_text), body=body)
 
 
+def validate_artifact_frontmatter(yaml_text: str) -> dict[str, Any]:
+    """The frontmatter's YAML as a mapping, once it passes the document rules."""
+    return _validate_frontmatter(yaml_text)
+
+
 def _validate_frontmatter(yaml_text: str) -> dict[str, Any]:
     try:
         front = yaml.load(yaml_text, Loader=_Loader)
