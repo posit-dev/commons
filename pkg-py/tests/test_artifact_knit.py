@@ -386,11 +386,23 @@ def test_a_long_double_a_float_would_round_is_refused() -> None:
         resolve_artifact_input(_ValueCommons([third]), "metrics", {})
 
 
-def test_a_numpy_array_is_refused_rather_than_unwrapped() -> None:
+@pytest.mark.parametrize("shape", [(), (1,)])
+def test_a_numpy_array_is_refused_rather_than_unwrapped(shape: tuple[int, ...]) -> None:
     import numpy as np
 
     with pytest.raises(ValueError, match="neither a table nor a value"):
-        resolve_artifact_input(_ValueCommons(np.array([3])), "metrics", {})
+        resolve_artifact_input(_ValueCommons(np.full(shape, 3)), "metrics", {})
+
+
+def test_a_decimal_keeps_its_sign_and_infinity() -> None:
+    import math
+    from decimal import Decimal
+
+    value = resolve_artifact_input(
+        _ValueCommons([Decimal("-0.00"), Decimal("Infinity")]), "metrics", {}
+    )
+    assert math.copysign(1, value[0]) == -1
+    assert value[1] == math.inf
 
 
 def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
