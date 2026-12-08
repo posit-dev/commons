@@ -718,7 +718,13 @@ class _ShareDialog:
                 )
                 await self.save_history()
         except Exception as err:  # noqa: BLE001 - the viewer hears why
+            if access == "app" and share.applied != "app":
+                # Grants made before the failure would let people in while
+                # the dialog says the copy is restricted.
+                with contextlib.suppress(Exception):
+                    await self.revoke_inherited(share)
             async with self.locked():
+                self.receipts.update(share.target, {"inherited": dict(share.inherited)})
                 # A change queued after this one still runs, so only the
                 # latest is undone.
                 if share.access == access:
@@ -749,7 +755,14 @@ class _ShareDialog:
             )
             share.inherited[guid] = permission["id"]
 
-        await asyncio.gather(*(one(g, k) for g, k in wanted.items()))
+        # Every grant settles before a failure is raised, so a rollback
+        # sees them all.
+        results = await asyncio.gather(
+            *(one(g, k) for g, k in wanted.items()), return_exceptions=True
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     async def revoke_inherited(self, share: _Share) -> None:
         visitor, content = share.visitor, share.content
