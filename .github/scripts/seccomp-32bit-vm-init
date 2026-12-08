@@ -1,0 +1,21 @@
+#!/bin/sh
+# PID 1 in the emulated machine that seccomp-32bit-vm.sh boots. Runs the
+# leg's checks, prints their exit status for the host to read, and powers
+# off.
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec >/dev/console 2>&1
+mount -t tmpfs tmpfs /tmp
+
+# The kernel starts PID 1 with no PATH, and Python needs one to find
+# sys.executable for the child processes the checks start.
+export PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+export PYTHONPATH=/opt/pytest-site
+
+# setsid: PID 1's process group is 0, which killpg reads as the caller's own
+# group, so the suite runs in a session of its own as it does in a container.
+cd /work/pkg-py && setsid -w sh /work/.github/scripts/seccomp-32bit-checks.sh "$(cat /arch)"
+echo "seccomp-32bit-checks exit status: $?"
+echo o > /proc/sysrq-trigger
+sleep 60
