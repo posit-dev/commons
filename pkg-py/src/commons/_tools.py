@@ -767,8 +767,9 @@ def _search_context(context: ToolContext) -> Tool:
             )
         hits = context.context_layer.search(query)
         body = "\n\n---\n\n".join(hits) if hits else f'No context found for "{query}".'
+        # The card shows its own copy, so text added for the model stays out.
         return _with_citation_request(
-            tool_result(body, title=CONTEXT_SEARCH.settled), context
+            tool_result(body, title=CONTEXT_SEARCH.settled, markdown=body), context
         )
 
     return _tool(
@@ -929,18 +930,27 @@ def _run_sql(context: ToolContext) -> Tool:
         label, resolved = _resolve_source(context.sources, source)
         expanded, applied = expand_tokens(sql, context.definitions.for_source(label))
         rows = resolved.query(expanded)
+        table = rows_to_markdown(rows)
         body = "\n\n".join(
             part
             for part in (
-                rows_to_markdown(rows),
+                table,
                 applied_text(applied),
                 context.handles.register_rows(rows),
                 *_first_touch_entries(resolved, expanded, label, context.first_touch),
             )
             if part
         )
+        # The card shows the query and its rows. The notes in `body`, and the
+        # citation request added to it, are for the model.
         return _with_citation_request(
-            tool_result(body, tag=Tag.B, title=DATA_RETRIEVAL.settled), context
+            tool_result(
+                body,
+                tag=Tag.B,
+                title=DATA_RETRIEVAL.settled,
+                markdown=f"```sql\n{expanded}\n```\n\n{table}",
+            ),
+            context,
         )
 
     return _tool(

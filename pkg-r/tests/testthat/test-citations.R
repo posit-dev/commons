@@ -233,6 +233,33 @@ test_that("search_context requests a citation for fallback answers", {
   expect_match(result@value, "<citation>", fixed = TRUE)
 })
 
+test_that("tool result cards leave out the citation request", {
+  # requires duckdb extensions via ragnar (#400)
+  skip_on_cran()
+  cases <- shared_fixture("citation-request")$display$cases
+  # An empty fixture would make the loop below vacuously succeed.
+  expect_gt(length(cases), 0)
+
+  for (case in cases) {
+    layer <- NULL
+    if (!is.null(case$context)) {
+      path <- withr::local_tempfile(fileext = ".md")
+      writeLines(case$context, path)
+      layer <- context_layer(files = path)
+    }
+    agent <- test_agent(context_layer = layer)
+    reminder <- agent$.__enclos_env__$private$citation_request$reminder
+
+    result <- do.call(agent_tool(agent, case$tool), case$arguments)
+
+    expect_true(endsWith(result@value, reminder), info = case$name)
+    display <- result@extra$display
+    shown <- paste(c(display$markdown, as.character(display$html)), collapse = "")
+    expect_true(nzchar(shown), info = case$name)
+    expect_false(grepl(reminder, shown, fixed = TRUE), info = case$name)
+  }
+})
+
 test_that("citation_reminder_text names the citation dialect", {
   reminder <- citation_reminder_text()
 

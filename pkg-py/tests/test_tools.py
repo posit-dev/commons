@@ -359,19 +359,33 @@ def test_search_context_says_when_nothing_matches(plain: DataSource) -> None:
     )
 
 
-def test_a_context_hit_carries_the_turn_citation_request(plain: DataSource) -> None:
-    layer = ContextLayer(["# Refunds\n\nA refund reverses an order line."])
+CARD_CASES = load_shared_fixture("citation-request")["display"]["cases"]
+
+
+def test_the_card_fixture_is_not_empty() -> None:
+    assert CARD_CASES
+
+
+@pytest.mark.parametrize("case", CARD_CASES, ids=lambda case: case["name"])
+def test_a_card_leaves_out_the_citation_request(
+    case: dict[str, Any], plain: DataSource
+) -> None:
+    """The model reads the citation request; the person reading the card must not."""
     request = CitationRequest()
+    layer = ContextLayer([case["context"]]) if "context" in case else None
     tools = build_commons_tools(
         ToolContext(
             sources={"sales_db": plain}, context_layer=layer, citation_request=request
         )
     )
 
-    body = call(find(tools, "search_context"), query="refund")
+    result = invoke(find(tools, case["tool"]), **case["arguments"])
 
-    assert request.requested
-    assert body.endswith(request.reminder)
+    assert isinstance(result.value, str) and result.value.endswith(request.reminder)
+    display = result.extra["display"]
+    shown = display.get("markdown") or display.get("html")
+    assert shown
+    assert request.reminder not in str(shown)
 
 
 # ---- describe_table --------------------------------------------------------
