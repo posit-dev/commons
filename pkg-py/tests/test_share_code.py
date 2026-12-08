@@ -80,7 +80,7 @@ def test_a_plots_code_keeps_only_the_earlier_code_it_depends_on() -> None:
     assert found.question == "Plot revenue by region."
     assert found.html == '<img src="data:image/png;base64,AA">'
     assert found.code == (
-        "import pandas as pd\nimport matplotlib.pyplot as plt\n\n"
+        # Neither import is used by the code that is kept.
         "r1 = commons.run_sql(query='SELECT region, revenue FROM sales').to_pandas()\n\n"
         "by_region = r1.groupby('region').size()\n\n"
         "by_region.plot.bar()"
@@ -142,7 +142,7 @@ def test_assignments_are_found_where_code_makes_them_but_not_in_functions() -> N
 
     assert chunk is not None
     assert chunk.defs == {"a", "b", "c", "f", "d", "e", "g", "h"}
-    assert chunk.imports == ["from os import path"]
+    assert chunk.imports == [("from os import path", {"path"})]
     assert "import" not in chunk.body
 
 
@@ -235,10 +235,89 @@ def test_a_plot_keeps_earlier_code_that_changes_its_data_in_place() -> None:
     # The module's own calls change nothing the plot uses.
     assert found is not None
     assert found.code == (
-        "import pandas as pd\nimport matplotlib.pyplot as plt\n\n"
+        "import pandas as pd\n\n"
         "df = pd.DataFrame({'n': [1, None]})\n\n"
         "df.dropna(inplace=True)\n\n"
         "df.plot()"
+    )
+
+
+def found_code(*codes: str, results: dict[int, str] | None = None) -> str | None:
+    """The shared code for a plot drawn by the last of ``codes``."""
+    reqs = [
+        request(str(i), "run_python", {"code": code}) for i, code in enumerate(codes)
+    ]
+    plot_html = share_wrap("<img>", "figure")
+    pairs = [
+        (req, result(req, (results or {}).get(i, "")))
+        for i, req in enumerate(reqs[:-1])
+    ]
+    pairs.append((reqs[-1], result(reqs[-1], [], html=plot_html)))
+    found = share_output_find(tool_turns(*pairs), share_id(plot_html))
+    assert found is not None
+    return found.code
+
+
+def test_an_augmented_assignment_keeps_the_code_that_made_the_value() -> None:
+    assert found_code("df = make()", "df += 1", "df.plot()") == (
+        "df = make()\n\ndf += 1\n\ndf.plot()"
+    )
+
+
+def test_a_call_that_only_reads_its_object_is_not_a_change() -> None:
+    # The earlier plot drew on a figure the worker closed after it.
+    assert found_code("df = make()", "df.plot()", "df.plot()") == (
+        "df = make()\n\ndf.plot()"
+    )
+
+
+def test_a_change_inside_a_condition_is_kept() -> None:
+    code = found_code(
+        "df = make()", "if df.empty:\n    df.fillna(0, inplace=True)", "df.plot()"
+    )
+    assert code == (
+        "df = make()\n\nif df.empty:\n    df.fillna(0, inplace=True)\n\ndf.plot()"
+    )
+
+
+def test_a_name_the_plot_makes_itself_needs_no_earlier_code() -> None:
+    assert found_code("df = make()", "df = other()\ndf.plot()") == (
+        "df = other()\ndf.plot()"
+    )
+
+
+def test_a_decorated_function_keeps_its_decorator_beside_an_import() -> None:
+    code = found_code(
+        "import numpy as np; x = 1\n@np.vectorize\ndef f(v):\n    return v", "f(x)"
+    )
+    assert (
+        code
+        == "import numpy as np\n\nx = 1\n@np.vectorize\ndef f(v):\n    return v\n\nf(x)"
+    )
+
+
+def test_a_handle_keeps_the_rows_and_the_data_the_call_gave_run_python() -> None:
+    def code(name: str, text: str, html: str = "") -> str | None:
+        source = request(
+            "a", name, {"name": "m"} if name == "call_measure" else {"sql": "SELECT 1"}
+        )
+        plot = request("b", "run_python", {"code": "r1.plot()"})
+        plot_html = share_wrap("<img>", "figure")
+        turns = tool_turns(
+            (source, result(source, text, html=html)),
+            (plot, result(plot, [], html=plot_html)),
+        )
+        found = share_output_find(turns, share_id(plot_html))
+        assert found is not None
+        return found.code
+
+    capped = "Available to `run_python` as `r1`. Only the first 10,000 rows are stored."
+    assert code("run_sql", capped) == (
+        "r1 = commons.run_sql(query='SELECT 1').to_pandas().head(10000)\n\nr1.plot()"
+    )
+    gt = '<div class="commons-measure-gt-table"></div>'
+    assert code("call_measure", "Available to `run_python` as `r1`.", gt) == (
+        "r1 = commons.measure(name='m')._tbl_data\n\nr1.plot()"
     )
 
 
