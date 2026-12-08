@@ -286,6 +286,35 @@ def test_a_name_the_plot_makes_itself_needs_no_earlier_code() -> None:
     )
 
 
+def test_a_method_called_on_its_own_line_changes_its_object() -> None:
+    assert found_code(
+        "values = {1, 2, 3}", "values.difference_update({3})", "plt.plot(values)"
+    ) == ("values = {1, 2, 3}\n\nvalues.difference_update({3})\n\nplt.plot(values)")
+
+
+def test_a_name_set_only_in_a_branch_still_needs_the_earlier_value() -> None:
+    assert found_code("df = make()", "if flag:\n    df = other()\ndf.plot()") == (
+        "df = make()\n\nif flag:\n    df = other()\ndf.plot()"
+    )
+
+
+def test_an_augmented_assignment_in_the_plot_needs_the_earlier_value() -> None:
+    assert found_code("counter = 0", "counter += 1\nplt.plot([counter])") == (
+        "counter = 0\n\ncounter += 1\nplt.plot([counter])"
+    )
+
+
+def test_future_and_star_imports_are_kept_first() -> None:
+    code = found_code(
+        "from math import *\nx = pi",
+        "from __future__ import annotations\nplt.plot([x])",
+    )
+    assert code == (
+        "from __future__ import annotations\nfrom math import *\n\n"
+        "x = pi\n\nplt.plot([x])"
+    )
+
+
 def test_a_decorated_function_keeps_its_decorator_beside_an_import() -> None:
     code = found_code(
         "import numpy as np; x = 1\n@np.vectorize\ndef f(v):\n    return v", "f(x)"
