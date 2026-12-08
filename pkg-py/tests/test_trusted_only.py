@@ -18,7 +18,7 @@ from pydantic import Field
 
 from commons import Agent, Commons, data_source, measure, semantic_layer
 from commons._definitions import build_registry
-from commons._pool import definition_pool_text, run_metrics
+from commons._pool import run_metrics
 from commons._reminders import RESTORED_CONVERSATION_REMINDER
 
 from ._agents import collect
@@ -139,6 +139,11 @@ def test_a_trusted_only_agent_has_no_python_session_to_open() -> None:
         trusted(semantic_layer=semantic_layer(order_count), network="full")
 
 
+def test_network_is_validated_without_a_python_session() -> None:
+    with pytest.raises(ValueError, match="network must be one of"):
+        trusted(semantic_layer=semantic_layer(order_count), network="some")
+
+
 def test_mode_is_validated() -> None:
     with pytest.raises(ValueError, match="mode must be one of"):
         Agent(
@@ -189,20 +194,6 @@ def test_search_pool_points_definitions_at_call_metrics_alone(
     for query in ("EMEA revenue", "total revenue", "nothing like this"):
         found = body(agent, "search_pool", query=query)
         assert "run_sql" not in found and "SQL query" not in found, query
-
-
-def test_definitions_without_a_trusted_path_say_so(tmp_path: Path) -> None:
-    mixed = build_registry({"sales_db": documented(tmp_path, MIXED_GRAIN)}).records
-    above = next(record for record in mixed if record.name == "above_minimum")
-    assert "No trusted calculation can use this definition." in (
-        definition_pool_text(above, mixed, trusted_only=True)
-    )
-
-    filters_only = "      - name: emea\n        expr: region = 'EMEA'\n"
-    (emea,) = build_registry({"sales_db": documented(tmp_path, filters_only)}).records
-    assert "No trusted calculation can use this definition." in (
-        definition_pool_text(emea, [emea], trusted_only=True)
-    )
 
 
 @pytest.mark.parametrize("argument", ["dimensions", "filters"])

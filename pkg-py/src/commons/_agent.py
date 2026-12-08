@@ -156,6 +156,10 @@ class Agent(Chat[Any, Any]):
             raise ValueError(
                 f'mode must be one of "normal" or "trusted only", not {mode!r}.'
             )
+        if network not in ("none", "full"):
+            raise ValueError(
+                f'network must be one of "none" or "full", not {network!r}.'
+            )
         trusted_only = mode == "trusted only"
         if trusted_only and network == "full":
             raise ValueError(
