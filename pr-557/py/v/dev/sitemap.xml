@@ -2,206 +2,206 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/user-guide/governance.html</loc>
-    <lastmod>2026-12-08T22:31:42.637Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.252Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/user-guide/feature-parity.html</loc>
-    <lastmod>2026-12-08T22:31:42.637Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.252Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ui.theme.html</loc>
-    <lastmod>2026-12-08T22:31:43.403Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.796Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ui.commons_chat_dependency.html</loc>
-    <lastmod>2026-12-08T22:31:43.403Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.796Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ui.app.html</loc>
-    <lastmod>2026-12-08T22:31:43.402Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.795Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/semantic_layer.html</loc>
-    <lastmod>2026-12-08T22:31:43.371Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.772Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/list_tables.html</loc>
-    <lastmod>2026-12-08T22:31:43.396Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.791Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/data_source.html</loc>
-    <lastmod>2026-12-08T22:31:43.371Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.772Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Trajectory.html</loc>
-    <lastmod>2026-12-08T22:31:43.400Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.794Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/SemanticLayer.html</loc>
-    <lastmod>2026-12-08T22:31:43.385Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.783Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Injected.html</loc>
-    <lastmod>2026-12-08T22:31:43.395Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.790Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.query.html</loc>
-    <lastmod>2026-12-08T22:31:43.397Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.792Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.from_frames.html</loc>
-    <lastmod>2026-12-08T22:31:43.396Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.791Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.from_board.html</loc>
-    <lastmod>2026-12-08T22:31:43.397Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.792Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.ensure_loaded.html</loc>
-    <lastmod>2026-12-08T22:31:43.398Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.792Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ContextLayer.html</loc>
-    <lastmod>2026-12-08T22:31:43.386Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.784Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.stream_async.html</loc>
-    <lastmod>2026-12-08T22:31:43.373Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.774Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.set_turns.html</loc>
-    <lastmod>2026-12-08T22:31:43.377Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.777Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.html</loc>
-    <lastmod>2026-12-08T22:31:43.370Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.772Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.extract_data_async.html</loc>
-    <lastmod>2026-12-08T22:31:43.375Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.775Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.citation_corpus.html</loc>
-    <lastmod>2026-12-08T22:31:43.376Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.776Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.chat_structured.html</loc>
-    <lastmod>2026-12-08T22:31:43.374Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.775Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.chat.html</loc>
-    <lastmod>2026-12-08T22:31:43.373Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.774Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.__repr__.html</loc>
-    <lastmod>2026-12-08T22:31:43.372Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.773Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/CitationDecision.html</loc>
-    <lastmod>2026-12-08T22:31:43.401Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.795Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/index.html</loc>
-    <lastmod>2026-12-08T22:31:35.224Z</lastmod>
+    <lastmod>2026-12-08T22:47:35.833Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/package-info.html</loc>
-    <lastmod>2026-12-08T22:31:35.218Z</lastmod>
+    <lastmod>2026-12-08T22:47:35.829Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.__deepcopy__.html</loc>
-    <lastmod>2026-12-08T22:31:43.372Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.773Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.add_turn.html</loc>
-    <lastmod>2026-12-08T22:31:43.376Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.776Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.chat_async.html</loc>
-    <lastmod>2026-12-08T22:31:43.374Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.774Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.chat_structured_async.html</loc>
-    <lastmod>2026-12-08T22:31:43.375Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.775Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.extract_data.html</loc>
-    <lastmod>2026-12-08T22:31:43.375Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.775Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.prewarm.html</loc>
-    <lastmod>2026-12-08T22:31:43.376Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.776Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.queue_restore_reminder.html</loc>
-    <lastmod>2026-12-08T22:31:43.377Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.777Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.stream.html</loc>
-    <lastmod>2026-12-08T22:31:43.374Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.774Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Commons.to_solver.html</loc>
-    <lastmod>2026-12-08T22:31:43.375Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.776Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.dialect.html</loc>
-    <lastmod>2026-12-08T22:31:43.398Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.793Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.ensure_tables_loaded.html</loc>
-    <lastmod>2026-12-08T22:31:43.398Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.793Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.from_engine.html</loc>
-    <lastmod>2026-12-08T22:31:43.397Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.792Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/DataSource.html</loc>
-    <lastmod>2026-12-08T22:31:43.384Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.783Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Exchange.html</loc>
-    <lastmod>2026-12-08T22:31:43.400Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.794Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Measure.html</loc>
-    <lastmod>2026-12-08T22:31:43.391Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.788Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/Tag.html</loc>
-    <lastmod>2026-12-08T22:31:43.395Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.791Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/context_layer.html</loc>
-    <lastmod>2026-12-08T22:31:43.372Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.773Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/index.html</loc>
-    <lastmod>2026-12-08T22:31:43.369Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.771Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/measure.html</loc>
-    <lastmod>2026-12-08T22:31:43.371Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.773Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/trajectory_read.html</loc>
-    <lastmod>2026-12-08T22:31:43.399Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.793Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ui.asset_base_url.html</loc>
-    <lastmod>2026-12-08T22:31:43.403Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.797Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/reference/ui.server.html</loc>
-    <lastmod>2026-12-08T22:31:43.402Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.796Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/skills.html</loc>
-    <lastmod>2026-12-08T22:31:42.610Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.188Z</lastmod>
   </url>
   <url>
     <loc>https://posit-dev.github.io/commons/py/v/dev/user-guide/get-started.html</loc>
-    <lastmod>2026-12-08T22:31:42.637Z</lastmod>
+    <lastmod>2026-12-08T22:47:41.251Z</lastmod>
   </url>
 </urlset>
