@@ -15,6 +15,9 @@ from chatlas.types import Content
 
 from commons import Commons, data_source
 from commons._agent import Agent
+from commons._citations import CitationRequest
+from commons._execution._thread import WorkerThread
+from commons._handles import HandleStore
 
 from ._provider import scripted_chat
 
@@ -73,3 +76,21 @@ def new_agent(
         instructions=instructions,
     )
     return Agent(client, commons, **options)
+
+
+def handles_of(agent: Agent) -> HandleStore:
+    """The agent's handle store, which every agent but a trusted-only one has."""
+    assert agent._handles is not None
+    return agent._handles
+
+
+def citation_request_of(agent: Agent) -> CitationRequest:
+    """The agent's citation request, which a trusted-only agent does not have."""
+    assert agent._citation_request is not None
+    return agent._citation_request
+
+
+def python_of(agent: Agent) -> WorkerThread:
+    """The agent's Python session, which a trusted-only agent does not have."""
+    assert agent._python is not None
+    return agent._python

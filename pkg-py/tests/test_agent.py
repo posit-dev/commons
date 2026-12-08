@@ -23,7 +23,7 @@ from commons._citations import CorpusEntry
 from commons._connect import ConnectClient
 from commons._reminders import RESTORED_CONVERSATION_REMINDER, ContentTurnReminder
 from commons._tracing import CAPTURE_VAR
-from tests._agents import new_agent
+from tests._agents import citation_request_of, handles_of, new_agent
 
 from ._connect_fake import connect_fake
 from ._provider import ScriptedProvider, scripted_chat, text
@@ -455,10 +455,10 @@ def test_the_conversation_state_is_the_agents_own(client: Chat, source: Any) -> 
     first = new_agent(client, source)
     second = new_agent(scripted_chat(), source)
 
-    first._handles.register(frame())
+    handles_of(first).register(frame())
 
-    assert first._handles.ids() == ["r1"]
-    assert second._handles.ids() == []
+    assert handles_of(first).ids() == ["r1"]
+    assert handles_of(second).ids() == []
 
 
 def test_one_handle_store_serves_every_tool_call(client: Chat, source: Any) -> None:
@@ -467,7 +467,7 @@ def test_one_handle_store_serves_every_tool_call(client: Chat, source: Any) -> N
     call_tool(agent, "run_sql", sql="SELECT revenue FROM sales")
     call_tool(agent, "run_sql", sql="SELECT region FROM sales")
 
-    assert agent._handles.ids() == ["r1", "r2"]
+    assert handles_of(agent).ids() == ["r1", "r2"]
 
 
 def test_a_tables_dictionary_entry_is_delivered_once_per_conversation(
@@ -662,11 +662,11 @@ def test_a_successful_chat_spends_the_queued_restore_reminder(source: Any) -> No
 
 def test_a_chat_starts_a_new_citation_request(source: Any) -> None:
     agent = new_agent(scripted_chat([text("Answer.")]), source)
-    agent._citation_request.requested = True
+    citation_request_of(agent).requested = True
 
     agent.chat("How many orders?", echo="none")
 
-    assert not agent._citation_request.requested
+    assert not citation_request_of(agent).requested
 
 
 # ---- trajectory logging ---------------------------------------------------
