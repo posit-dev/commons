@@ -12,6 +12,8 @@ All notable changes to the Python package. Each release has a section. Changes t
 
 - A `Commons` object can be used from code, without a model. `search()` finds measures, governed metrics, and trusted queries. `measure()` runs a measure and returns its value. `metrics()` and `calculation()` run governed metrics and trusted queries, and `run_sql()` runs your own query; these three return a `pyarrow.Table`. `context()` and `describe()` return text. Print the object to see what it offers ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
 - `Agent(mode="trusted only")` makes an agent that answers only with trusted calculations. It has no `run_sql` or `run_python`, shows no provenance markers, and starts no Python process, so it also works on a host that cannot sandbox one ([posit-dev/commons#407](https://github.com/posit-dev/commons/issues/407)).
+- The agent can write a report as a Quarto document. It writes the document into a drawer beside the chat, and the drawer shows the document while the model writes it. The document gets its data from a `commons` object in its code cells, which run in a separate process for each document. The agent revises a document with the new `edit_artifact` tool, and each change is saved as a new version ([posit-dev/commons#472](https://github.com/posit-dev/commons/issues/472)).
+- On Posit Connect, users can share a conversation, a document, a plot, or a table as static content that they own. Existing apps need no changes for this. A shared copy includes the code that made it, the date it was made, and a link back to the agent ([posit-dev/commons#517](https://github.com/posit-dev/commons/issues/517)).
 
 ### Bug fixes
 
