@@ -382,41 +382,44 @@ def test_chat_says_when_a_document_could_not_be_written(
     assert "report.html" not in capsys.readouterr().out
 
 
-def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> None:
+def rewrite_store() -> tuple[ArtifactStore, list[dict[str, Any]], Any]:
+    """A store with a rendered version of `notes` and a rewrite streaming."""
     store = ArtifactStore(lambda m, a: None)
     events: list[dict[str, Any]] = []
     store.listener = events.append
     committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
     assert not isinstance(committed, str)
-    artifact = store.artifacts["notes"]
-    version_run = artifact.run
+    committed.rendered.result(timeout=60)
     scan = store.scan_handler()
-
     scan({"type": "open", "id": "notes", "title": "Notes"})
-    assert artifact.run is not version_run
+    scan({"type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n"})
+    store._streams["notes"].run.update(store._streams["notes"].source, complete=False)
+    events.clear()
+    return store, events, scan
+
+
+def restored_text(events: list[dict[str, Any]]) -> str:
+    (restore,) = [e for e in events if e["type"] == "restore"]
+    return "".join(p["html"] for p in restore["pieces"])
+
+
+def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> None:
+    store, events, scan = rewrite_store()
+
     scan({"type": "error", "id": "notes", "reason": "unclosed"})
 
-    # The view is reset to the version, and that version shows its result
-    # when it finishes.
-    assert artifact.run is version_run
-    (snapshot,) = [e for e in events if e["type"] == "select"]
-    assert snapshot["id"] == "notes"
-    committed.rendered.result(timeout=60)
-    assert artifact.status == "ready"
+    # The view gets the version's pieces whole, not the rewrite's, and is not
+    # told to switch documents.
+    shown = restored_text(events)
+    assert "Hello." in shown
+    assert "Bye." not in shown
+    assert store.streaming_run("notes") is None
     store.close()
 
 
 def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
-    store = ArtifactStore(lambda m, a: None)
-    events: list[dict[str, Any]] = []
-    store.listener = events.append
-    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
-    assert not isinstance(committed, str)
-    artifact = store.artifacts["notes"]
-    version_run = artifact.run
-    scan = store.scan_handler()
+    store, events, scan = rewrite_store()
 
-    scan({"type": "open", "id": "notes", "title": "Notes"})
     scan(
         {
             "type": "close",
@@ -426,9 +429,39 @@ def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
         }
     )
 
+    assert "Hello." in restored_text(events)
+    assert [e["type"] for e in events][-2:] == ["restore", "rejected"]
+    # The reason stays on view until a new version replaces it.
+    from commons._artifact_store import artifact_failure
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    assert "format" in artifact_failure(artifact)
+    store.close()
+
+
+def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> None:
+    store = ArtifactStore(lambda m, a: None)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    artifact = store.artifacts["notes"]
+    version_run = artifact.run
+    scan = store.scan_handler()
+
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+
     assert artifact.run is version_run
-    kinds = [e["type"] for e in events]
-    # The snapshot comes first, so the rejection's notice stays on view.
-    assert kinds[-2:] == ["select", "rejected"]
     committed.rendered.result(timeout=60)
+    assert artifact.status == "ready"
+    store.close()
+
+
+def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
+    store, _, _ = rewrite_store()
+
+    store.edit("notes", "Hello", "Hi").result(timeout=60)
+
+    # Opening the document shows the edit, not the unsaved rewrite.
+    assert store.streaming_run("notes") is None
     store.close()

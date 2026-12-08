@@ -6,6 +6,7 @@ While both Python and R packages are first-class implementations of `commons`, t
 
 | R-only feature | What a Python agent does instead |
 |---|---|
+| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup the model wrote |
 | Sharing a conversation, document, plot, or table to Posit Connect | No equivalent yet ([#517](https://github.com/posit-dev/commons/issues/517)) |
 
 This page will shrink (and eventually disappear) as the Python package matures.

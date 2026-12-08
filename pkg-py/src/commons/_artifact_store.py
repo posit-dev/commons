@@ -105,6 +105,8 @@ class Artifact:
     thumbnail: str | None = None
     # Why the latest version's files could not be written, or "".
     write_error: str = ""
+    # Why a rewrite since the latest version was refused, or "".
+    notice: str = ""
     run: ArtifactRun | None = None
     rendered: concurrent.futures.Future[Any] | None = None
 
@@ -185,8 +187,9 @@ class ArtifactStore:
             return
         try:
             listener(event)
-        except Exception as exc:  # noqa: BLE001 - a broken view must not stop a run
-            warnings.warn(str(exc), stacklevel=2)
+        # A broken view must not stop a run, even where warnings are errors.
+        except Exception:
+            logger.warning("A document event was not shown", exc_info=True)
 
     def remind(self, text: str) -> None:
         with self._lock:
@@ -222,7 +225,11 @@ class ArtifactStore:
         """The run of a version of ``id`` still streaming, if there is one."""
         with self._lock:
             stream = self._streams.get(id)
-            return stream.run if stream is not None else None
+            artifact = self.artifacts.get(id)
+            # An edit made while the tag streams takes the view from it.
+            if stream is None or artifact is None or artifact.run is not stream.run:
+                return None
+            return stream.run
 
     def ids(self) -> list[str]:
         with self._lock:
@@ -347,7 +354,7 @@ class ArtifactStore:
                     stream.timer.cancel()
             committed = self.commit(id, event["title"], event["body"], run=run)
             if isinstance(committed, str):
-                if stream is not None and self._give_back_view(id, stream):
+                if stream is not None and self._give_back_view(id, stream, committed):
                     # The snapshot replaced the view's notice, so say it again.
                     self.notify({"type": "rejected", "id": id, "error": committed})
                 self.remind(rejected_reminder(id, committed))
@@ -365,19 +372,23 @@ class ArtifactStore:
         self.remind(scan_reminder(event))
         return None
 
-    def _give_back_view(self, id: str, stream: _Stream) -> bool:
+    def _give_back_view(self, id: str, stream: _Stream, notice: str = "") -> bool:
         """Show the version a dropped stream replaced, from scratch.
 
         The view holds the dropped stream's pieces, and the version's run
         sends only the pieces that change, so the view gets all of them.
-        Returns whether the view was given back.
+        ``notice`` says why the stream was refused, and stays on view until
+        the next version. Returns whether the view was given back.
         """
         with self._lock:
             artifact = self.artifacts.get(id)
             if artifact is None or artifact.run is not stream.run:
                 return False
             artifact.run = stream.previous
-            event = artifact_select_event(artifact)
+            if notice:
+                artifact.notice = notice
+            # Not "select": the view may be showing another document.
+            event = {**artifact_select_event(artifact), "type": "restore"}
         self.notify(event)
         return True
 
@@ -460,6 +471,8 @@ class ArtifactStore:
             path = self.root / id / f"v{version}"
             artifact.versions.append(Version(source, path))
             artifact.status = "running"
+            artifact.write_error = ""
+            artifact.notice = ""
             if run is None:
                 run = self._rerun(artifact, doc.body)
             else:
@@ -553,26 +566,21 @@ class ArtifactStore:
                     artifact.id,
                     write_error,
                 )
+        # The check and the send are one step, so a newer version that
+        # settles meanwhile can't be overwritten by this one's status.
         with self._lock:
-            # A newer version may have settled while these files were written.
             latest = version == len(artifact.versions)
-            shown = shown and latest and artifact.run is run
             if latest:
                 artifact.write_error = write_error
-        if shown:
-            failure = (
-                artifact.errors[0] if artifact.errors and not artifact.html else None
-            )
-            if write_error and failure is None:
-                failure = write_failure_notice(write_error)
-            self.notify(
-                {
-                    "type": "status",
-                    "id": artifact.id,
-                    "status": "ready",
-                    "error": failure,
-                }
-            )
+            if shown and latest and artifact.run is run:
+                self.notify(
+                    {
+                        "type": "status",
+                        "id": artifact.id,
+                        "status": "ready",
+                        "error": artifact_failure(artifact) or None,
+                    }
+                )
         return write_error
 
     # ---- editing -----------------------------------------------------------
@@ -875,6 +883,15 @@ def rejected_reminder(id: str, error: str) -> str:
     return f"The document `{id}` was not saved: {error} Fix it and write it again."
 
 
+def artifact_failure(artifact: Artifact) -> str:
+    """What the view's notice says about ``artifact``, or ``""``."""
+    if artifact.errors and not artifact.html:
+        return artifact.errors[0]
+    if artifact.write_error:
+        return write_failure_notice(artifact.write_error)
+    return artifact.notice
+
+
 def artifact_select_event(
     artifact: Artifact, streaming: ArtifactRun | None = None
 ) -> dict[str, Any]:
@@ -884,9 +901,7 @@ def artifact_select_event(
     the view shows while it exists. Empty strings rather than None, which the
     view would read as set.
     """
-    failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
-    if not failure and artifact.write_error:
-        failure = write_failure_notice(artifact.write_error)
+    failure = artifact_failure(artifact)
     status = artifact.status
     # A version on its way has sent only the pieces that changed, so the view
     # needs all of them from its run rather than the last version's.
