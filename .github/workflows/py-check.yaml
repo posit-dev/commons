@@ -3,9 +3,9 @@ name: "Py: Package checks"
 on:
   push:
     branches: [main]
-    paths: [pkg-py/**, tests/shared/**, .github/workflows/py-check.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/seccomp-32bit-*, .github/workflows/py-check.yaml]
   pull_request:
-    paths: [pkg-py/**, tests/shared/**, .github/workflows/py-check.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/seccomp-32bit-*, .github/workflows/py-check.yaml]
   workflow_dispatch:
 
 permissions: read-all
@@ -83,7 +83,7 @@ jobs:
     # kernel runs natively while tagging the syscalls with the 32-bit ABI,
     # so the live tests check the 32-bit tables against the kernel itself.
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -94,76 +94,54 @@ jobs:
           - os: ubuntu-24.04-arm
             platform: linux/arm/v7
             arch: arm
+            emulate: true
     steps:
       - uses: actions/checkout@v6
-      - name: Refuse to pass on a skip
-        # needs_seccomp skips the live tests when arch detection or the
-        # filter install fails, and a leg where all ten skip has tested
-        # nothing. Fail first instead, in the same environment the suite
-        # then runs in.
+      - name: Check that the host CPU runs 32-bit code
+        # Some arm64 runners have CPUs that run only 64-bit code, and an
+        # arm/v7 binary then fails with "exec format error". The arm leg
+        # then runs its checks in an emulated machine instead. Any other
+        # failure fails.
+        id: host
         run: |
-          docker run --rm \
-            --platform '${{ matrix.platform }}' \
-            --security-opt seccomp=unconfined \
-            -v "$GITHUB_WORKSPACE:/work" \
-            -w /work/pkg-py \
-            python:3.13-slim \
-            python -c "
-          import sys
-          sys.path.insert(0, 'src/commons/_execution/_runtime')
-          import _seccomp
-          arch = _seccomp.current_arch()
-          assert arch is not None and arch.name == '${{ matrix.arch }}', arch
-          assert _seccomp.seccomp_available(), 'a filter does not install here'
-          print(f'{arch.name}: a filter installs')
-          "
-      - name: Engage Landlock and seccomp together
-        # The pair the worker engages on a host with Landlock. The suite
-        # below covers seccomp alone, and the Landlock tests import commons.
-        # Run once under each personality: setarch linux32 reports the
-        # 32-bit machine name a native 32-bit host does, so a gate that
-        # trusts uname fails there instead of passing on the host's name.
+          lscpu
+          if docker run --rm --platform '${{ matrix.platform }}' \
+              python:3.13-slim true 2> "$RUNNER_TEMP/probe.err"; then
+            echo "runs-32bit=true" >> "$GITHUB_OUTPUT"
+          elif grep -q 'exec format error' "$RUNNER_TEMP/probe.err" && [ '${{ matrix.emulate }}' = true ]; then
+            echo "::notice::This runner's CPU cannot run ${{ matrix.arch }} code, so the checks run in an emulated machine."
+            echo "runs-32bit=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/probe.err"
+            exit 1
+          fi
+      - name: Install pytest for the 32-bit interpreter
+        # --noconftest below means the seccomp file needs only pytest, which
+        # is pure Python, so the host can install it for either path.
         run: |
-          script="
-          import sys
-          sys.path.insert(0, 'src/commons/_execution/_runtime')
-          import _landlock, _seccomp
-          abi = _landlock.engage(['/'], ['/tmp'])
-          assert abi is not None, 'Landlock is not available here'
-          _seccomp.engage(network='none')
-          open('/tmp/inside', 'w').close()
-          try:
-              open('/work/outside', 'w').close()
-          except PermissionError:
-              print(f'Landlock ABI {abi} and seccomp engaged')
-          else:
-              sys.exit('a write outside the write root went through')
-          "
-          for personality in "" "setarch linux32"; do
-            docker run --rm \
-              --platform '${{ matrix.platform }}' \
-              --security-opt seccomp=unconfined \
-              -v "$GITHUB_WORKSPACE:/work" \
-              -w /work/pkg-py \
-              python:3.13-slim \
-              $personality python -c "$script"
-          done
-      - name: Run the seccomp suite under a 32-bit personality
+          python3 -m pip install -q --target "$RUNNER_TEMP/pytest-site" \
+            --only-binary=:all: --platform any --implementation py \
+            --python-version 3.13 pytest
+      - name: Run the checks in a container
+        if: steps.host.outputs.runs-32bit == 'true'
         # seccomp=unconfined lifts docker's own filter, which refuses some
         # of the calls these tests make unfiltered as a control (ptrace,
         # pidfd_getfd) and would turn the live checks into skips. The
         # filter under test is then the only one on the process.
-        # --noconftest: the suite-wide conftest imports commons, whose
-        # dependencies publish no 32-bit wheels; the seccomp file uses
-        # none of its fixtures.
-        # No setarch: the container keeps the host's 64-bit uname
-        # personality, and arch detection has to find the 32-bit table from
-        # the interpreter's binary regardless.
         run: |
           docker run --rm \
             --platform '${{ matrix.platform }}' \
             --security-opt seccomp=unconfined \
             -v "$GITHUB_WORKSPACE:/work" \
+            -v "$RUNNER_TEMP/pytest-site:/opt/pytest-site:ro" \
+            -e PYTHONPATH=/opt/pytest-site \
             -w /work/pkg-py \
             python:3.13-slim \
-            sh -c "pip install -q pytest && python -m pytest --noconftest -rs tests/test_execution_seccomp.py"
+            sh /work/.github/scripts/seccomp-32bit-checks.sh '${{ matrix.arch }}'
+      - name: Run the checks in an emulated machine
+        if: steps.host.outputs.runs-32bit == 'false'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-arm cpio
+          .github/scripts/seccomp-32bit-vm.sh '${{ matrix.platform }}' \
+            '${{ matrix.arch }}' "$RUNNER_TEMP/pytest-site"
