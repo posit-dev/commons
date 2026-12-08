@@ -239,6 +239,7 @@ test_that("tool result cards leave out the citation request", {
   cases <- shared_fixture("citation-request")$display$cases
   # An empty fixture would make the loop below vacuously succeed.
   expect_gt(length(cases), 0)
+  reminder <- citation_reminder_text()
 
   for (case in cases) {
     layer <- NULL
@@ -248,7 +249,6 @@ test_that("tool result cards leave out the citation request", {
       layer <- context_layer(files = path)
     }
     agent <- test_agent(context_layer = layer)
-    reminder <- agent$.__enclos_env__$private$citation_request$reminder
 
     result <- do.call(agent_tool(agent, case$tool), case$arguments)
 
@@ -292,23 +292,28 @@ test_that("citation instructions describe only available tool outputs", {
 
 test_that("user messages reset citation requests but tool results do not", {
   agent <- test_agent()
-  tracker <- agent$.__enclos_env__$private$citation_request
-  tracker$requested <- TRUE
+  reminder <- citation_reminder_text()
+  run_sql <- agent_tool(agent, "run_sql")
+  requests_citation <- function() {
+    endsWith(run_sql(sql = "SELECT 6 * 7 AS answer")@value, reminder)
+  }
+
+  expect_true(requests_citation())
+  expect_false(requests_citation())
 
   agent$add_turn(
     ellmer::UserTurn("How many orders are there?"),
     ellmer::AssistantTurn("I'll check."),
     log_tokens = FALSE
   )
-  expect_false(tracker$requested)
+  expect_true(requests_citation())
 
-  tracker$requested <- TRUE
   agent$add_turn(
     ellmer::UserTurn(list(tool_result("6 rows", title = "Ran SQL", tag = "B"))),
     ellmer::AssistantTurn("There are 6 orders."),
     log_tokens = FALSE
   )
-  expect_true(tracker$requested)
+  expect_false(requests_citation())
 })
 
 test_that("render_citation_aside emits a labeled aside with source details", {

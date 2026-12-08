@@ -768,7 +768,6 @@ def _search_context(context: ToolContext) -> Tool:
             )
         hits = context.context_layer.search(query)
         body = "\n\n---\n\n".join(hits) if hits else f'No context found for "{query}".'
-        # The card shows its own copy, so text added for the model stays out.
         return _with_citation_request(
             tool_result(body, title=CONTEXT_SEARCH.settled, markdown=body), context
         )
