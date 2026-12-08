@@ -102,8 +102,9 @@ def parse_artifact_document(source: str) -> ArtifactDocument:
 def _validate_frontmatter(yaml_text: str) -> dict[str, Any]:
     try:
         front = yaml.load(yaml_text, Loader=_Loader)
-    # A tag whose value cannot be built raises ValueError, not YAMLError.
-    except (yaml.YAMLError, ValueError) as error:
+    # A tag whose value cannot be built raises whatever its constructor
+    # does, such as ValueError for `!!int nope` or KeyError for `!!bool nope`.
+    except Exception as error:
         raise ArtifactInvalid(
             "invalid_yaml", f"The frontmatter is not valid YAML: {error}"
         ) from error

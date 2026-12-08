@@ -79,8 +79,9 @@ def test_a_streamed_source_splits_once_it_can_tell(case: dict[str, Any]) -> None
     assert split == (case["yaml"], case["body"])
 
 
-def test_a_yaml_tag_whose_value_cannot_be_built_is_invalid_yaml() -> None:
-    # PyYAML raises ValueError, not YAMLError, for `!!int nope`.
+@pytest.mark.parametrize("tag", ["!!int", "!!bool", "!!float", "!!timestamp"])
+def test_a_yaml_tag_whose_value_cannot_be_built_is_invalid_yaml(tag: str) -> None:
+    # PyYAML raises ValueError, KeyError, or AttributeError for these.
     with pytest.raises(ArtifactInvalid) as raised:
-        parse_artifact_document("---\ntitle: !!int nope\n---\nBody.\n")
+        parse_artifact_document(f"---\ntitle: {tag} nope\n---\nBody.\n")
     assert raised.value.slug == "invalid_yaml"
