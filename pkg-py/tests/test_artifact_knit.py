@@ -127,6 +127,45 @@ def test_cells_and_inline_expressions_knit_with_data_from_commons(
 
 
 @needs_worker
+def test_a_runs_outcome_is_announced_with_its_lock_free() -> None:
+    """Whoever waits on a run may take a lock of its own that is held while it
+    reads the run, so announcing the outcome under the run's lock deadlocks."""
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda m, a: None,
+        notify=Recorder(),
+        worker=quick_worker,
+    )
+    free: list[bool] = []
+
+    def check(_: Any) -> None:
+        def take() -> None:
+            taken = run.sending.acquire(timeout=5)
+            if taken:
+                run.sending.release()
+            free.append(taken)
+
+        other = threading.Thread(target=take)
+        other.start()
+        other.join()
+
+    try:
+        # The cell is still running when the callback is added, so the
+        # callback runs from the run's own completion.
+        outcome = run.finish("```{python}\n1 + 1\n```\n")
+        outcome.add_done_callback(check)
+        outcome.result(timeout=60)
+        for _ in range(100):
+            if free:
+                break
+            threading.Event().wait(0.1)
+    finally:
+        run.close()
+    assert free == [True]
+
+
+@needs_worker
 def test_printed_output_figures_and_errors_reach_the_page() -> None:
     source = (
         "```{python}\nprint('hello from the cell')\n```\n\n"
