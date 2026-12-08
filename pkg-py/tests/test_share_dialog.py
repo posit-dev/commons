@@ -333,6 +333,27 @@ async def test_a_failed_access_change_is_rolled_back(
     await session.close()
 
 
+async def test_a_failed_grant_takes_back_the_grants_made_with_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    connect, s, session = await open_session(monkeypatch)
+    await open_output_share(session, s)
+
+    # Bob's grant succeeds and Olive's fails, so the copy stays restricted
+    # and Bob can't open it either.
+    connect.refused.add("olive")
+    with caplog.at_level(logging.WARNING):
+        await session.set_inputs(chat_share_access="app")
+
+    assert connect.viewers("copy1") == []
+    receipt = s.receipt()
+    assert receipt is not None
+    assert receipt.get("inherited") == {}
+    assert "general" not in receipt
+    assert session.input_messages("chat_share_access")[-1] == {"value": ["restricted"]}
+    await session.close()
+
+
 async def test_a_person_removed_from_the_copy_loses_their_grant(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
