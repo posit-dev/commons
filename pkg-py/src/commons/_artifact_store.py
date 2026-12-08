@@ -480,9 +480,12 @@ class ArtifactStore:
         try:
             doc = parse_artifact_document(source)
         except ArtifactInvalid as exc:
-            if run is not None:
+            if run is None:
+                self.notify({"type": "rejected", "id": id, "error": str(exc)})
+            else:
+                # A streamed rewrite's view is given back with the reason,
+                # unless an edit has taken the view since.
                 run.cancel()
-            self.notify({"type": "rejected", "id": id, "error": str(exc)})
             return str(exc)
         with self._lock:
             artifact = self._ensure(id)

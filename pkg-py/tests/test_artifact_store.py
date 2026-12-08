@@ -578,6 +578,26 @@ def test_a_broken_view_does_not_stop_a_version_even_where_warnings_are_errors(
     store.close()
 
 
+def test_a_refused_rewrite_leaves_an_edit_that_took_the_view_alone() -> None:
+    store, events, scan = rewrite_store()
+    store.edit("notes", "Hello", "Hi").result(timeout=60)
+    events.clear()
+
+    scan(
+        {
+            "type": "close",
+            "id": "notes",
+            "title": "Notes",
+            "body": "---\nformat: pdf\n---\n\nBye.\n",
+        }
+    )
+
+    # The view shows the edit, which is fine; only the model hears why.
+    assert events == []
+    assert any("format" in r.text for r in store.take_reminders())
+    store.close()
+
+
 def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
     store, _, _ = rewrite_store()
 
