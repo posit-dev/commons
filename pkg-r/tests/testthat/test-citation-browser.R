@@ -467,3 +467,37 @@ test_that("a streamed document opens in the drawer and reopens from its chip", {
   ))
   app$wait_for_js(paste0("!!", frame), timeout = 30 * 1000)
 })
+
+test_that("the provenance marker renders after any final block", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("provenance-marker-blocks"),
+    name = "provenance-marker-blocks",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
+  )
+  withr::defer(app$stop())
+
+  pills <- "'button.shiny-aside-pill[aria-label=\"Trusted\"]'"
+  app$wait_for_js(
+    paste0("document.querySelectorAll(", pills, ").length === 4;"),
+    timeout = 30 * 1000
+  )
+
+  # Each pill's block, and the block before it. After a paragraph the marker
+  # ends that paragraph; after anything else it is a paragraph of its own.
+  expect_identical(
+    app$get_js(paste0(
+      "Array.from(document.querySelectorAll(", pills, "))",
+      ".map((pill) => { const p = pill.closest('p');",
+      "return p.innerText.startsWith('The answer') ? 'P:answer' :",
+      "'P after ' + p.previousElementSibling.tagName; })",
+      ".join('|');"
+    )),
+    "P:answer|P after TABLE|P after UL|P after PRE"
+  )
+})
