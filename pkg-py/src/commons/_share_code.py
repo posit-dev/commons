@@ -371,7 +371,7 @@ _DEFINITE = (
 
 # Methods often called on their own line only to show or write out a value.
 _DISPLAYS = {"head", "tail", "info", "describe", "show", "plot"}
-_OUTPUTS = ("to_", "save", "write")
+_OUTPUTS = ("to_", "save")
 
 # Methods that change the list, dict, or set they are called on.
 _MUTATORS = {
@@ -441,7 +441,12 @@ def _defs(statement: ast.stmt) -> set[str]:
     stack: list[ast.AST] = [statement]
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        # A function or class defined in a block binds its name, and
+        # nothing in its body.
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+            continue
+        if isinstance(node, ast.Lambda):
             continue
         if isinstance(node, ast.AugAssign):
             # `x += 1` needs the `x` made before it.

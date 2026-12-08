@@ -309,6 +309,27 @@ def test_a_method_that_writes_out_its_object_is_not_a_change() -> None:
     )
 
 
+def test_a_function_redefined_in_a_branch_is_kept() -> None:
+    code = found_code(
+        "def values():\n    return [1]",
+        "if flag:\n    def values():\n        return [2]",
+        "plt.plot(values())",
+    )
+    assert code == (
+        "def values():\n    return [1]\n\n"
+        "if flag:\n    def values():\n        return [2]\n\nplt.plot(values())"
+    )
+
+
+def test_a_write_to_a_buffer_is_a_change() -> None:
+    assert (
+        found_code(
+            "buffer = io.StringIO()", "buffer.write('1,2')", "plt.plot(read(buffer))"
+        )
+        == "buffer = io.StringIO()\n\nbuffer.write('1,2')\n\nplt.plot(read(buffer))"
+    )
+
+
 def test_an_augmented_assignment_in_the_plot_needs_the_earlier_value() -> None:
     assert found_code("counter = 0", "counter += 1\nplt.plot([counter])") == (
         "counter = 0\n\ncounter += 1\nplt.plot([counter])"
