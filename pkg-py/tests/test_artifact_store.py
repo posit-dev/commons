@@ -440,6 +440,34 @@ def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
     store.close()
 
 
+def test_a_refused_rewrite_of_a_version_not_on_disk_shows_both_reasons() -> None:
+    from commons._artifact_store import artifact_failure
+
+    store = ArtifactStore(lambda m, a: None)
+    (store.root / "notes").write_text("in the way")
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+    scan = store.scan_handler()
+
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan(
+        {
+            "type": "close",
+            "id": "notes",
+            "title": "Notes",
+            "body": "---\nformat: pdf\n---\n\nBye.\n",
+        }
+    )
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    failure = artifact_failure(artifact)
+    assert "could not be saved to disk" in failure
+    assert "format" in failure
+    store.close()
+
+
 def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> None:
     store = ArtifactStore(lambda m, a: None)
     committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
