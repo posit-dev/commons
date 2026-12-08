@@ -30,6 +30,9 @@
     unclosed: "The document was never finished, so it wasn't saved.",
   };
 
+  // The server's notice, and why the last rewrite wasn't saved, once each.
+  const notices = (...parts) => [...new Set(parts.filter(Boolean))].join(" ") || null;
+
   const patch = (a, msg) => {
     for (const piece of msg.pieces || []) a.pieces[piece.index] = piece.html;
     a.pieces.length = msg.count;
@@ -47,32 +50,40 @@
     switch (msg.type) {
       case "open":
         state.current = a.id;
-        Object.assign(a, { pieces: [], status: "writing", error: null });
+        Object.assign(a, { pieces: [], status: "writing", error: null, dropped: null });
         break;
       case "version":
         state.current = a.id;
-        Object.assign(a, { status: "running", error: null });
+        Object.assign(a, { status: "running", error: null, dropped: null });
         break;
       case "pieces":
         patch(a, msg);
         break;
       case "status":
-        Object.assign(a, { status: msg.status, error: msg.error || null });
+        // A version that finishes after a rewrite dropped keeps the reason.
+        Object.assign(a, {
+          status: msg.status,
+          notice: msg.error || null,
+          error: notices(msg.error, a.dropped),
+        });
         break;
       case "rejected":
-        Object.assign(a, { status: "failed", error: msg.error });
+        Object.assign(a, { status: "failed", notice: msg.error, error: msg.error, dropped: null });
         break;
       case "error":
-        Object.assign(a, { status: "failed", error: scanErrors[msg.reason] });
+        a.dropped = scanErrors[msg.reason];
+        Object.assign(a, { status: "failed", error: notices(a.notice, a.dropped) });
         break;
       case "select":
       case "restore":
         // A restore refreshes a document without changing which one is shown.
         if (msg.type === "select") state.current = a.id;
+        if (msg.type === "restore") a.dropped = null;
         Object.assign(a, {
           pieces: [],
           status: msg.status,
-          error: msg.error || null,
+          notice: msg.error || null,
+          error: notices(msg.error, a.dropped),
           thumbnail: msg.thumbnail || null,
         });
         patch(a, msg);
