@@ -113,11 +113,11 @@ def _as_pandas(value, pandas):
     table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
     frame = table.to_pandas()
     # pandas would hold these as floats, which round large integers. A
-    # pandas index is stored as columns of its own, which the frame's
-    # columns leave out.
+    # pandas index is stored as columns of its own after the frame's, and
+    # may share a name with one of them, so they are left out by position.
     metadata = table.schema.pandas_metadata or {}
-    index = {name for name in metadata.get("index_columns", []) if isinstance(name, str)}
-    columns = [c for n, c in zip(table.column_names, table.columns) if n not in index]
+    stored = [name for name in metadata.get("index_columns", []) if isinstance(name, str)]
+    columns = table.columns[: table.num_columns - len(stored)]
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
         pyarrow.int16(): pandas.Int16Dtype(),
@@ -610,12 +610,15 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
 
 
 def _pandas_as_arrow(value: Any) -> Any:
-    """A pandas frame as an Arrow table, which the document turns back.
+    """A pandas frame or series as an Arrow table, which the document turns back.
 
     A pandas frame crosses as pandas, whose integer columns with nulls
     become floats on the way and round large values. An Arrow table keeps
-    them, and the document's ``commons`` makes pandas of it exactly.
+    them, and the document's ``commons`` makes pandas of it exactly. A
+    series becomes a one-column frame, as it would crossing as pandas.
     """
+    if _is_instance(value, "pandas", "Series"):
+        value = value.to_frame()
     if not _is_instance(value, "pandas", "DataFrame"):
         return value
     try:
