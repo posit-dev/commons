@@ -213,3 +213,16 @@ def test_a_saved_edit_is_replayed_when_documents_are_restored() -> None:
         "Old text.",
         "New text.",
     ]
+
+
+def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> None:
+    store = ArtifactStore(lambda m, a: None)
+    # A file where the document's directory should go makes every write fail.
+    (store.root / "notes").write_text("in the way")
+
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+
+    assert not isinstance(committed, str)
+    outcome = committed.rendered.result(timeout=60)
+    assert outcome.errors[-1].startswith("The version could not be written:")
+    store.close()
