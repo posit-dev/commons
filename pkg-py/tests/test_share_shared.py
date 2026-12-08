@@ -17,7 +17,13 @@ from typing import Any
 
 import pytest
 
-from commons._connect_share import ShareError, share_open
+from commons._connect import ConnectClient
+from commons._connect_share import (
+    SHARE_ERROR_MESSAGES,
+    ShareError,
+    app_people,
+    share_open,
+)
 from commons._share import (
     clean_share_title,
     share_fallback_title,
@@ -27,7 +33,7 @@ from commons._share import (
     truncate_title,
     write_static_manifest,
 )
-from tests._share_fake import share_connect
+from tests._share_fake import SERVER, share_connect
 from tests._shared import load_shared_fixture
 
 SPEC = load_shared_fixture("share")
@@ -131,6 +137,7 @@ def test_sharing_again_follows_the_shared_fixture(
         with pytest.raises(ShareError) as refused:
             share()
         assert refused.value.reason == case["reason"]
+        assert str(refused.value) == SHARE_ERROR_MESSAGES[case["reason"]]
     elif case["expected"] == "failed":
         with pytest.raises(Exception) as failed:
             share()
@@ -143,3 +150,40 @@ def test_sharing_again_follows_the_shared_fixture(
     assert "earlier" in connect.content
     created = [r for r in connect.requests if r == "POST content"]
     assert len(created) == (case["expected"] == "replaced")
+
+
+@pytest.mark.parametrize(
+    "case", SPEC["audience"]["cases"], ids=lambda case: case["name"]
+)
+def test_the_apps_audience_follows_the_shared_fixture(
+    monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
+) -> None:
+    directory = SPEC["audience"]["directory"]
+    connect = share_connect(monkeypatch)
+    connect.users = {
+        guid: {
+            "guid": guid,
+            "username": name.lower(),
+            "first_name": name,
+            "last_name": "",
+            "email": f"{name.lower()}@example.com",
+        }
+        for guid, name in directory["users"].items()
+    }
+    connect.groups = {
+        guid: {"guid": guid, "name": group["name"]}
+        for guid, group in directory["groups"].items()
+    }
+    connect.members = {
+        guid: group["members"] for guid, group in directory["groups"].items()
+    }
+
+    with ConnectClient(SERVER, "owner-key") as client:
+        people = app_people(client, case["access"])
+
+    if case["expected"] is None:
+        assert people is None
+    else:
+        assert people is not None
+        assert sorted(p["guid"] for p in people) == sorted(case["expected"])
+        assert len(people) == len(case["expected"])

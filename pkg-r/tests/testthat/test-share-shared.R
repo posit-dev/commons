@@ -1,4 +1,4 @@
-# Sharing's markup, titles, footer, manifest, and copy reuse are
+# Sharing's markup, titles, footer, manifest, copy reuse, and audience are
 # cross-language contracts: the cases live in tests/shared/share.json. Do not restate a case
 # here; add it to the fixture.
 
@@ -110,18 +110,6 @@ test_that("a static bundle's manifest follows the shared fixture", {
   expect_identical(manifest$files[order(names(manifest$files))], spec$expected$files[order(names(spec$expected$files))])
 })
 
-# Runs a share's promise to completion, keeping its value or its error.
-share_open_now <- function(...) {
-  out <- list(done = FALSE)
-  promises::then(
-    connect_share_open(...),
-    function(value) out <<- list(done = TRUE, value = value),
-    function(err) out <<- list(done = TRUE, error = err)
-  )
-  while (!out$done) later::run_now(0.01)
-  out
-}
-
 test_that("sharing again follows the shared fixture", {
   spec <- shared_fixture("share")$copies
   expect_gt(length(spec$cases), 0)
@@ -145,7 +133,12 @@ test_that("sharing again follows the shared fixture", {
         connect$fail[["POST oauth/integrations/credentials"]] <- "session"
       }
 
-      out <- share_open_now("session-token", "publisher", "Orders", guid = "earlier")
+      out <- tryCatch(
+        list(value = sync_promise(
+          connect_share_open("session-token", "publisher", "Orders", guid = "earlier")
+        )),
+        error = function(err) list(error = err)
+      )
 
       if (case$expected == "refused") {
         expect_s3_class(out$error, "commons_share_error")
@@ -170,5 +163,41 @@ test_that("sharing again follows the shared fixture", {
         label = case$name
       )
     })
+  }
+})
+
+test_that("the app's audience follows the shared fixture", {
+  spec <- shared_fixture("share")$audience
+  expect_gt(length(spec$cases), 0)
+  directory <- spec$directory
+  user <- function(guid) {
+    name <- directory$users[[guid]]
+    list(guid = guid, username = tolower(name), first_name = name, last_name = "", email = paste0(tolower(name), "@example.com"))
+  }
+  httr2::local_mocked_responses(function(req) {
+    parts <- strsplit(sub("^/__api__/v1/", "", httr2::url_parse(req$url)$path), "/", fixed = TRUE)[[1]]
+    if (parts[1] == "users" && !is.null(directory$users[[parts[2]]])) {
+      return(json_response(req, user(parts[2])))
+    }
+    group <- if (parts[1] == "groups") directory$groups[[parts[2]]]
+    if (!is.null(group) && length(parts) == 2) {
+      return(json_response(req, list(guid = parts[2], name = group$name)))
+    }
+    if (!is.null(group) && identical(parts[3], "members")) {
+      return(json_response(req, list(results = lapply(group$members, user))))
+    }
+    json_response(req, list(error = "not found"), 404L)
+  })
+  client <- list(server = "https://connect.example.com", api_key = "owner-key")
+
+  for (case in spec$cases) {
+    people <- sync_promise(connect_app_people(client, case$access))
+    if (is.null(case$expected)) {
+      expect_null(people, label = case$name)
+    } else {
+      guids <- vapply(people, `[[`, "", "guid")
+      expect_setequal(guids, unlist(case$expected))
+      expect_length(guids, length(case$expected))
+    }
   }
 })
