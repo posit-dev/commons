@@ -485,6 +485,40 @@ def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> 
     store.close()
 
 
+def test_a_disk_failure_reaches_the_view_a_dropped_rewrite_gave_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    scan = store.scan_handler()
+    settle = store._settle
+
+    def open_then_settle(*args: Any) -> str:
+        # A rewrite is on view when the version finishes rendering.
+        scan({"type": "open", "id": "notes", "title": "Notes"})
+        return settle(*args)
+
+    def drop_then_fail(*args: Any) -> None:
+        # The rewrite drops while the version's files are written.
+        scan({"type": "error", "id": "notes", "reason": "unclosed"})
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_settle", open_then_settle)
+    monkeypatch.setattr("commons._artifact_store.write_artifact_dir", drop_then_fail)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    kinds = [e["type"] for e in events]
+    assert "restore" in kinds
+    after = events[kinds.index("restore") + 1 :]
+    statuses = [e for e in after if e["type"] == "status"]
+    assert statuses
+    assert "disk full" in statuses[-1]["error"]
+    store.close()
+
+
 def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
     store, _, _ = rewrite_store()
 
