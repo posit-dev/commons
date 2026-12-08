@@ -347,6 +347,9 @@ class ArtifactStore:
                     stream.timer.cancel()
             committed = self.commit(id, event["title"], event["body"], run=run)
             if isinstance(committed, str):
+                if stream is not None and self._give_back_view(id, stream):
+                    # The snapshot replaced the view's notice, so say it again.
+                    self.notify({"type": "rejected", "id": id, "error": committed})
                 self.remind(rejected_reminder(id, committed))
                 return ""
             self._watch_streamed(id, run, committed)
@@ -355,18 +358,28 @@ class ArtifactStore:
         if id:
             with self._lock:
                 stream = self._streams.pop(id, None)
-                artifact = self.artifacts.get(id)
-                if (
-                    stream is not None
-                    and artifact is not None
-                    and artifact.run is stream.run
-                ):
-                    artifact.run = stream.previous
             if stream is not None:
                 stream.run.cancel()
+                self._give_back_view(id, stream)
         self.notify(event)
         self.remind(scan_reminder(event))
         return None
+
+    def _give_back_view(self, id: str, stream: _Stream) -> bool:
+        """Show the version a dropped stream replaced, from scratch.
+
+        The view holds the dropped stream's pieces, and the version's run
+        sends only the pieces that change, so the view gets all of them.
+        Returns whether the view was given back.
+        """
+        with self._lock:
+            artifact = self.artifacts.get(id)
+            if artifact is None or artifact.run is not stream.run:
+                return False
+            artifact.run = stream.previous
+            event = artifact_select_event(artifact)
+        self.notify(event)
+        return True
 
     def _watch_streamed(
         self, id: str, run: ArtifactRun | None, committed: Committed
@@ -860,6 +873,43 @@ def scan_reminder(event: dict[str, Any]) -> str:
 
 def rejected_reminder(id: str, error: str) -> str:
     return f"The document `{id}` was not saved: {error} Fix it and write it again."
+
+
+def artifact_select_event(
+    artifact: Artifact, streaming: ArtifactRun | None = None
+) -> dict[str, Any]:
+    """Everything the view needs to show ``artifact`` from scratch.
+
+    ``streaming`` is the run of a version still being written, which is what
+    the view shows while it exists. Empty strings rather than None, which the
+    view would read as set.
+    """
+    failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
+    if not failure and artifact.write_error:
+        failure = write_failure_notice(artifact.write_error)
+    status = artifact.status
+    # A version on its way has sent only the pieces that changed, so the view
+    # needs all of them from its run rather than the last version's.
+    if streaming is not None:
+        pieces, status, failure = streaming.html(), "writing", ""
+    elif (
+        artifact.status != "ready"
+        and artifact.run is not None
+        and not artifact.run.cancelled
+    ):
+        pieces = artifact.run.html()
+    else:
+        pieces = artifact.html
+    return {
+        "type": "select",
+        "id": artifact.id,
+        "title": artifact.title,
+        "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
+        "count": len(pieces),
+        "status": status,
+        "error": failure,
+        "thumbnail": artifact.thumbnail or "",
+    }
 
 
 def write_failure_notice(error: str) -> str:
