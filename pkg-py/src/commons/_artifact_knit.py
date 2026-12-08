@@ -113,17 +113,24 @@ def _as_pandas(value, pandas):
     table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
     frame = table.to_pandas()
     # pandas would hold these as floats, which round large integers. A
-    # pandas index is stored as columns of its own after the frame's, and
-    # may share a name with one of them, so they are left out by position.
-    # A table selected from a frame can lose them while its metadata still
-    # names them.
+    # pandas index is stored as columns of its own, which may share a name
+    # with a data column. They come after the data columns unless a
+    # selection moved them, and a selection may also leave them out, so
+    # each index name present takes the last column with that name.
     metadata = table.schema.pandas_metadata or {}
-    stored = [
-        name
-        for name in metadata.get("index_columns", [])
-        if isinstance(name, str) and name in table.column_names
-    ]
-    columns = table.columns[: table.num_columns - len(stored)]
+    positions = list(range(table.num_columns))
+    for name in metadata.get("index_columns", []):
+        if not isinstance(name, str):
+            continue
+        found = [i for i in positions if table.column_names[i] == name]
+        if found:
+            positions.remove(found[-1])
+    if frame.shape[1] == table.num_columns:
+        # pandas could not tell an index column apart and kept it as data.
+        positions = list(range(table.num_columns))
+    elif len(positions) != frame.shape[1]:
+        return frame
+    columns = [table.column(i) for i in positions]
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
         pyarrow.int16(): pandas.Int16Dtype(),

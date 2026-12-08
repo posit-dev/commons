@@ -222,8 +222,22 @@ def test_a_pandas_table_reaches_the_document_with_its_index_and_exact_integers()
                 {"n": pd.Series([9007199254740993, None], dtype=object)}
             ).set_axis([7, 8])
         ).select(["n"]),
+        pa.Table.from_pandas(
+            pd.DataFrame(
+                {
+                    "i": [1, 2],
+                    "j": [3, 4],
+                    "n": pd.Series([9007199254740993, None], dtype=object),
+                }
+            ).set_index(["i", "j"])
+        ).select(["i", "n"]),
     ],
-    ids=["series", "index-named-like-a-column", "selected-without-its-index"],
+    ids=[
+        "series",
+        "index-named-like-a-column",
+        "selected-without-its-index",
+        "selected-with-an-index-first",
+    ],
 )
 def test_a_pandas_value_keeps_every_column_exact_in_the_document(value: Any) -> None:
     outcome = knit(
