@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from commons import Commons, data_source
@@ -216,8 +217,13 @@ def test_a_pandas_table_reaches_the_document_with_its_index_and_exact_integers()
             # Arrow warns that it names the column and the index "0".
             marks=pytest.mark.filterwarnings("ignore:The DataFrame has"),
         ),
+        pa.Table.from_pandas(
+            pd.DataFrame(
+                {"n": pd.Series([9007199254740993, None], dtype=object)}
+            ).set_axis([7, 8])
+        ).select(["n"]),
     ],
-    ids=["series", "index-named-like-a-column"],
+    ids=["series", "index-named-like-a-column", "selected-without-its-index"],
 )
 def test_a_pandas_value_keeps_every_column_exact_in_the_document(value: Any) -> None:
     outcome = knit(

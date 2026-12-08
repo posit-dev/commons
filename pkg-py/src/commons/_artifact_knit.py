@@ -115,8 +115,14 @@ def _as_pandas(value, pandas):
     # pandas would hold these as floats, which round large integers. A
     # pandas index is stored as columns of its own after the frame's, and
     # may share a name with one of them, so they are left out by position.
+    # A table selected from a frame can lose them while its metadata still
+    # names them.
     metadata = table.schema.pandas_metadata or {}
-    stored = [name for name in metadata.get("index_columns", []) if isinstance(name, str)]
+    stored = [
+        name
+        for name in metadata.get("index_columns", [])
+        if isinstance(name, str) and name in table.column_names
+    ]
     columns = table.columns[: table.num_columns - len(stored)]
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
