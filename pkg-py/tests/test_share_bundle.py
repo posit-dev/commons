@@ -60,12 +60,17 @@ def test_a_plot_or_table_without_code_has_no_code_fold(tmp_path: Path) -> None:
 
 
 def test_a_bundles_archive_holds_every_file_and_the_manifest(tmp_path: Path) -> None:
-    write_document_bundle(tmp_path, "Notes", ["<p>a</p>"])
     (tmp_path / "documents").mkdir()
     (tmp_path / "documents" / "b.html").write_text("<p>b</p>", encoding="utf-8")
+    write_document_bundle(tmp_path, "Notes", ["<p>a</p>"])
 
     archive = bundle_archive(tmp_path)
 
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         names = sorted(tar.getnames())
+        manifest_file = tar.extractfile("manifest.json")
+        assert manifest_file is not None
+        manifest = json.loads(manifest_file.read())
     assert names == ["documents/b.html", "index.html", "manifest.json"]
+    # Connect deploys only the files the manifest names.
+    assert sorted(manifest["files"]) == ["documents/b.html", "index.html"]
