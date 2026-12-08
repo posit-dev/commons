@@ -176,7 +176,7 @@ def _call(function: str, args: dict[str, Any]) -> str:
 class _Chunk:
     defs: set[str]
     uses: set[str]
-    imports: list[str]
+    imports: list[tuple[str, set[str]]]
     body: str
     # Names a method call may change in place, such as `df.dropna(inplace=True)`.
     changes: set[str] = field(default_factory=set)
@@ -188,8 +188,8 @@ def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
     """The code behind a plot, with only the earlier code it depends on.
 
     Walking back from the plot's code, an earlier call is kept when it defines
-    something a kept call uses. Results available as ``r1``, ``r2``, and so
-    on become the calls that produced them.
+    or changes something a kept call uses. Results available as ``r1``,
+    ``r2``, and so on become the calls that produced them.
     """
     chunks: dict[int, _Chunk] = {}
     for i, call in enumerate(calls[: index + 1]):
@@ -220,22 +220,26 @@ def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
             needed = (needed - chunk.defs) | chunk.uses | changes
 
     handles = {
-        name: code
-        for name, code in _handle_calls(calls[:index]).items()
+        name: handle
+        for name, handle in _handle_calls(calls[:index]).items()
         if name in needed
     }
-    convert = _rows_conversion() if handles else None
+    library = _rows_library() if any(h.rows for h in handles.values()) else None
+    # Only the imports the kept code uses, in the order they were first made.
+    used = {name for chunk in kept for name in chunk.uses}
     imports = list(
-        dict.fromkeys(line for chunk in chunks.values() for line in chunk.imports)
+        dict.fromkeys(
+            line
+            for chunk in chunks.values()
+            for line, bound in chunk.imports
+            if bound & used
+        )
     )
-    if convert and convert[0] and any(_ROWS_MARK in c for c in handles.values()):
-        imports.append(convert[0])
+    if library == "polars":
+        imports.append("import polars")
     sections = [
         "\n".join(imports),
-        "\n".join(
-            f"{name} = {_as_rows_frame(code, convert)}"
-            for name, code in handles.items()
-        ),
+        "\n".join(f"{name} = {h.code(library)}" for name, h in handles.items()),
         *(chunk.body for chunk in kept),
     ]
     return "\n\n".join(section for section in sections if section)
@@ -260,13 +264,13 @@ def _result_text(result: ContentToolResult) -> str:
 
 
 def _chunk(code: str) -> _Chunk | None:
-    """What a call's code defines and uses, its imports, and the rest of it."""
+    """What a call's code defines, changes, and uses, its imports, and the rest."""
     try:
         tree = ast.parse(code)
     except SyntaxError:
         return None
     lines = code.splitlines()
-    imports: list[str] = []
+    imports: list[tuple[str, set[str]]] = []
     modules: set[str] = set()
     dropped: set[int] = set()
     defs: set[str] = set()
@@ -275,30 +279,33 @@ def _chunk(code: str) -> _Chunk | None:
     rest: list[ast.stmt] = []
     for statement in tree.body:
         if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            imports.append(ast.get_source_segment(code, statement) or "")
-            modules |= {
+            bound = {
                 (alias.asname or alias.name).split(".")[0] for alias in statement.names
             }
+            imports.append((ast.get_source_segment(code, statement) or "", bound))
+            modules |= bound
             end = statement.end_lineno or statement.lineno
             dropped.update(range(statement.lineno, end + 1))
             continue
         rest.append(statement)
-        defs |= _defs(statement)
-        changes |= _changes(statement)
+        # A name the call defined before this statement isn't needed from
+        # earlier code.
         uses |= {
             node.id
             for node in ast.walk(statement)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-        }
+        } - defs
+        defs |= _defs(statement)
+        changes |= _changes(statement)
     shares_line = any(
         line in dropped
         for statement in rest
-        for line in range(statement.lineno, (statement.end_lineno or 0) + 1)
+        for line in range(_first_line(statement), (statement.end_lineno or 0) + 1)
     )
     if shares_line:
         # An import shares a line with other code, so the rest is kept
         # statement by statement.
-        body = "\n".join(ast.get_source_segment(code, s) or "" for s in rest)
+        body = "\n".join(_source(code, statement) for statement in rest)
     else:
         body = "\n".join(
             line for number, line in enumerate(lines, start=1) if number not in dropped
@@ -313,21 +320,73 @@ def _chunk(code: str) -> _Chunk | None:
     )
 
 
+def _first_line(statement: ast.stmt) -> int:
+    decorators = getattr(statement, "decorator_list", [])
+    return min([statement.lineno, *(d.lineno for d in decorators)])
+
+
+def _source(code: str, statement: ast.stmt) -> str:
+    """A statement's code, with its decorators."""
+    decorators = getattr(statement, "decorator_list", [])
+    return "\n".join(
+        [
+            *(f"@{ast.get_source_segment(code, d)}" for d in decorators),
+            ast.get_source_segment(code, statement) or "",
+        ]
+    )
+
+
+# Methods that change the list, dict, or set they are called on.
+_MUTATORS = {
+    "append",
+    "extend",
+    "insert",
+    "remove",
+    "pop",
+    "clear",
+    "update",
+    "sort",
+    "reverse",
+    "setdefault",
+    "add",
+    "discard",
+}
+
+
 def _changes(statement: ast.stmt) -> set[str]:
-    """The variable a statement's own method call may change in place."""
-    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
-        return set()
-    func = statement.value.func
-    if not isinstance(func, ast.Attribute):
-        return set()
-    root = func.value
-    while isinstance(root, (ast.Subscript, ast.Attribute)):
-        root = root.value
-    return {root.id} if isinstance(root, ast.Name) else set()
+    """The variables a statement changes in place, outside any function it defines.
+
+    `x += 1` changes `x`, as does a method that changes its object, such as
+    `items.append(1)` or `df.dropna(inplace=True)`.
+    """
+    names: set[str] = set()
+    stack: list[ast.AST] = [statement]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        target = None
+        if isinstance(node, ast.AugAssign):
+            target = node.target
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            inplace = any(
+                k.arg == "inplace"
+                and isinstance(k.value, ast.Constant)
+                and k.value.value is True
+                for k in node.keywords
+            )
+            if inplace or node.func.attr in _MUTATORS:
+                target = node.func.value
+        while isinstance(target, (ast.Subscript, ast.Attribute)):
+            target = target.value
+        if isinstance(target, ast.Name):
+            names.add(target.id)
+        stack.extend(ast.iter_child_nodes(node))
+    return names
 
 
 def _defs(statement: ast.stmt) -> set[str]:
-    """Names a statement binds, leaving out those local to a function."""
+    """Names a statement binds anew, leaving out those local to a function."""
     if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return {statement.name}
     names: set[str] = set()
@@ -335,6 +394,10 @@ def _defs(statement: ast.stmt) -> set[str]:
     while stack:
         node = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        if isinstance(node, ast.AugAssign):
+            # `x += 1` needs the `x` made before it.
+            stack.append(node.value)
             continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             names.add(node.id)
@@ -351,52 +414,83 @@ def _defs(statement: ast.stmt) -> set[str]:
     return names
 
 
-# Marks the handle code whose result `run_python` received as rows made a frame.
-_ROWS_MARK = "\0rows"
+_CAP = re.compile(r"Only the first ([0-9,]+) rows are stored")
 
 
-def _rows_conversion() -> tuple[str, str] | None:
-    """The import and call that make an Arrow table the frame type rows become.
+@dataclass(frozen=True)
+class _Handle:
+    """The call behind a handle, and how `run_python` received its value."""
 
-    A query's rows reach `run_python` as the frame type the app can build,
-    while `commons` answers with an Arrow table.
-    """
-    for library, convert in (
-        ("pandas", "{}.to_pandas()"),
-        ("polars", "pl.from_arrow({})"),
-    ):
+    call: str
+    # Query rows, which reach `run_python` as the frame type the app can build.
+    rows: bool = False
+    # What the handle kept of a measure's value: the plot's or table's data.
+    attribute: str = ""
+    # How many rows the handle kept, when it kept only some.
+    cap: int | None = None
+
+    def code(self, library: str | None) -> str:
+        code = self.call
+        if self.rows and library == "pandas":
+            code = f"{code}.to_pandas()"
+        elif self.rows and library == "polars":
+            code = f"polars.from_arrow({code})"
+        code += self.attribute
+        if self.cap is not None:
+            code += (
+                f".slice(0, {self.cap})"
+                if self.rows and library is None
+                else f".head({self.cap})"
+            )
+        return code
+
+
+def _rows_library() -> str | None:
+    """The frame library query rows become in `run_python`, as `rows_frame` picks."""
+    for library in ("pandas", "polars"):
         try:
             importlib.import_module(library)
         except ImportError:
             continue
-        return ("import polars as pl" if library == "polars" else "", convert)
+        return library
     return None
 
 
-def _as_rows_frame(code: str, convert: tuple[str, str] | None) -> str:
-    if _ROWS_MARK not in code:
-        return code
-    code = code.replace(_ROWS_MARK, "")
-    return code if convert is None else convert[1].format(code)
-
-
-def _handle_calls(calls: Sequence[_ToolCall]) -> dict[str, str]:
-    """The handles earlier calls made available, as the code behind each."""
-    out: dict[str, str] = {}
+def _handle_calls(calls: Sequence[_ToolCall]) -> dict[str, _Handle]:
+    """The handles earlier calls made available, and the code behind each."""
+    out: dict[str, _Handle] = {}
     for call in calls:
         if call.result is None:
             continue
-        match = _HANDLE.search(_result_text(call.result))
+        text = _result_text(call.result)
+        match = _HANDLE.search(text)
         if match is None:
             continue
         arguments = _arguments(call.request)
         name = call.request.name
+        cap = _CAP.search(text)
+        limit = int(cap.group(1).replace(",", "")) if cap else None
         if name == "run_sql":
-            code = _sql_call_code(arguments)
+            out[match.group(1)] = _Handle(
+                _sql_call_code(arguments), rows=True, cap=limit
+            )
+        elif name == "call_measure":
+            # A plot or styled table keeps its data as the handle.
+            shown = _result_html(call.result)
+            attribute = (
+                "._tbl_data"
+                if "commons-measure-gt-table" in shown
+                else ".data"
+                if "commons-measure-plot" in shown
+                else ""
+            )
+            out[match.group(1)] = _Handle(
+                _trusted_call_code(name, arguments), attribute=attribute, cap=limit
+            )
         else:
-            code = _trusted_call_code(name, arguments)
-        # A measure's own value is kept as it is; the rest are rows.
-        out[match.group(1)] = code if name == "call_measure" else code + _ROWS_MARK
+            out[match.group(1)] = _Handle(
+                _trusted_call_code(name, arguments), rows=True, cap=limit
+            )
     return out
 
 
