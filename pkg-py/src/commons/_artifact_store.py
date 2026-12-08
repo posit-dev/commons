@@ -103,6 +103,8 @@ class Artifact:
     errors: list[str] = field(default_factory=list)
     status: str = "writing"
     thumbnail: str | None = None
+    # Why the latest version's files could not be written, or "".
+    write_error: str = ""
     run: ArtifactRun | None = None
     rendered: concurrent.futures.Future[Any] | None = None
 
@@ -534,12 +536,15 @@ class ArtifactStore:
                     artifact.id,
                     write_error,
                 )
+        if latest:
+            with self._lock:
+                artifact.write_error = write_error
         if shown:
             failure = (
                 artifact.errors[0] if artifact.errors and not artifact.html else None
             )
             if write_error and failure is None:
-                failure = f"This version could not be saved to disk: {write_error}"
+                failure = write_failure_notice(write_error)
             self.notify(
                 {
                     "type": "status",
@@ -848,6 +853,11 @@ def scan_reminder(event: dict[str, Any]) -> str:
 
 def rejected_reminder(id: str, error: str) -> str:
     return f"The document `{id}` was not saved: {error} Fix it and write it again."
+
+
+def write_failure_notice(error: str) -> str:
+    """What the view tells the user when a version's files were not written."""
+    return f"This version could not be saved to disk: {error}"
 
 
 def errors_reminder(id: str, version: int, errors: Sequence[str]) -> str:
