@@ -168,10 +168,11 @@ def _conversations(count: int) -> str:
 def filter_chat_spans(
     spans: Sequence[Span], since: datetime | None, until: datetime | None
 ) -> list[Span]:
-    """Keep the conversation chat spans that start in the window, and every other span.
+    """Drop provider SDK records, and the chat spans that start outside the window.
 
-    A provider SDK's nested chat span is dropped whatever its time, since the
-    window could leave it without the chat span above it.
+    The SDK records are found in all of `spans`, before the window applies. The
+    window could drop chatlas's chat span and keep the record below it, which
+    would then look like a request of its own. Spans of other kinds all stay.
     """
     low = None if since is None else _nanos(since)
     high = None if until is None else _nanos(until)
@@ -195,13 +196,14 @@ def is_chat_span(span: Span) -> bool:
 def conversation_chat_spans(
     spans: Sequence[Span], index: dict[_SpanKey, Span]
 ) -> list[Span]:
-    """The chat spans that record a conversation's calls.
+    """The chat spans that record an agent's requests, without provider SDK records.
 
-    A chat span below another chat span, with no turn span between them, is a
-    provider SDK's own record of the outer span's request, so it is left out.
-    chatlas makes its chat span current only while it sends the request, so
-    nothing else records a chat span below it. ellmer sends its requests with
-    httr2, whose spans are not chat spans.
+    chatlas makes its chat span current while it sends a request, so a provider
+    SDK that also traces the request records its own chat span below chatlas's.
+    Walking up its parents, a chat span is such a record when it reaches another
+    chat span before a turn span or a missing parent. A turn span starts a nested
+    agent, whose requests count. ellmer sends its requests with httr2, which
+    records no chat spans.
     """
     chat_spans = [span for span in spans if is_chat_span(span)]
     keys = {_span_key(span) for span in chat_spans}
@@ -211,8 +213,8 @@ def conversation_chat_spans(
 def _below_chat_span(
     span: Span, index: dict[_SpanKey, Span], chat_keys: set[_SpanKey]
 ) -> bool:
-    # A turn span starts an agent's own calls, even inside another chat. The
-    # step limit ends a cycle.
+    # Whether `span` is a provider SDK record, by the walk that
+    # `conversation_chat_spans` describes. The step limit ends a cycle.
     current = span
     for _ in range(len(index)):
         if current.name == TURN_SPAN or not current.parent_span_id:

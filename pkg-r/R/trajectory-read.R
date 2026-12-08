@@ -785,10 +785,10 @@ otlp_attribute_value <- function(value) {
 # Reconstruction ---------------------------------------------------------
 
 # Matches Connect's own from/to filter: span start time, `from` inclusive,
-# `to` exclusive. Only chat spans are filtered; parent spans must survive
-# regardless, since they record the conversation ids that group the rest. A
-# provider SDK's nested chat span is dropped whatever its time, since the
-# window could leave it without the chat span above it.
+# `to` exclusive. Provider SDK records are dropped too, and are found in all of
+# `spans`, before the window applies. The window could drop chatlas's chat span
+# and keep the record below it, which would then look like a request of its
+# own. Spans of other kinds all stay.
 filter_chat_spans <- function(spans, from, to) {
   from_key <- if (!is.null(from)) pad_nano_time(posixct_nanos(from))
   to_key <- if (!is.null(to)) pad_nano_time(posixct_nanos(to))
@@ -815,12 +815,13 @@ is_chat_span <- function(span) {
   identical(span$attributes[["gen_ai.operation.name"]], "chat")
 }
 
-# The chat spans that record a conversation's calls. A chat span below another
-# chat span, with no turn span between them, is a provider SDK's own record of
-# the outer span's request, so it is left out. chatlas makes its chat span
-# current only while it sends the request, so nothing else records a chat span
-# below it. ellmer sends its requests with httr2, whose spans are not chat
-# spans.
+# The chat spans that record an agent's requests, without provider SDK records.
+# chatlas makes its chat span current while it sends a request, so a provider
+# SDK that also traces the request records its own chat span below chatlas's.
+# Walking up its parents, a chat span is such a record when it reaches another
+# chat span before a turn span or a missing parent. A turn span starts a nested
+# agent, whose requests count. ellmer sends its requests with httr2, which
+# records no chat spans.
 conversation_chat_spans <- function(spans, index) {
   chat_spans <- Filter(is_chat_span, spans)
   chat_keys <- new.env(hash = TRUE, parent = emptyenv())
@@ -830,8 +831,8 @@ conversation_chat_spans <- function(spans, index) {
   Filter(function(span) !below_chat_span(span, index, chat_keys), chat_spans)
 }
 
-# A turn span starts an agent's own calls, even inside another chat. The step
-# limit ends a cycle.
+# Whether `span` is a provider SDK record, by the walk that
+# `conversation_chat_spans()` describes. The step limit ends a cycle.
 below_chat_span <- function(span, index, chat_keys) {
   current <- span
   for (i in seq_len(length(index))) {
