@@ -598,6 +598,18 @@ def test_a_refused_rewrite_leaves_an_edit_that_took_the_view_alone() -> None:
     store.close()
 
 
+def test_a_dropped_rewrite_leaves_an_edit_that_took_the_view_alone() -> None:
+    store, events, scan = rewrite_store()
+    store.edit("notes", "Hello", "Hi").result(timeout=60)
+    events.clear()
+
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+
+    assert events == []
+    assert any("never closed" in r.text for r in store.take_reminders())
+    store.close()
+
+
 def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
     store, _, _ = rewrite_store()
 

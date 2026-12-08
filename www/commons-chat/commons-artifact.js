@@ -50,11 +50,11 @@
     switch (msg.type) {
       case "open":
         state.current = a.id;
-        Object.assign(a, { pieces: [], status: "writing", error: null, dropped: null });
+        Object.assign(a, { pieces: [], status: "writing", error: null, notice: null, dropped: null });
         break;
       case "version":
         state.current = a.id;
-        Object.assign(a, { status: "running", error: null, dropped: null });
+        Object.assign(a, { status: "running", error: null, notice: null, dropped: null });
         break;
       case "pieces":
         patch(a, msg);
@@ -68,7 +68,12 @@
         });
         break;
       case "rejected":
-        Object.assign(a, { status: "failed", notice: msg.error, error: msg.error, dropped: null });
+        // A refused edit saves no version, so an earlier dropped rewrite still counts.
+        Object.assign(a, {
+          status: "failed",
+          notice: msg.error,
+          error: notices(msg.error, a.dropped),
+        });
         break;
       case "error":
         a.dropped = scanErrors[msg.reason];
