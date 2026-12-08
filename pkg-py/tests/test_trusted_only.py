@@ -18,7 +18,7 @@ from pydantic import Field
 
 from commons import Agent, Commons, data_source, measure, semantic_layer
 from commons._definitions import build_registry
-from commons._pool import run_metrics
+from commons._pool import run_metrics, search_pool_text, trusted_usage
 from commons._reminders import RESTORED_CONVERSATION_REMINDER
 
 from ._agents import collect
@@ -194,6 +194,21 @@ def test_search_pool_points_definitions_at_call_metrics_alone(
     for query in ("EMEA revenue", "total revenue", "nothing like this"):
         found = body(agent, "search_pool", query=query)
         assert "run_sql" not in found and "SQL query" not in found, query
+
+
+def test_search_pool_shows_when_no_trusted_calculation_can_use_a_definition(
+    tmp_path: Path,
+) -> None:
+    """The shared guidance reaches the search result, with the table's metrics found."""
+    source = documented(tmp_path, MIXED_GRAIN)
+    records = build_registry({"sales_db": source}).records
+    above = next(record for record in records if record.name == "above_minimum")
+    registry = build_registry({"sales_db": source})
+
+    found = search_pool_text({}, registry, "above minimum", trusted_only=True)
+
+    assert trusted_usage(above, True, False) in found
+    assert "run_sql" not in found
 
 
 @pytest.mark.parametrize("argument", ["dimensions", "filters"])

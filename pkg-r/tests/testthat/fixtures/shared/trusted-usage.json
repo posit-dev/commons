@@ -6,6 +6,6 @@
     {"name": "a filter beside a metric", "kind": "filter", "mixed_grain": false, "table_has_metrics": true, "methods": false, "expected": "Use as a call_metrics filter or dimension."},
     {"name": "a derived definition beside a metric, from code", "kind": "derived", "mixed_grain": false, "table_has_metrics": true, "methods": true, "expected": "Use as a `{m}metrics()` dimension."},
     {"name": "a filter on a table with no metric", "kind": "filter", "mixed_grain": false, "table_has_metrics": false, "methods": false, "expected": "No trusted calculation can use this definition."},
-    {"name": "a mixed-grain metric", "kind": "metric", "mixed_grain": true, "table_has_metrics": true, "methods": false, "expected": "No trusted calculation can use this definition."}
+    {"name": "a mixed-grain filter beside a metric", "kind": "filter", "mixed_grain": true, "table_has_metrics": true, "methods": false, "expected": "No trusted calculation can use this definition."}
   ]
 }
