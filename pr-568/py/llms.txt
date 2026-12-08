@@ -1,0 +1,88 @@
+# commons
+
+> AI Agents for Data Analysis
+
+## Docs
+
+### API Reference
+
+#### Main functions
+> The commons and agent constructors, plus the building blocks for a commons.
+
+- [Commons](https://posit-dev.github.io/commons/py/reference/Commons.html): A team's trusted calculations and context, callable without a model
+- [Agent](https://posit-dev.github.io/commons/py/reference/Agent.html): A trustworthy agent that answers questions about its data
+- [data_source](https://posit-dev.github.io/commons/py/reference/data_source.html): Create a data source from an engine, a pins board, or named frames
+- [semantic_layer](https://posit-dev.github.io/commons/py/reference/semantic_layer.html): Collect measures into a semantic layer
+- [measure](https://posit-dev.github.io/commons/py/reference/measure.html): Mark a function as a measure
+- [context_layer](https://posit-dev.github.io/commons/py/reference/context_layer.html): Create a context layer from text or Markdown files
+
+#### Commons Methods
+> Methods for the Commons class
+
+- [Commons.__repr__](https://posit-dev.github.io/commons/py/reference/Commons.__repr__.html)
+- [Commons.search](https://posit-dev.github.io/commons/py/reference/Commons.search.html)
+- [Commons.measure](https://posit-dev.github.io/commons/py/reference/Commons.measure.html)
+- [Commons.metrics](https://posit-dev.github.io/commons/py/reference/Commons.metrics.html)
+- [Commons.calculation](https://posit-dev.github.io/commons/py/reference/Commons.calculation.html)
+- [Commons.context](https://posit-dev.github.io/commons/py/reference/Commons.context.html)
+- [Commons.describe](https://posit-dev.github.io/commons/py/reference/Commons.describe.html)
+- [Commons.run_sql](https://posit-dev.github.io/commons/py/reference/Commons.run_sql.html)
+
+#### Agent Methods
+> Methods for the Agent class
+
+- [Agent.__repr__](https://posit-dev.github.io/commons/py/reference/Agent.__repr__.html)
+- [Agent.__deepcopy__](https://posit-dev.github.io/commons/py/reference/Agent.__deepcopy__.html)
+- [Agent.chat](https://posit-dev.github.io/commons/py/reference/Agent.chat.html)
+- [Agent.stream_async](https://posit-dev.github.io/commons/py/reference/Agent.stream_async.html)
+- [Agent.chat_async](https://posit-dev.github.io/commons/py/reference/Agent.chat_async.html)
+- [Agent.stream](https://posit-dev.github.io/commons/py/reference/Agent.stream.html)
+- [Agent.chat_structured](https://posit-dev.github.io/commons/py/reference/Agent.chat_structured.html)
+- [Agent.chat_structured_async](https://posit-dev.github.io/commons/py/reference/Agent.chat_structured_async.html)
+- [Agent.extract_data](https://posit-dev.github.io/commons/py/reference/Agent.extract_data.html)
+- [Agent.extract_data_async](https://posit-dev.github.io/commons/py/reference/Agent.extract_data_async.html)
+- [Agent.to_solver](https://posit-dev.github.io/commons/py/reference/Agent.to_solver.html)
+- [Agent.citation_corpus](https://posit-dev.github.io/commons/py/reference/Agent.citation_corpus.html)
+- [Agent.prewarm](https://posit-dev.github.io/commons/py/reference/Agent.prewarm.html)
+- [Agent.add_turn](https://posit-dev.github.io/commons/py/reference/Agent.add_turn.html)
+- [Agent.set_turns](https://posit-dev.github.io/commons/py/reference/Agent.set_turns.html)
+- [Agent.queue_restore_reminder](https://posit-dev.github.io/commons/py/reference/Agent.queue_restore_reminder.html)
+
+#### Supporting types
+> The objects the constructors return, and the values they carry.
+
+- [DataSource](https://posit-dev.github.io/commons/py/reference/DataSource.html): Tables an agent can query, and the dictionary that describes them
+- [SemanticLayer](https://posit-dev.github.io/commons/py/reference/SemanticLayer.html): The trusted calculations an agent can run
+- [ContextLayer](https://posit-dev.github.io/commons/py/reference/ContextLayer.html): Text that helps an agent interpret its data source
+- [Measure](https://posit-dev.github.io/commons/py/reference/Measure.html): A trusted calculation the agent can run
+- [Injected](https://posit-dev.github.io/commons/py/reference/Injected.html): Runtime representation of an annotated type
+- [Tag](https://posit-dev.github.io/commons/py/reference/Tag.html): How an answer was produced
+- [list_tables](https://posit-dev.github.io/commons/py/reference/list_tables.html): The table names an agent can query on `source`
+
+#### DataSource Methods
+> Methods for the DataSource class
+
+- [DataSource.from_frames](https://posit-dev.github.io/commons/py/reference/DataSource.from_frames.html)
+- [DataSource.from_engine](https://posit-dev.github.io/commons/py/reference/DataSource.from_engine.html)
+- [DataSource.from_board](https://posit-dev.github.io/commons/py/reference/DataSource.from_board.html)
+- [DataSource.query](https://posit-dev.github.io/commons/py/reference/DataSource.query.html)
+- [DataSource.ensure_loaded](https://posit-dev.github.io/commons/py/reference/DataSource.ensure_loaded.html)
+- [DataSource.ensure_tables_loaded](https://posit-dev.github.io/commons/py/reference/DataSource.ensure_tables_loaded.html)
+- [DataSource.dialect](https://posit-dev.github.io/commons/py/reference/DataSource.dialect.html)
+
+#### Reading logged conversations
+> Read back the conversations an agent logged with `log=True`.
+
+- [trajectory_read](https://posit-dev.github.io/commons/py/reference/trajectory_read.html): Read the conversations an agent logged with `log=True`
+- [Trajectory](https://posit-dev.github.io/commons/py/reference/Trajectory.html): One logged conversation
+- [Exchange](https://posit-dev.github.io/commons/py/reference/Exchange.html): One exchange of a conversation: a user's question and the turns that answer it
+- [CitationDecision](https://posit-dev.github.io/commons/py/reference/CitationDecision.html): One citation in an answer, and whether its quote was verified
+
+#### Shiny UI and server
+> Put a commons agent inside of an interactive chat app. Needs the `shiny` extra.
+
+- [ui.app](https://posit-dev.github.io/commons/py/reference/ui.app.html)
+- [ui.server](https://posit-dev.github.io/commons/py/reference/ui.server.html)
+- [ui.theme](https://posit-dev.github.io/commons/py/reference/ui.theme.html)
+- [ui.commons_chat_dependency](https://posit-dev.github.io/commons/py/reference/ui.commons_chat_dependency.html)
+- [ui.asset_base_url](https://posit-dev.github.io/commons/py/reference/ui.asset_base_url.html)
