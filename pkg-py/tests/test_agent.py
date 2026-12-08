@@ -352,6 +352,7 @@ def test_an_agent_registers_the_tools_its_composition_earns(
         "search_context",
         "describe_table",
         "run_sql",
+        "edit_artifact",
         "load_skill",
         "run_python",
     ]

@@ -1,9 +1,9 @@
 {
-  "description": "Which tools an agent registers for a given composition, and what each registered tool tells the model it is for. Registration is what the model can reach at all, and a tool description is prompt text it reads before choosing, so both must agree across the two packages. Cases declare only what registration and the descriptions turn on: the measures, the governed definitions, whether a source's catalog is too broad to list, how many sources there are, and whether the agent is trusted-only (`trusted_only`, which leaves out the fallback tools and points the copy at trusted calculations). Everything else about a source is each package's own business, so a runner fills it in. Tool arguments are deliberately not pinned here: a JSON Schema property and an ellmer type are different objects, and normalizing one into the other would pin the shape of the plumbing rather than what the model reads. The execution tool is left out for the same reason from the other end: it is run_r in R and run_python in Python, each built by its own owner rather than by build_commons_tools(), so a runner drops every name in execution_tools from what it enumerated before comparing.",
+  "description": "Which tools an agent registers for a given composition, and what each registered tool tells the model it is for. Registration is what the model can reach at all, and a tool description is prompt text it reads before choosing, so both must agree across the two packages. Cases declare only what registration and the descriptions turn on: the measures, the governed definitions, whether a source's catalog is too broad to list, how many sources there are, and whether the agent is trusted-only (`trusted_only`, which leaves out the fallback tools, including `edit_artifact`, and points the copy at trusted calculations). A runner gives an agent that is not trusted-only a document store, which is what registers `edit_artifact`. Everything else about a source is each package's own business, so a runner fills it in. Tool arguments are deliberately not pinned here: a JSON Schema property and an ellmer type are different objects, and normalizing one into the other would pin the shape of the plumbing rather than what the model reads. The execution tool is left out for the same reason from the other end: it is run_r in R and run_python in Python, each built by its own owner rather than by build_commons_tools(), so a runner drops every name in execution_tools from what it enumerated before comparing.",
   "execution_tools": ["run_r", "run_python"],
   "pending_tools": {
-    "description": "Tools one package registers ahead of the other. Each runner drops these names from what it enumerated before comparing, and an entry is removed once both packages register the tool. edit_artifact belongs to documents, which the R package implements first; tests/shared/artifact-edit.json pins its behavior for when the Python package does.",
-    "names": ["edit_artifact"]
+    "description": "Tools one package registers ahead of the other. Each runner drops these names from what it enumerated before comparing, and an entry is removed once both packages register the tool.",
+    "names": []
   },
   "shapes": {
     "description": "The compositions the cases below are built from. `measures` and `definitions` are the pool's two halves; a definition entry with `count` stands for that many definitions with the name as a prefix and a number after it, which is how a case reaches an index too long for the prompt. `catalog_searchable` marks the sources whose catalog listing is too broad to name in the prompt. `semantic_models` and `semantic_stubs` are a warehouse's own semantic models on the first source: models read with the metrics, dimensions, and verified queries (`calculations`) they offer, and models listed but not yet read.",
@@ -174,6 +174,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -186,6 +187,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -197,6 +199,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -207,6 +210,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -219,6 +223,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -232,6 +237,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -243,6 +249,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -254,6 +261,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -266,6 +274,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -279,6 +288,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -293,6 +303,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       },
@@ -318,6 +329,7 @@
           "search_context",
           "describe_table",
           "run_sql",
+          "edit_artifact",
           "load_skill"
         ]
       }
@@ -342,7 +354,7 @@
         "name": "load_skill",
         "shape": "bare",
         "tool": "load_skill",
-        "text": "Load a skill's instructions. When a request matches one of these skills, load it before you respond:\n\n- trust-system: How the app determines and displays answer trust. Load it when the user asks about green shields, blue quotation marks, yellow warning circles, trusted code, trusted context, or how answer trust is determined."
+        "text": "Load a skill's instructions. When a request matches one of these skills, load it before you respond:\n\n- artifacts: How to make something the user can keep or share on its own, apart from the chat, from a single plot or table to a full report. Load it before you create or edit one.\n- trust-system: How the app determines and displays answer trust. Load it when the user asks about green shields, blue quotation marks, yellow warning circles, trusted code, trusted context, or how answer trust is determined."
       },
       {
         "name": "run_sql with nothing to fall back from",
@@ -490,6 +502,12 @@
         "trusted_only": true,
         "tool": "search_pool",
         "text": "Search the semantic layer's trusted calculations: measures (run with call_measure) and governed definitions (compute with call_metrics). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
+      },
+      {
+        "name": "edit_artifact says it edits an existing document and how to create one",
+        "shape": "bare",
+        "tool": "edit_artifact",
+        "text": "Edit a document that already exists. Load the artifacts skill before you use this tool. This tool can't create a document: create one by writing it in a <artifact> tag in your reply. `old_string` must appear exactly once in the document's current source, unless `replace_all` is true; it is replaced with `new_string`. Edits can change the frontmatter. Each edit saves and renders a new version, and the result says whether it rendered. To rewrite most of a document, write the tag again with the same id instead."
       }
     ]
   }
