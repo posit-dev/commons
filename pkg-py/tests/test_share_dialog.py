@@ -40,9 +40,12 @@ from tests._share_session import FakeHistory, ShareChat, ShareSession, share_cha
 
 
 async def open_session(
-    monkeypatch: pytest.MonkeyPatch, token: str = "session-token"
+    monkeypatch: pytest.MonkeyPatch,
+    token: str = "session-token",
+    app_access: str = "acl",
 ) -> tuple[ShareConnect, ShareChat, ShareSession]:
     connect = share_connect(monkeypatch)
+    connect.content["app"]["access_type"] = app_access
     s = share_chat()
     session = ShareSession(s.server, token=token)
     await session.start()
@@ -194,7 +197,7 @@ async def test_a_first_share_closed_before_anyone_could_use_it_is_deleted(
 async def test_sharing_again_reuses_the_copy_or_replaces_one_thats_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    connect, s, session = await open_session(monkeypatch)
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
     await open_output_share(session, s)
     await session.set_inputs(chat_share_copy=1, chat_share_done=1)
 
@@ -213,7 +216,7 @@ async def test_sharing_again_reuses_the_copy_or_replaces_one_thats_gone(
     assert receipt["general"] == "app"
     await session.set_inputs(chat_share_done=2)
 
-    # The replacement starts restricted, without the old copy's grants.
+    # The replacement starts restricted, without the old copy's access.
     del connect.content["copy1"]
     await open_output_share(session, s, nonce=3)
     assert "POST content" in connect.requests
@@ -222,8 +225,7 @@ async def test_sharing_again_reuses_the_copy_or_replaces_one_thats_gone(
     assert receipt is not None
     assert receipt["guid"] == "copy2"
     assert "general" not in receipt
-    assert "inherited" not in receipt
-    assert session.input_messages("chat_share_access")[-1] == {"value": ["restricted"]}
+    assert session.input_messages("chat_share_access")[-1]["value"] == ["restricted"]
     await session.close()
 
 
@@ -249,50 +251,61 @@ async def test_a_copy_that_cant_be_read_for_now_isnt_replaced(
     await session.close()
 
 
-async def test_general_access_grants_the_apps_people_and_takes_back_only_those(
+async def test_general_access_follows_an_app_open_to_everyone_signed_in(
     monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
+    await open_output_share(session, s)
+
+    # The app turns out to be open, so the dialog offers to match it.
+    offered = session.input_messages("chat_share_access")[-1]
+    assert "Anyone who can access this app" in str(offered)
+
+    await session.set_inputs(chat_share_access="app")
+    assert connect.content["copy1"]["access_type"] == "logged_in"
+    # Nobody is granted one by one.
+    assert connect.viewers("copy1") == []
+    receipt = s.receipt()
+    assert receipt is not None
+    assert receipt["general"] == "app"
+    note = session.output("chat_share_note")
+    assert note is not None
+    assert "Anyone signed in to Posit Connect" in note
+
+    await session.set_inputs(chat_share_access="restricted")
+    assert connect.content["copy1"]["access_type"] == "acl"
+    receipt = s.receipt()
+    assert receipt is not None
+    assert receipt["general"] == "restricted"
+    await session.close()
+
+
+async def test_an_app_that_lists_its_people_isnt_offered_as_general_access(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     connect, s, session = await open_session(monkeypatch)
     await open_output_share(session, s)
 
-    await session.set_inputs(chat_share_access="app")
-    assert "PATCH content/copy1" in connect.requests
-    # The app lists Bob, and Olive owns it.
-    assert connect.viewers("copy1") == ["bob", "olive"]
+    assert "Anyone who can access this app" not in session.modals[-1]
+    assert not any(
+        "Anyone who can access this app" in str(message)
+        for message in session.input_messages("chat_share_access")
+    )
+    # A page that sends the choice anyway changes nothing.
+    with caplog.at_level(logging.WARNING):
+        await session.set_inputs(chat_share_access="app")
+    assert connect.content["copy1"]["access_type"] == "acl"
+    assert connect.viewers("copy1") == []
     receipt = s.receipt()
     assert receipt is not None
-    assert receipt["general"] == "app"
-    assert sorted(receipt["inherited"]) == ["bob", "olive"]
-    note = session.output("chat_share_note")
-    assert note is not None
-    assert "People given access to the app later won't be added." in note
-
-    # Adding someone who already has access through the app keeps their
-    # grant when the copy is restricted again.
-    await session.set_inputs(chat_share_search="bob")
-    results = session.output("chat_share_results")
-    assert results is not None
-    assert 'data-guid="bob"' in results
-    saves = s.chat.history.saves
-    await session.set_inputs(chat_share_add={"guid": "bob", "nonce": 1})
-    assert s.chat.history.saves > saves
-    people = session.output("chat_share_people")
-    assert people is not None
-    assert "Bob" in people
-
-    await session.set_inputs(chat_share_access="restricted")
-    assert connect.viewers("copy1") == ["bob"]
-    receipt = s.receipt()
-    assert receipt is not None
-    assert receipt["general"] == "restricted"
-    assert receipt["inherited"] == {}
+    assert "general" not in receipt
     await session.close()
 
 
 async def test_a_quick_second_access_change_waits_for_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    connect, s, session = await open_session(monkeypatch)
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
     await open_output_share(session, s)
 
     session.conn.cause_receive(
@@ -300,18 +313,17 @@ async def test_a_quick_second_access_change_waits_for_the_first(
     )
     await session.set_inputs(chat_share_access="restricted")
 
-    assert connect.permissions["copy1"] == []
+    assert connect.content["copy1"]["access_type"] == "acl"
     receipt = s.receipt()
     assert receipt is not None
     assert receipt["general"] == "restricted"
-    assert receipt["inherited"] == {}
     await session.close()
 
 
 async def test_a_failed_access_change_is_rolled_back(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    connect, s, session = await open_session(monkeypatch)
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
     await open_output_share(session, s)
 
     connect.fail["PATCH content/copy1"] = 500
@@ -319,7 +331,7 @@ async def test_a_failed_access_change_is_rolled_back(
         await session.set_inputs(chat_share_access="app")
 
     assert "Changing who can see the copy on Posit Connect failed." in caplog.text
-    assert connect.permissions["copy1"] == []
+    assert connect.content["copy1"]["access_type"] == "acl"
     receipt = s.receipt()
     assert receipt is not None
     assert "general" not in receipt
@@ -329,27 +341,6 @@ async def test_a_failed_access_change_is_rolled_back(
     note = session.output("chat_share_note")
     assert note is not None
     assert "Only people with access" in note
-    assert session.input_messages("chat_share_access")[-1] == {"value": ["restricted"]}
-    await session.close()
-
-
-async def test_a_failed_grant_takes_back_the_grants_made_with_it(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    connect, s, session = await open_session(monkeypatch)
-    await open_output_share(session, s)
-
-    # Bob's grant succeeds and Olive's fails, so the copy stays restricted
-    # and Bob can't open it either.
-    connect.refused.add("olive")
-    with caplog.at_level(logging.WARNING):
-        await session.set_inputs(chat_share_access="app")
-
-    assert connect.viewers("copy1") == []
-    receipt = s.receipt()
-    assert receipt is not None
-    assert receipt.get("inherited") == {}
-    assert "general" not in receipt
     assert session.input_messages("chat_share_access")[-1] == {"value": ["restricted"]}
     await session.close()
 
@@ -634,12 +625,11 @@ def test_receipts_keep_access_choices_and_drop_abandoned_shares() -> None:
     content = {"guid": "g", "content_url": "u", "dashboard_url": "d"}
 
     receipts.remember(target, content)
-    receipts.update(target, {"general": "app", "inherited": {"u9": "p1"}})
+    receipts.update(target, {"general": "app"})
     receipts.remember(target, content)
     receipt = receipts.get("output:x")
     assert receipt is not None
     assert receipt["general"] == "app"
-    assert receipt["inherited"] == {"u9": "p1"}
 
     receipts.forget(target)
     assert receipts.get("output:x") is None
@@ -656,7 +646,6 @@ def test_the_dialog_shows_who_can_open_the_copy_and_how() -> None:
 
     notes = {
         ("restricted", None): "Only people with access can open it with the link.",
-        ("app", "acl"): "People given access to the app later won't be added.",
         (
             "app",
             "logged_in",
