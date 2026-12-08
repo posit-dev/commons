@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to the Python package. Each release has a section. Changes that are not released yet go under "Unreleased".
+
+## Unreleased
+
+### Breaking changes
+
+- `commons.Commons()` now builds a commons object, and the new `commons.Agent()` builds the chat agent over it: `Agent(client, commons=Commons(data_sources=...))`. The old call, `Commons(client, ...)`, still returns an agent but shows a `FutureWarning`. Move `network`, `log`, and `share_with` to `Agent()` ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
+
+### New features
+
+- A `Commons` object can be used from code, without a model. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, `run_sql()` runs your own query, and `context()` and `describe()` return text. The query methods return a `pyarrow.Table`. Print the object to see what it offers ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
+- `Agent(mode="trusted only")` makes an agent that answers only with trusted calculations. It has no `run_sql` or `run_python`, shows no provenance markers, and starts no Python process, so it also works on a host that cannot sandbox one ([posit-dev/commons#407](https://github.com/posit-dev/commons/issues/407)).
+
+### Bug fixes
+
+- `trajectory_read()` no longer reads the spans that a model provider's SDK records for each request as extra, empty conversations.
+- The provenance marker now shows when an answer ends with a table or a code block. After a list, it shows below the list ([posit-dev/commons#331](https://github.com/posit-dev/commons/issues/331)).
+- The `run_sql` and `search_context` tool cards no longer show the citation request, which is text for the model. The `run_sql` card shows its query as a highlighted code block.
+
+## 0.1.0
+
+First release.
