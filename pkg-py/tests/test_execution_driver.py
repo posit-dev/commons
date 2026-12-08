@@ -359,7 +359,8 @@ async def test_a_child_ignoring_sigterm_does_not_outlive_the_close():
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" and not hasattr(os, "waitid"), reason="needs os.waitid or the macOS process table"
+    sys.platform != "darwin" and not hasattr(os, "waitid"),
+    reason="needs os.waitid or the macOS process table",
 )
 async def test_a_worker_that_stops_itself_is_killed_and_reported_as_a_crash():
     async with make_worker(call_timeout=30) as worker:
@@ -1125,7 +1126,82 @@ async def test_handles_too_large_for_one_message_all_reach_the_worker(monkeypatc
     store.register(frame.copy())
     async with make_worker() as worker:
         # A shrunk handle keeps its type's name, so a value is compared.
-        reply = await worker.run("int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store)
+        reply = await worker.run(
+            "int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store
+        )
         assert isinstance(reply, Result)
         last = int(frame["x"].iloc[-1])
         assert list(reply.value) == [last, last]
+
+
+async def test_a_call_can_ask_the_host_and_use_its_answer():
+    # A document's `commons` reaches the host through these requests, and the
+    # data sources never enter the session.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append((method, arguments))
+        return pd.DataFrame({"region": ["EMEA"], "n": [3]})
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run(
+            "t = _commons_request('metrics', {'metrics': 'n'})\nint(t['n'][0])"
+        )
+        assert isinstance(reply, Result), reply
+        assert reply.value == 3
+        assert asked == [("metrics", {"metrics": "n"})]
+
+
+async def test_a_host_error_is_raised_in_the_call_and_the_session_survives():
+    async def answer(method, arguments):
+        raise ValueError("no measure named 'x'")
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("y = 7")
+        reply = await worker.run("_commons_request('measure', {})")
+        assert isinstance(reply, Error)
+        assert "no measure named 'x'" in reply.message
+        after = await worker.run("y")
+        assert isinstance(after, Result)
+        assert after.value == 7
+
+
+async def test_a_session_without_a_host_handler_is_told_so():
+    # run_python's session has no handler, so code that finds the helper gets
+    # an error rather than a restart.
+    async with make_worker() as worker:
+        reply = await worker.run("_commons_request('run_sql', {'query': 'SELECT 1'})")
+        assert isinstance(reply, Error)
+        assert "cannot reach the host" in reply.message
+        assert not worker.take_restart()
+
+
+async def test_the_time_limit_does_not_count_the_hosts_answer():
+    async def answer(method, arguments):
+        await asyncio.sleep(1.5)
+        return 1
+
+    async with make_worker(on_request=answer, call_timeout=1) as worker:
+        reply = await worker.run("_commons_request('measure', {}) + 1")
+        assert isinstance(reply, Result), reply
+        assert reply.value == 2
+
+
+async def test_cancelling_a_call_waiting_on_the_host_keeps_the_session():
+    started = asyncio.Event()
+
+    async def answer(method, arguments):
+        started.set()
+        await asyncio.sleep(30)
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("x = 5")
+        call = asyncio.ensure_future(worker.run("_commons_request('measure', {})"))
+        await asyncio.wait_for(started.wait(), 5)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        reply = await worker.run("x")
+        assert isinstance(reply, Result)
+        assert reply.value == 5
+        assert not worker.take_restart()
