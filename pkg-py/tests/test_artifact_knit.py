@@ -394,6 +394,27 @@ def test_a_numpy_array_is_refused_rather_than_unwrapped(shape: tuple[int, ...]) 
         resolve_artifact_input(_ValueCommons(np.full(shape, 3)), "metrics", {})
 
 
+def test_a_numpy_date_is_refused_rather_than_made_a_number() -> None:
+    import numpy as np
+
+    with pytest.raises(ValueError, match="neither a table nor a value"):
+        resolve_artifact_input(
+            _ValueCommons(np.datetime64("2026-01-01T00:00:00.000000000")),
+            "metrics",
+            {},
+        )
+
+
+def test_an_answer_is_refused_only_when_its_reply_passes_the_channel_limit() -> None:
+    from commons._execution._protocol import STREAM_LIMIT
+
+    # Larger than half the limit, which still fits.
+    fits = "x" * (STREAM_LIMIT * 3 // 5)
+    assert resolve_artifact_input(_ValueCommons(fits), "metrics", {}) == fits
+    with pytest.raises(ValueError, match="can't be sent"):
+        resolve_artifact_input(_ValueCommons("x" * STREAM_LIMIT), "metrics", {})
+
+
 def test_a_decimal_keeps_its_sign_infinity_and_every_digit() -> None:
     import math
     from decimal import Decimal

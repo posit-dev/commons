@@ -617,9 +617,10 @@ def _plain(value: Any) -> Any:
     if isinstance(value, (str, bool, int, float)):
         return value
     numpy = sys.modules.get("numpy")
-    if numpy is not None and isinstance(value, numpy.generic):
-        # NumPy's scalars, such as a pandas column's sum or a comparison.
-        # Arrays, even of one element, keep their shape and are refused.
+    if numpy is not None and isinstance(value, (numpy.number, numpy.bool_)):
+        # NumPy's numbers, such as a pandas column's sum or a comparison.
+        # Arrays, even of one element, and dates keep their type and are
+        # refused.
         item = value.item()
         if isinstance(item, (bool, int, float)):
             return item
