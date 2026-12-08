@@ -373,3 +373,22 @@ def test_chat_says_when_a_document_could_not_be_written(
 
     # No report exists to point to.
     assert "report.html" not in capsys.readouterr().out
+
+
+def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> None:
+    store = ArtifactStore(lambda m, a: None)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    artifact = store.artifacts["notes"]
+    version_run = artifact.run
+    scan = store.scan_handler()
+
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    assert artifact.run is not version_run
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+
+    # The version still rendering shows its result when it finishes.
+    assert artifact.run is version_run
+    committed.rendered.result(timeout=60)
+    assert artifact.status == "ready"
+    store.close()
