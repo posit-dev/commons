@@ -1245,11 +1245,14 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
             # A restored reminder comes back as plain text, so its words
             # identify it too.
             if isinstance(content, ContentTurnReminder) or (
-                isinstance(content, ContentText) and content.text in _REMINDERS
+                isinstance(content, ContentText) and _is_reminder(content.text)
             ):
                 continue
             if turn.role == "assistant" and type(content) is ContentText:
                 raw["text"] = _projected_text(client, content.text)
+                # The chat showed nothing for text that was only markup.
+                if not raw["text"].strip():
+                    continue
             if (
                 isinstance(content, ContentToolRequest)
                 and content.tool is None
@@ -1274,6 +1277,15 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
 
 
 _REMINDERS = frozenset({BREVITY_TURN_REMINDER, RESTORED_CONVERSATION_REMINDER})
+
+
+def _is_reminder(text: str) -> bool:
+    """Whether restored text is a reminder the app added, such as a document's errors."""
+    stripped = text.strip()
+    return stripped in _REMINDERS or (
+        stripped.startswith("<system-instruction>")
+        and stripped.endswith("</system-instruction>")
+    )
 
 
 def _projected_text(client: Any, text: str) -> str:
