@@ -9,6 +9,8 @@ cover what only Python has.
 
 from __future__ import annotations
 
+import re
+from html import unescape
 from typing import Any
 
 import pandas as pd
@@ -94,6 +96,16 @@ def test_rich_measure_results_follow_the_shared_fixture(case: dict[str, Any]) ->
         assert f'alt="{SPEC["alt"].format(title=case["title"])}"' in html
     if expect.get("frame_handle"):
         assert is_frame(handles.get("r1"))
+    share = re.search(
+        r'data-commons-share-kind="(\w+)"(?: data-commons-share-title="([^"]*)")?',
+        html,
+    )
+    if expect["share"] is None:
+        assert share is None
+    else:
+        assert share is not None
+        assert share.group(1) == expect["share"]["kind"]
+        assert unescape(share.group(2) or "") == expect["share"]["title"]
     assert result.extra[TAG_EXTRA_KEY] is Tag.A
     assert result.extra[DISPLAY_EXTRA_KEY]["open"] is True
 
