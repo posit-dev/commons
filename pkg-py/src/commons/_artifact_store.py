@@ -213,6 +213,12 @@ class ArtifactStore:
             artifact = self.artifacts.get(id)
             return artifact if artifact is not None and artifact.versions else None
 
+    def streaming_run(self, id: str) -> ArtifactRun | None:
+        """The run of a version of ``id`` still streaming, if there is one."""
+        with self._lock:
+            stream = self._streams.get(id)
+            return stream.run if stream is not None else None
+
     def ids(self) -> list[str]:
         with self._lock:
             ready = [id for id in self.artifacts if self.get(id) is not None]

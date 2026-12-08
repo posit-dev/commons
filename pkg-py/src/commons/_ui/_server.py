@@ -12,6 +12,7 @@ from shiny import reactive
 from shiny.session import Session, require_active_session
 
 from .._agent import Agent
+from .._artifact_knit import ArtifactRun
 from .._artifact_store import Artifact, ArtifactStore
 from .._tracing import commons_span
 
@@ -143,7 +144,8 @@ def _artifact_drawer(
         if artifact is None:
             return
         await show(artifact.title)
-        events.put_nowait(artifact_select_event(artifact))
+        streaming = store.streaming_run(artifact.id)
+        events.put_nowait(artifact_select_event(artifact, streaming))
 
 
 def artifact_view_ui(view: str) -> Tag:
@@ -160,23 +162,32 @@ def artifact_view_ui(view: str) -> Tag:
     )
 
 
-def artifact_select_event(artifact: Artifact) -> dict[str, Any]:
+def artifact_select_event(
+    artifact: Artifact, streaming: ArtifactRun | None = None
+) -> dict[str, Any]:
     """Everything the view needs to show ``artifact`` from scratch.
 
-    Empty strings rather than None, which the view would read as set.
+    ``streaming`` is the run of a version still being written, which is what
+    the view shows while it exists. Empty strings rather than None, which the
+    view would read as set.
     """
     failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
-    # A version still rendering has sent only the pieces that changed, so
-    # the view needs all of them from the run rather than the last version's.
-    run = artifact.run
-    pieces = run.html() if artifact.status != "ready" and run else artifact.html
+    status = artifact.status
+    # A version on its way has sent only the pieces that changed, so the view
+    # needs all of them from its run rather than the last version's.
+    if streaming is not None:
+        pieces, status, failure = streaming.html(), "writing", ""
+    elif artifact.status != "ready" and artifact.run is not None:
+        pieces = artifact.run.html()
+    else:
+        pieces = artifact.html
     return {
         "type": "select",
         "id": artifact.id,
         "title": artifact.title,
         "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
         "count": len(pieces),
-        "status": artifact.status,
+        "status": status,
         "error": failure,
         "thumbnail": artifact.thumbnail or "",
     }
