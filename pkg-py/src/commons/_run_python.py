@@ -39,6 +39,8 @@ from ._frames import describe_frame, is_frame
 from ._prompt import EXECUTION_TOOL
 from ._provenance import Tag as ProvenanceTag
 from ._rows import frame_rows, rows_to_markdown
+from ._share_code import plot_code_title
+from ._share_markup import share_wrap
 from ._tools import ToolContext
 
 __all__ = [
@@ -345,14 +347,23 @@ def _display_html(code: str, runs: list[str | Plot]) -> Tag:
         block = tags.details(
             tags.summary("Details"), block, class_="commons-run-details"
         )
+    title = plot_code_title(code)
     images = [
-        tags.img(
-            class_="commons-run-plot",
-            src="data:image/png;base64,"
-            + base64.b64encode(plot.display_png).decode("ascii"),
-            alt="Plot produced by Python code",
-            width=str(plot.width),
-            height=str(plot.height),
+        HTML(
+            share_wrap(
+                str(
+                    tags.img(
+                        class_="commons-run-plot",
+                        src="data:image/png;base64,"
+                        + base64.b64encode(plot.display_png).decode("ascii"),
+                        alt="Plot produced by Python code",
+                        width=str(plot.width),
+                        height=str(plot.height),
+                    )
+                ),
+                "figure",
+                title,
+            )
         )
         for plot in plots
     ]
