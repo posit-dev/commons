@@ -27,9 +27,9 @@ revenue = commons.metrics(metrics="net_revenue", dimensions="region")
 - `measure(name, arguments)`, as for `call_measure`.
 - `metrics(metrics, dimensions, filters, where, arguments, source)`, as for `call_metrics`.
 - `calculation(name, arguments, source)`, as for `call_calculation`.
-- `run_sql(query, source)`, as for `run_sql`. Prefer the trusted calculations above; use SQL only for what they don't cover.
+- `run_sql(query, source)`, as for `run_sql`, with the SQL as `query`. Prefer the trusted calculations above; use SQL only for what they don't cover.
 
-Each call returns a data frame, or a plain value for a measure that returns a value. Only use the methods for a tool you have.
+Each call returns a table, or a plain value for a measure that returns a value. In R the table is a data frame. In Python it is a pandas DataFrame when pandas is installed, and a pyarrow Table when it isn't. Only use the methods for a tool you have.
 
 - Run the calculations with tools first, so you know what they return before you write about them.
 - Every number in the document must come from a `commons` call or a cell that runs when it renders. Write key figures in prose as inline expressions, such as `` `r nrow(revenue)` `` in R or `` `{python} len(revenue)` `` in Python, rather than typing them.

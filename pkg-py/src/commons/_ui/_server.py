@@ -13,7 +13,7 @@ from shiny.session import Session, require_active_session
 
 from .._agent import Agent
 from .._artifacts._knit import ArtifactRun
-from .._artifacts._store import Artifact, ArtifactStore
+from .._artifacts._store import Artifact, ArtifactStore, write_failure_notice
 from .._tracing import commons_span
 from ._history import hide_reminders
 
@@ -174,6 +174,8 @@ def artifact_select_event(
     view would read as set.
     """
     failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
+    if not failure and artifact.write_error:
+        failure = write_failure_notice(artifact.write_error)
     status = artifact.status
     # A version on its way has sent only the pieces that changed, so the view
     # needs all of them from its run rather than the last version's.
