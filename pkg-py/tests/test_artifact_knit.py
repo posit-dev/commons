@@ -205,6 +205,35 @@ def test_a_pandas_table_reaches_the_document_with_its_index_and_exact_integers()
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    "value",
+    [
+        pd.Series([9007199254740993, None], dtype=object, name="n"),
+        pytest.param(
+            pd.DataFrame(
+                {0: [1.5, 2.5], "n": pd.Series([9007199254740993, None], dtype=object)}
+            ).set_axis(pd.Index([7, 8], name=0)),
+            # Arrow warns that it names the column and the index "0".
+            marks=pytest.mark.filterwarnings("ignore:The DataFrame has"),
+        ),
+    ],
+    ids=["series", "index-named-like-a-column"],
+)
+def test_a_pandas_value_keeps_every_column_exact_in_the_document(value: Any) -> None:
+    outcome = knit(
+        "```{python}\nt = commons.metrics(['n'])\nprint(t['n'].tolist())\n"
+        "print(t.iloc[:, 0].tolist())\n```\n",
+        _ValueCommons(value),
+    )
+
+    assert outcome.errors == []
+    page = "\n".join(outcome.html)
+    assert "[9007199254740993, &lt;NA&gt;]" in page
+    if isinstance(value, pd.DataFrame):
+        assert "[1.5, 2.5]" in page
+
+
+@needs_worker
 def test_a_commons_call_the_host_refuses_is_the_cells_error(
     sales_commons: Commons,
 ) -> None:
