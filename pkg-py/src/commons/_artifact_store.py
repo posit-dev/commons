@@ -113,6 +113,9 @@ class _Stream:
 
     run: ArtifactRun
     title: str
+    # The run on view before this stream took over, which gets the view back
+    # if the stream is dropped.
+    previous: ArtifactRun | None = None
     source: str = ""
     closed: bool = False
     update_cost: float = 0.0
@@ -314,8 +317,11 @@ class ArtifactStore:
             with self._lock:
                 artifact = self._ensure(id)
                 old = self._streams.pop(id, None)
+                previous = old.previous if old is not None else artifact.run
                 self._streams[id] = _Stream(
-                    run=self._new_run(artifact), title=event["title"]
+                    run=self._new_run(artifact),
+                    title=event["title"],
+                    previous=previous,
                 )
             if old is not None:
                 old.run.cancel()
@@ -347,6 +353,13 @@ class ArtifactStore:
         if id:
             with self._lock:
                 stream = self._streams.pop(id, None)
+                artifact = self.artifacts.get(id)
+                if (
+                    stream is not None
+                    and artifact is not None
+                    and artifact.run is stream.run
+                ):
+                    artifact.run = stream.previous
             if stream is not None:
                 stream.run.cancel()
         self.notify(event)

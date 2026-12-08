@@ -177,7 +177,11 @@ def artifact_select_event(
     # needs all of them from its run rather than the last version's.
     if streaming is not None:
         pieces, status, failure = streaming.html(), "writing", ""
-    elif artifact.status != "ready" and artifact.run is not None:
+    elif (
+        artifact.status != "ready"
+        and artifact.run is not None
+        and not artifact.run.cancelled
+    ):
         pieces = artifact.run.html()
     else:
         pieces = artifact.html
