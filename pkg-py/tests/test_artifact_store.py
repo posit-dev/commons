@@ -312,6 +312,13 @@ def test_a_version_that_cannot_be_written_says_so() -> None:
     (status,) = [e for e in events if e["type"] == "status"]
     assert status["status"] == "ready"
     assert "could not be saved to disk" in status["error"]
+    # Opening the document again keeps the notice.
+    pytest.importorskip("shinychat", reason="commons[shiny] is not installed")
+    from commons._ui._server import artifact_select_event
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    assert "could not be saved to disk" in artifact_select_event(artifact)["error"]
 
     result = store.edit("notes", "Hello", "Goodbye").result(timeout=60)
     assert str(result.value).startswith("Saved version 2 of `notes`.")
