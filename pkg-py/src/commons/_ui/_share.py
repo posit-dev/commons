@@ -22,11 +22,12 @@ from pathlib import Path
 from typing import Any
 
 import shinychat
-from chatlas.types import ContentToolRequest
+from chatlas.types import ContentText, ContentToolRequest
 from htmltools import HTML, HTMLDocument, Tag, TagChild, TagList, div, span, tags
 from shiny import reactive, render, ui
 from shiny.session import Session, session_context
 
+from .._citation_scan import CitationScanner
 from .._connect import ConnectClient, is_connect_runtime
 from .._connect_share import (
     ShareError,
@@ -47,7 +48,11 @@ from .._connect_share import (
     user_principal,
     visitor_role,
 )
-from .._reminders import ContentTurnReminder
+from .._reminders import (
+    BREVITY_TURN_REMINDER,
+    RESTORED_CONVERSATION_REMINDER,
+    ContentTurnReminder,
+)
 from .._share import (
     bundle_archive,
     share_fallback_title,
@@ -92,6 +97,8 @@ SHINYCHAT_TOOLBAR_SELECTOR = ".shiny-chat-page-toolbar-global"
 
 # Connect sends the viewer's session token with each request to the app.
 _TOKEN_HEADER = "posit-connect-user-session-token"
+
+_MOVED = "The conversation changed before this copy was published. Share it again."
 
 # How long the people search waits for typing to pause.
 _SEARCH_DELAY = 0.25
@@ -613,15 +620,21 @@ class _ShareDialog:
             self.show(
                 share, status={"text": "Publishing the latest version…", "busy": True}
             )
-            fingerprint = share_fingerprint(self.client, target)
         try:
             store = getattr(self.client, "_artifacts", None)
             if target.kind == "conversation" and store is not None:
                 # The copy includes every document, as rendered.
                 await asyncio.wrap_future(store.rendered())
+            fingerprint = share_fingerprint(self.client, target)
             archive = await asyncio.to_thread(
                 share_archive, self.client, target, self.app
             )
+            # The archive is read from the conversation on screen, so one the
+            # viewer left meanwhile mustn't reach this copy's link.
+            if self.moved(target):
+                async with self.locked():
+                    self.show(share, status={"text": _MOVED, "error": True})
+                return
             await asyncio.to_thread(share_deploy, visitor, content["guid"], archive)
             async with self.locked():
                 if share.abandoned:
@@ -636,6 +649,13 @@ class _ShareDialog:
                     self.fail(share, err, "Sharing")
         finally:
             self.release(share)
+
+    def moved(self, target: ShareTarget) -> bool:
+        """Whether the viewer left the conversation ``target`` shares."""
+        return (
+            target.kind == "conversation"
+            and self.receipts.conversation_id() != target.conversation
+        )
 
     def abandon(self, share: _Share) -> None:
         """Delete a first share closed before anyone could use its link."""
@@ -1222,8 +1242,14 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
         dumped = turn.model_dump(mode="json", fallback=serialize_htmltools)
         contents = []
         for content, raw in zip(turn.contents, dumped["contents"], strict=True):
-            if isinstance(content, ContentTurnReminder):
+            # A restored reminder comes back as plain text, so its words
+            # identify it too.
+            if isinstance(content, ContentTurnReminder) or (
+                isinstance(content, ContentText) and content.text in _REMINDERS
+            ):
                 continue
+            if turn.role == "assistant" and type(content) is ContentText:
+                raw["text"] = _projected_text(client, content.text)
             if (
                 isinstance(content, ContentToolRequest)
                 and content.tool is None
@@ -1245,6 +1271,27 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
         entries.append(entry)
         deps.extend(message_deps)
     return json.dumps(entries), deps
+
+
+_REMINDERS = frozenset({BREVITY_TURN_REMINDER, RESTORED_CONVERSATION_REMINDER})
+
+
+def _projected_text(client: Any, text: str) -> str:
+    """The model's text as the chat showed it.
+
+    Verified citations become asides, documents become links, and other
+    reserved markup, such as an aside the model wrote itself, is dropped.
+    """
+    store = getattr(client, "_artifacts", None)
+
+    def on_artifact(event: dict[str, Any]) -> str:
+        if event.get("type") != "close" or store is None:
+            return ""
+        return store.link_html(event["id"]) if store.get(event["id"]) else ""
+
+    corpus = getattr(client, "_corpus", None) or []
+    scanner = CitationScanner(corpus, on_artifact=on_artifact)
+    return scanner.feed(text) + scanner.finish()
 
 
 # -- markup -----------------------------------------------------------------
