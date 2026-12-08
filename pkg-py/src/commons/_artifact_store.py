@@ -440,11 +440,11 @@ class ArtifactStore:
                 outcome = future.result()
             except Exception as exc:  # noqa: BLE001 - a failed render is its own outcome
                 outcome = KnitOutcome(html=[], errors=[str(exc)])
-            try:
-                self._settle(artifact, version, frontmatter, doc.body, run, outcome)
-            except Exception as exc:  # noqa: BLE001 - the outcome reports it
-                logger.warning("Version %d of %r was not written", version, id)
-                outcome = dataclasses.replace(outcome, write_error=str(exc))
+            write_error = self._settle(
+                artifact, version, frontmatter, doc.body, run, outcome
+            )
+            if write_error:
+                outcome = dataclasses.replace(outcome, write_error=write_error)
             rendered.set_result(outcome)
 
         run.finish(source).add_done_callback(settle)
@@ -470,11 +470,15 @@ class ArtifactStore:
         body: str,
         run: ArtifactRun,
         outcome: KnitOutcome,
-    ) -> None:
+    ) -> str:
+        """Record a finished run and write its files.
+
+        Returns why the files could not be written, or ``""``.
+        """
         with self._lock:
             self._runs.discard(run)
             if self.artifacts.get(artifact.id) is not artifact or run.cancelled:
-                return
+                return ""
             latest = version == len(artifact.versions)
             # A rewrite can be streaming before it becomes a version, so only
             # the run on view updates the view.
@@ -494,15 +498,28 @@ class ArtifactStore:
                     "src": artifact.thumbnail or "",
                 }
             )
+        write_error = ""
         if path is not None:
-            write_artifact_dir(path, frontmatter, body)
-            (path / "report.html").write_text(
-                artifact_document_html(artifact.title, outcome.html), encoding="utf-8"
-            )
+            try:
+                write_artifact_dir(path, frontmatter, body)
+                (path / "report.html").write_text(
+                    artifact_document_html(artifact.title, outcome.html),
+                    encoding="utf-8",
+                )
+            except Exception as exc:  # noqa: BLE001 - the caller reports it
+                write_error = str(exc) or type(exc).__name__
+                logger.warning(
+                    "Version %d of %r was not written: %s",
+                    version,
+                    artifact.id,
+                    write_error,
+                )
         if shown:
             failure = (
                 artifact.errors[0] if artifact.errors and not artifact.html else None
             )
+            if write_error and failure is None:
+                failure = f"This version could not be saved to disk: {write_error}"
             self.notify(
                 {
                     "type": "status",
@@ -511,6 +528,7 @@ class ArtifactStore:
                     "error": failure,
                 }
             )
+        return write_error
 
     # ---- editing -----------------------------------------------------------
 
