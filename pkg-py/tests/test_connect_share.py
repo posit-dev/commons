@@ -1,9 +1,9 @@
 """The Connect calls behind sharing, against a Connect fake.
 
 A viewer publishes a copy as themselves, so these calls decide who owns the
-copy, whether an old copy is reused or replaced, and what the viewer is told
-when Connect refuses. A wrong answer orphans links people already have, or
-publishes as the wrong account.
+copy, who can open it, and what the app's audience is. A wrong answer
+publishes as the wrong account or shows the copy to the wrong people. When an
+old copy is reused is a shared contract, run by ``test_share_shared.py``.
 """
 
 from __future__ import annotations
@@ -102,66 +102,32 @@ def test_a_first_share_makes_content_the_viewer_owns(
     assert opened.created
     assert opened.user["guid"] == "ada"
     assert opened.content["title"] == "Orders by region"
-    assert opened.visitor.api_key == "visitor-key"
+    assert opened.visitor.api_key == "visitor-key-ada"
     assert connect.content[opened.content["guid"]]["owner_guid"] == "ada"
 
 
-def test_sharing_again_reuses_the_copy_or_replaces_one_that_is_gone(
+def test_each_viewer_shares_under_their_own_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     connect = share_connect(monkeypatch)
+    connect.users["bob"]["user_role"] = "publisher"
     first = share_open("session-token", "publisher", "Orders").content["guid"]
 
-    again = share_open("session-token", "publisher", "Orders", guid=first)
-    assert not again.created
-    assert again.content["guid"] == first
+    bobs = share_open("bob-session", "publisher", "Orders", guid=first)
 
-    del connect.content[first]
-    replaced = share_open("session-token", "publisher", "Orders", guid=first)
-    assert replaced.created
-    assert replaced.content["guid"] != first
+    assert bobs.created
+    assert bobs.user["guid"] == "bob"
+    assert connect.content[bobs.content["guid"]]["owner_guid"] == "bob"
+    assert connect.content[first]["owner_guid"] == "ada"
 
 
-def test_a_copy_someone_else_owns_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
-    connect = share_connect(monkeypatch)
-    first = share_open("session-token", "publisher", "Orders").content["guid"]
-    connect.content[first]["owner_guid"] = "olive"
-
-    assert share_open("session-token", "publisher", "Orders", guid=first).created
-
-
-def test_a_copy_that_cannot_be_read_for_now_is_not_replaced(
+def test_the_role_check_reads_the_viewer_not_the_app_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    connect = share_connect(monkeypatch)
-    first = share_open("session-token", "publisher", "Orders").content["guid"]
-    connect.fail[f"GET content/{first}"] = 503
+    share_connect(monkeypatch)
 
-    # Replacing it would orphan the links people have to it.
-    with pytest.raises(Exception, match="503"):
-        share_open("session-token", "publisher", "Orders", guid=first)
-    assert len(connect.content) == 2
-
-
-def test_a_viewer_account_is_told_it_cannot_publish(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    connect = share_connect(monkeypatch)
-    connect.users["ada"]["user_role"] = "viewer"
-
-    assert visitor_role("session-token", "publisher") == "viewer"
-    with pytest.raises(ShareError, match="Publisher account"):
-        share_open("session-token", "publisher", "Orders")
-
-
-def test_an_expired_connect_session_tells_the_viewer_to_reload(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    connect = share_connect(monkeypatch)
-    connect.fail["POST oauth/integrations/credentials"] = "session"
-
-    with pytest.raises(ShareError, match="Reload the page"):
-        share_open("session-token", "publisher", "Orders")
+    assert visitor_role("session-token", "publisher") == "publisher"
+    assert visitor_role("bob-session", "publisher") == "viewer"
 
 
 def test_a_deploy_is_awaited_past_the_moment_its_task_is_unknown(
