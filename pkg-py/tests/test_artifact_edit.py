@@ -25,6 +25,8 @@ SPEC: dict[str, Any] = load_shared_fixture("artifact-edit")
 
 
 def test_the_allowed_keys_match_the_shared_fixture() -> None:
+    assert SPEC["edits"]
+    assert SPEC["documents"]
     assert list(ARTIFACT_ALLOWED_KEYS) == SPEC["allowed_keys"]
 
 

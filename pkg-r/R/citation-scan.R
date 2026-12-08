@@ -183,14 +183,17 @@ citation_scanner <- function(corpus = list(), on_artifact = NULL) {
       }
       return(FALSE)
     }
+    if ((newline != -1L && newline < end) || end - 1L > ARTIFACT_HEADER_CAP) {
+      # The `>` belongs to later text, perhaps the close tag the discard
+      # waits for, so it stays in the buffer.
+      fail_artifact("malformed")
+      begin_discard(ARTIFACT_CLOSE)
+      return(TRUE)
+    }
     header <- substr(buf, 1L, end - 1L)
     buf <<- substr(buf, end + 1L, nchar(buf))
     attrs <- parse_artifact_attributes(header)
-    if (
-      (newline != -1L && newline < end) ||
-        nchar(header) > ARTIFACT_HEADER_CAP ||
-        is.null(attrs)
-    ) {
+    if (is.null(attrs)) {
       fail_artifact("malformed")
       begin_discard(ARTIFACT_CLOSE)
       return(TRUE)

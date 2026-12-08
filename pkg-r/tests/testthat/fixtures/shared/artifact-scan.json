@@ -263,6 +263,32 @@
       ]
     },
     {
+      "name": "a header that breaks before the close tag keeps the text after it",
+      "why": "The '>' that ends the close tag is not the header's, so the discard still finds that close tag, whatever the chunking.",
+      "text": "<artifact id=\"a\"\n</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
+      "name": "a header past the cap keeps the text after its close tag",
+      "why": "The first '>' ends the close tag, past the header cap; the discard still finds that close tag, whatever the chunking.",
+      "text": "<artifact id=\"a\" title=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
       "name": "an artifact left open at the end of the stream is reported",
       "why": "Incomplete documents are never committed; the handler hears why.",
       "text": "Start.\n<artifact id=\"a\">partial body",

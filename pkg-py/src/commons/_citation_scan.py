@@ -303,14 +303,16 @@ class CitationScanner:
                 self._begin_discard(ARTIFACT_CLOSE)
                 return True
             return False
+        if (newline != -1 and newline < end) or end > ARTIFACT_HEADER_CAP:
+            # The `>` belongs to later text, perhaps the close tag the discard
+            # waits for, so it stays in the buffer.
+            self._fail_artifact("malformed")
+            self._begin_discard(ARTIFACT_CLOSE)
+            return True
         header = self._buffer[:end]
         self._buffer = self._buffer[end + 1 :]
         attrs = parse_artifact_attributes(header)
-        if (
-            (newline != -1 and newline < end)
-            or len(header) > ARTIFACT_HEADER_CAP
-            or attrs is None
-        ):
+        if attrs is None:
             self._fail_artifact("malformed")
             self._begin_discard(ARTIFACT_CLOSE)
             return True
