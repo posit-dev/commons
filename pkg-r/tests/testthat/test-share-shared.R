@@ -1,5 +1,5 @@
-# Sharing's markup, titles, footer, and manifest are cross-language
-# contracts: the cases live in tests/shared/share.json. Do not restate a case
+# Sharing's markup, titles, footer, manifest, and copy reuse are
+# cross-language contracts: the cases live in tests/shared/share.json. Do not restate a case
 # here; add it to the fixture.
 
 share_script <- function() {
@@ -108,4 +108,67 @@ test_that("a static bundle's manifest follows the shared fixture", {
   manifest <- jsonlite::read_json(file.path(dir, "manifest.json"))
   expect_identical(manifest[c("version", "metadata")], spec$expected[c("version", "metadata")])
   expect_identical(manifest$files[order(names(manifest$files))], spec$expected$files[order(names(spec$expected$files))])
+})
+
+# Runs a share's promise to completion, keeping its value or its error.
+share_open_now <- function(...) {
+  out <- list(done = FALSE)
+  promises::then(
+    connect_share_open(...),
+    function(value) out <<- list(done = TRUE, value = value),
+    function(err) out <<- list(done = TRUE, error = err)
+  )
+  while (!out$done) later::run_now(0.01)
+  out
+}
+
+test_that("sharing again follows the shared fixture", {
+  spec <- shared_fixture("share")$copies
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    local({
+      connect <- local_fake_connect()
+      connect$content$earlier <- list(
+        guid = "earlier",
+        title = "Orders",
+        access_type = "acl",
+        owner_guid = case$copy_owner %||% "ada"
+      )
+      if (!is.null(case$copy_status)) {
+        connect$fail[["GET content/earlier"]] <- as.integer(case$copy_status)
+      }
+      if (!is.null(case$role)) {
+        connect$users$ada$user_role <- case$role
+      }
+      if (isTRUE(case$session_expired)) {
+        connect$fail[["POST oauth/integrations/credentials"]] <- "session"
+      }
+
+      out <- share_open_now("session-token", "publisher", "Orders", guid = "earlier")
+
+      if (case$expected == "refused") {
+        expect_s3_class(out$error, "commons_share_error")
+        expect_match(
+          conditionMessage(out$error),
+          share_error_messages[[case$reason]],
+          fixed = TRUE,
+          label = case$name
+        )
+      } else if (case$expected == "failed") {
+        expect_false(is.null(out$error), label = case$name)
+        expect_false(inherits(out$error, "commons_share_error"), label = case$name)
+      } else {
+        reused <- case$expected == "reused"
+        expect_identical(out$value$created, !reused, label = case$name)
+        expect_identical(out$value$content$guid == "earlier", reused, label = case$name)
+      }
+      expect_false(is.null(connect$content$earlier), label = case$name)
+      expect_identical(
+        sum(connect$requests == "POST content"),
+        as.integer(case$expected == "replaced"),
+        label = case$name
+      )
+    })
+  }
 })
