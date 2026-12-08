@@ -131,3 +131,46 @@ def test_extra_kwargs_are_passed_to_shinychat() -> None:
         chat = commons.ui.server("chat", agent, on_error="unhandled")
 
     assert chat.on_error == "unhandled"
+
+
+def test_a_saved_conversation_keeps_its_documents() -> None:
+    # A document is restored lazily, so the source survives a save and a
+    # restore without being rendered in between.
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    saved = {"sales": {"title": "Sales", "sources": ["# Sales"]}}
+    session = IdleSession()
+    with session_context(session):
+        chat = commons.ui.server("chat", agent)
+
+    for callback in chat.history._restore_callbacks:
+        callback({"commons_artifacts": saved})
+    values: dict[str, Any] = {}
+    for callback in chat.history._save_callbacks:
+        callback(values)
+
+    assert values["commons_artifacts"] == saved
+
+
+def test_document_links_open_the_drawer_of_their_own_chat() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = IdleSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+
+    # A link in the chat names the input that opens its document, so two
+    # chats on one page each open their own drawer.
+    assert store.link_input == session.ns("chat_artifact_open")
+    assert store.link_view == session.ns("chat")
+
+
+def test_the_drawer_view_has_a_place_for_each_part() -> None:
+    from commons._ui._server import artifact_view_ui
+
+    html = str(artifact_view_ui("chat"))
+    assert html.startswith('<commons-artifact-view view="chat">')
+    for part in ("status", "notice", "body"):
+        assert f"commons-artifact-{part}" in html

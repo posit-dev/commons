@@ -33,8 +33,8 @@ def commons_chat_dependency() -> HTMLDependency:
         name="commons-chat",
         version=_asset_version(),
         source={"package": "commons", "subdir": _SUBDIR},
-        script={"src": "commons-chat.js"},
-        stylesheet={"href": "commons-chat.css"},
+        script=[{"src": "commons-chat.js"}, {"src": "commons-artifact.js"}],
+        stylesheet=[{"href": "commons-chat.css"}, {"href": "commons-artifact.css"}],
         all_files=True,
     )
     # Asides resolve icon URLs against this base; see _icons.py. Set per
