@@ -168,6 +168,24 @@ def test_a_cell_that_ends_the_session_leaves_later_cells_a_fresh_one(
 
 
 @needs_worker
+def test_an_integer_column_with_nulls_reaches_pandas_exactly(
+    sales_commons: Commons,
+) -> None:
+    pytest.importorskip("pandas")
+    query = (
+        "SELECT CAST(9007199254740993 AS BIGINT) AS n "
+        "UNION ALL SELECT CAST(NULL AS BIGINT)"
+    )
+    outcome = knit(
+        f'```{{python}}\nt = commons.run_sql("{query}")\nprint(t["n"].max())\n```\n',
+        sales_commons,
+    )
+
+    assert outcome.errors == []
+    assert "9007199254740993" in "\n".join(outcome.html)
+
+
+@needs_worker
 def test_a_commons_call_the_host_refuses_is_the_cells_error(
     sales_commons: Commons,
 ) -> None:
@@ -392,6 +410,13 @@ def test_a_numpy_array_is_refused_rather_than_unwrapped(shape: tuple[int, ...]) 
 
     with pytest.raises(ValueError, match="neither a table nor a value"):
         resolve_artifact_input(_ValueCommons(np.full(shape, 3)), "metrics", {})
+
+
+def test_a_decimal_with_more_digits_than_json_allows_is_refused() -> None:
+    from decimal import Decimal
+
+    with pytest.raises(ValueError, match="neither a table nor a value"):
+        resolve_artifact_input(_ValueCommons(Decimal("1e1000000000")), "metrics", {})
 
 
 def test_a_numpy_date_is_refused_rather_than_made_a_number() -> None:
