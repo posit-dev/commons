@@ -234,7 +234,7 @@ def definition_pool_text(
     )
 
     if trusted_only:
-        invoke = _trusted_usage(record, table_has_metrics, methods)
+        invoke = trusted_usage(record, table_has_metrics, methods)
     elif record.mixed_grain:
         invoke = (
             f"Use `{{{{{name}}}}}` only in {run_sql} with manually grain-correct "
@@ -291,7 +291,7 @@ def definition_pool_text(
     return "\n".join(parts)
 
 
-def _trusted_usage(record: ExportRecord, table_has_metrics: bool, methods: bool) -> str:
+def trusted_usage(record: ExportRecord, table_has_metrics: bool, methods: bool) -> str:
     """How a trusted calculation can use a definition, when SQL is not offered."""
     if record.mixed_grain or (record.kind != "metric" and not table_has_metrics):
         return "No trusted calculation can use this definition."
