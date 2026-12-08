@@ -383,16 +383,17 @@ class ArtifactStore:
             self._watch_streamed(id, run, committed)
             return self.link_html(id)
         # An error: the tag was malformed, too long, or never closed.
-        given_back = False
+        stream = None
         if id:
             with self._lock:
                 stream = self._streams.pop(id, None)
-            if stream is not None:
-                stream.run.cancel(wait=False)
-                given_back = self._give_back_view(id, stream, after=event)
-                self._shelve(id)
-        if not given_back:
+        if stream is None:
             self.notify(event)
+        else:
+            stream.run.cancel(wait=False)
+            # When an edit has taken the view since, the view stays as it is.
+            self._give_back_view(id, stream, after=event)
+            self._shelve(id)
         self.remind(scan_reminder(event))
         return None
 
