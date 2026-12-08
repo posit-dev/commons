@@ -168,18 +168,20 @@ def _conversations(count: int) -> str:
 def filter_chat_spans(
     spans: Sequence[Span], since: datetime | None, until: datetime | None
 ) -> list[Span]:
-    """Keep the chat spans that start in the window, and every other span."""
+    """Keep the conversation chat spans that start in the window, and every other span.
+
+    A provider SDK's nested chat span is dropped whatever its time, since the
+    window could leave it without the chat span above it.
+    """
     low = None if since is None else _nanos(since)
     high = None if until is None else _nanos(until)
-    return [
-        span
-        for span in spans
-        if not is_chat_span(span)
-        or (
-            (low is None or span.start_time_unix_nano >= low)
-            and (high is None or span.start_time_unix_nano < high)
-        )
-    ]
+    kept = {
+        _span_key(span)
+        for span in conversation_chat_spans(spans, span_index(spans))
+        if (low is None or span.start_time_unix_nano >= low)
+        and (high is None or span.start_time_unix_nano < high)
+    }
+    return [span for span in spans if not is_chat_span(span) or _span_key(span) in kept]
 
 
 def _nanos(at: datetime) -> int:
@@ -195,9 +197,9 @@ def conversation_chat_spans(
 ) -> list[Span]:
     """The chat spans that record a conversation's calls.
 
-    A chat span below another chat span is a provider SDK's own record of the
-    request the outer span records. It has no conversation id and no messages,
-    so it is left out.
+    A chat span below another chat span, with no turn span between them, is a
+    provider SDK's own record of the request the outer span records. It has no
+    conversation id and no messages, so it is left out.
     """
     chat_spans = [span for span in spans if is_chat_span(span)]
     keys = {_span_key(span) for span in chat_spans}
@@ -207,10 +209,11 @@ def conversation_chat_spans(
 def _below_chat_span(
     span: Span, index: dict[_SpanKey, Span], chat_keys: set[_SpanKey]
 ) -> bool:
-    # The step limit ends a cycle.
+    # A turn span starts an agent's own calls, even inside another chat. The
+    # step limit ends a cycle.
     current = span
     for _ in range(len(index)):
-        if not current.parent_span_id:
+        if current.name == TURN_SPAN or not current.parent_span_id:
             return False
         key = (span.trace_id, current.parent_span_id)
         if key in chat_keys:

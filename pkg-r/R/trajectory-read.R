@@ -786,21 +786,26 @@ otlp_attribute_value <- function(value) {
 
 # Matches Connect's own from/to filter: span start time, `from` inclusive,
 # `to` exclusive. Only chat spans are filtered; parent spans must survive
-# regardless, since they carry the conversation ids that group the rest.
+# regardless, since they carry the conversation ids that group the rest. A
+# provider SDK's nested chat span is dropped whatever its time, since the
+# window could leave it without the chat span above it.
 filter_chat_spans <- function(spans, from, to) {
-  if (is.null(from) && is.null(to)) {
-    return(spans)
-  }
   from_key <- if (!is.null(from)) pad_nano_time(posixct_nanos(from))
   to_key <- if (!is.null(to)) pad_nano_time(posixct_nanos(to))
-  Filter(
-    function(span) {
-      if (!is_chat_span(span)) {
-        return(TRUE)
-      }
-      start <- pad_nano_time(span$start_time)
+  kept <- new.env(hash = TRUE, parent = emptyenv())
+  for (span in conversation_chat_spans(spans, span_index(spans))) {
+    start <- pad_nano_time(span$start_time)
+    if (
       (is.null(from_key) || start >= from_key) &&
         (is.null(to_key) || start < to_key)
+    ) {
+      assign(paste(span$trace_id, span$span_id), TRUE, envir = kept)
+    }
+  }
+  Filter(
+    function(span) {
+      key <- paste(span$trace_id, span$span_id)
+      !is_chat_span(span) || exists(key, envir = kept, inherits = FALSE)
     },
     spans
   )
@@ -811,27 +816,31 @@ is_chat_span <- function(span) {
 }
 
 # The chat spans that record a conversation's calls. A chat span below another
-# chat span is a provider SDK's own record of the request the outer span
-# records. It has no conversation id and no messages, so it is left out.
+# chat span, with no turn span between them, is a provider SDK's own record of
+# the request the outer span records. It has no conversation id and no
+# messages, so it is left out.
 conversation_chat_spans <- function(spans, index) {
   chat_spans <- Filter(is_chat_span, spans)
-  keys <- vapply(
-    chat_spans,
-    function(span) paste(span$trace_id, span$span_id),
-    character(1)
-  )
-  Filter(function(span) !below_chat_span(span, index, keys), chat_spans)
+  chat_keys <- new.env(hash = TRUE, parent = emptyenv())
+  for (span in chat_spans) {
+    assign(paste(span$trace_id, span$span_id), TRUE, envir = chat_keys)
+  }
+  Filter(function(span) !below_chat_span(span, index, chat_keys), chat_spans)
 }
 
-# The step limit ends a cycle.
+# A turn span starts an agent's own calls, even inside another chat. The step
+# limit ends a cycle.
 below_chat_span <- function(span, index, chat_keys) {
   current <- span
   for (i in seq_len(length(index))) {
-    if (!nzchar(current$parent_span_id)) {
+    if (
+      identical(current$name, "commons_conversation_turn") ||
+        !nzchar(current$parent_span_id)
+    ) {
       return(FALSE)
     }
     key <- paste(span$trace_id, current$parent_span_id)
-    if (key %in% chat_keys) {
+    if (exists(key, envir = chat_keys, inherits = FALSE)) {
       return(TRUE)
     }
     current <- index[[key]]
