@@ -1,0 +1,223 @@
+"""A Posit Connect server held in memory, for the calls behind sharing.
+
+``share_connect(monkeypatch)`` sets the environment a Connect app sees and
+routes every HTTP client to the fake. ``fail`` maps ``"METHOD path"`` to a
+status, or to ``"session"`` for an expired session token, so a test can make
+one call fail.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+import pytest
+
+from commons._connect_share import clear_share_cache
+from tests._connect_fake import serve_connect
+
+SERVER = "https://connect.example.com"
+
+
+@dataclass
+class ShareConnect:
+    requests: list[str] = field(default_factory=list)
+    fail: dict[str, Any] = field(default_factory=dict)
+    users: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: {
+            "ada": {
+                "guid": "ada",
+                "username": "ada",
+                "first_name": "Ada",
+                "last_name": "Lovelace",
+                "email": "ada@example.com",
+                "user_role": "publisher",
+            },
+            "bob": {
+                "guid": "bob",
+                "username": "bob",
+                "first_name": "Bob",
+                "last_name": "",
+                "email": "bob@example.com",
+                "user_role": "viewer",
+            },
+            "olive": {
+                "guid": "olive",
+                "username": "olive",
+                "first_name": "Olive",
+                "last_name": "",
+                "email": "olive@example.com",
+                "user_role": "publisher",
+            },
+        }
+    )
+    groups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    members: dict[str, list[str]] = field(default_factory=dict)
+    content: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: {
+            "app": {
+                "guid": "app",
+                "title": "Bird explorer",
+                "content_url": f"{SERVER}/birds/",
+                "access_type": "acl",
+                "owner_guid": "olive",
+            }
+        }
+    )
+    permissions: dict[str, list[dict[str, Any]]] = field(
+        default_factory=lambda: {
+            "app": [{"id": "app-p1", "principal_guid": "bob", "principal_type": "user"}]
+        }
+    )
+    integrations: list[dict[str, Any]] = field(
+        default_factory=lambda: [
+            {
+                "guid": "publisher",
+                "template": "connect",
+                "auth_type": "Visitor API Key",
+                "config": {"max_role": "Publisher"},
+            }
+        ]
+    )
+    associations: list[str] = field(default_factory=lambda: ["publisher"])
+    # Task polls that 404 before the task is known.
+    unknown_polls: int = 0
+    task_code: int = 0
+    bundles: list[bytes] = field(default_factory=list)
+    counters: dict[str, int] = field(default_factory=dict)
+
+    def next_id(self, prefix: str) -> str:
+        self.counters[prefix] = self.counters.get(prefix, 0) + 1
+        return f"{prefix}{self.counters[prefix]}"
+
+    def viewers(self, guid: str) -> list[str]:
+        return sorted(p["principal_guid"] for p in self.permissions.get(guid, []))
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        method = request.method
+        path = request.url.path.removeprefix("/__api__/v1/")
+        key = f"{method} {path}"
+        self.requests.append(key)
+        fail = self.fail.get(key)
+        if fail == "session":
+            return httpx.Response(
+                400, json={"code": 0, "error": "expired", "error_code": 215}
+            )
+        if fail is not None:
+            return httpx.Response(fail, json={"error": "boom"})
+        parts = path.split("/")
+        body = _body(request)
+
+        if path == "content/app/oauth/integrations/associations":
+            if method == "PUT":
+                self.associations = [x["oauth_integration_guid"] for x in body]
+                return httpx.Response(204)
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "oauth_integration_guid": x["guid"],
+                        "oauth_integration_template": x["template"],
+                        "oauth_integration_auth_type": x["auth_type"],
+                    }
+                    for x in self.integrations
+                    if x["guid"] in self.associations
+                ],
+            )
+        if path == "oauth/integrations":
+            return httpx.Response(200, json=self.integrations)
+        if path == "oauth/integrations/credentials":
+            return httpx.Response(200, json={"access_token": "visitor-key"})
+        if parts[:2] == ["oauth", "integrations"] and len(parts) == 3:
+            (found,) = [x for x in self.integrations if x["guid"] == parts[2]]
+            return httpx.Response(200, json=found)
+        if path == "user":
+            return httpx.Response(200, json=self.users["ada"])
+        if parts[0] == "users" and len(parts) == 2:
+            return httpx.Response(200, json=self.users[parts[1]])
+        if path == "users":
+            prefix = request.url.params["prefix"].lower()
+            found = [u for u in self.users.values() if u["username"].startswith(prefix)]
+            return httpx.Response(200, json={"results": found})
+        if path == "groups":
+            prefix = request.url.params["prefix"].lower()
+            found = [
+                g for g in self.groups.values() if g["name"].lower().startswith(prefix)
+            ]
+            return httpx.Response(200, json={"results": found})
+        if parts[0] == "groups" and len(parts) == 2:
+            return httpx.Response(200, json=self.groups[parts[1]])
+        if parts[0] == "groups" and parts[2:] == ["members"]:
+            members = [self.users[g] for g in self.members.get(parts[1], [])]
+            return httpx.Response(200, json={"results": members})
+        if parts[0] == "tasks":
+            if self.unknown_polls > 0:
+                self.unknown_polls -= 1
+                return httpx.Response(404, json={"error": "not found"})
+            return httpx.Response(200, json={"finished": True, "code": self.task_code})
+        if path == "content" and method == "POST":
+            guid = self.next_id("copy")
+            self.content[guid] = {
+                "guid": guid,
+                "title": body["title"],
+                "content_url": f"{SERVER}/content/{guid}/",
+                "dashboard_url": f"{SERVER}/connect/#/apps/{guid}",
+                "access_type": "acl",
+                "owner_guid": "ada",
+            }
+            self.permissions[guid] = []
+            return httpx.Response(200, json=self.content[guid])
+        if parts[0] != "content" or parts[1] not in self.content:
+            return httpx.Response(404, json={"error": "not found"})
+
+        guid = parts[1]
+        if len(parts) == 2:
+            if method == "DELETE":
+                del self.content[guid]
+                return httpx.Response(204)
+            if method == "PATCH":
+                self.content[guid]["access_type"] = body["access_type"]
+            return httpx.Response(200, json=self.content[guid])
+        if parts[2] == "bundles":
+            self.bundles.append(request.read())
+            return httpx.Response(200, json={"id": self.next_id("bundle")})
+        if parts[2] == "deploy":
+            return httpx.Response(200, json={"task_id": self.next_id("task")})
+        if parts[2] == "permissions":
+            if method == "POST":
+                permission = {
+                    "id": self.next_id("p"),
+                    "principal_guid": body["principal_guid"],
+                    "principal_type": body["principal_type"],
+                }
+                self.permissions[guid].append(permission)
+                return httpx.Response(200, json=permission)
+            if method == "DELETE":
+                self.permissions[guid] = [
+                    p for p in self.permissions[guid] if p["id"] != parts[3]
+                ]
+                return httpx.Response(204)
+            return httpx.Response(200, json=self.permissions[guid])
+        raise AssertionError(f"unexpected request to {key}")
+
+
+def _body(request: httpx.Request) -> Any:
+    raw = request.read()
+    if request.headers.get("content-type", "").startswith("application/json"):
+        return json.loads(raw)
+    return None
+
+
+def share_connect(monkeypatch: pytest.MonkeyPatch) -> ShareConnect:
+    """Run this test as a Connect app, against a fresh fake server."""
+    monkeypatch.setenv("POSIT_PRODUCT", "CONNECT")
+    monkeypatch.setenv("CONNECT_CONTENT_GUID", "app")
+    monkeypatch.setenv("CONNECT_SERVER", SERVER)
+    monkeypatch.setenv("CONNECT_API_KEY", "owner-key")
+    clear_share_cache()
+    connect = ShareConnect()
+    serve_connect(monkeypatch, connect.respond)
+    monkeypatch.setattr("commons._connect_share.time.sleep", lambda seconds: None)
+    return connect
