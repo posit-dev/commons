@@ -11,7 +11,7 @@ Release tags have a prefix for each package: `py-v` for Python and `r-v` for R. 
 ## Before you release
 
 1. Make sure that `main` passes all of the Python checks.
-2. In [`CHANGELOG.md`](CHANGELOG.md), change the "Unreleased" heading to the new version number. Read each entry again: a person who upgrades must understand it without the pull request.
+2. In [`CHANGELOG.md`](CHANGELOG.md), change the "Unreleased" heading to the new version number, and add a new, empty "Unreleased" heading above it. Read each entry again: a person who upgrades must understand it without the pull request.
 3. Set `version` in [`pyproject.toml`](pyproject.toml), then run `uv lock` so that `uv.lock` agrees.
 4. Update the `versions` list in [`great-docs.yml`](great-docs.yml). Make the new version the newest released entry, and give the development entry the next version. The docs site does not find releases by itself.
 5. If the release changes what Python can and cannot do, check [`docs/03-feature-parity.qmd`](docs/03-feature-parity.qmd) and the landing page in [`docs/index.html`](../docs/index.html).
