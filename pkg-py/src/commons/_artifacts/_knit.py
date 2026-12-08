@@ -37,7 +37,7 @@ import concurrent.futures
 import html
 import threading
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -226,6 +226,16 @@ class ArtifactRun:
         if idle:
             settle()
         return outcome
+
+    def adopt(self, units: Sequence[dict[str, Any]]) -> None:
+        """Start from an earlier run's finished units, whose code is unchanged."""
+        with self._lock:
+            self._units = [dict(unit) for unit in units]
+
+    def units(self) -> list[dict[str, Any]]:
+        """The code units and how each one ran."""
+        with self._lock:
+            return [dict(unit) for unit in self._units]
 
     def cancel(self) -> None:
         with self._lock:
