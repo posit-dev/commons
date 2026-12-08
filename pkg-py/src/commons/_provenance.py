@@ -143,7 +143,10 @@ def provenance_aside(tag: Tag | None) -> str:
     ``tests/shared/provenance.json``. A live answer omits the "Cited" marker,
     because the verified citation's own aside already says as much.
 
-    The outcome's icon is omitted when no asset bundle serves it.
+    The outcome's icon is omitted when no asset bundle serves it. The marker
+    starts with a blank line, so it still renders after an answer that ends in
+    a table or code block; after a paragraph, shinychat joins it to that
+    paragraph.
     """
     if tag is None or tag is Tag.B:
         return ""
@@ -151,6 +154,6 @@ def provenance_aside(tag: Tag | None) -> str:
     icon = icon_url(display.icon)
     icon_attr = "" if icon is None else f' icon="{escape_attr(icon)}"'
     return (
-        f'<shiny-aside label="{escape_attr(display.label)}"{icon_attr}>'
+        f'\n\n<shiny-aside label="{escape_attr(display.label)}"{icon_attr}>'
         f"{display.body} {_INFO_CONTROL}</shiny-aside>"
     )

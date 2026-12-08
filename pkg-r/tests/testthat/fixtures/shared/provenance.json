@@ -142,7 +142,8 @@
     }
   },
   "provenance_aside": {
-    "description": "The provenance marker appended after a classified answer. A cited answer omits the marker, because the verified citation's own aside already says as much. `emits` is false when nothing is rendered at all. A rendered marker carries that tag's label and body from provenance_display verbatim. The icon is not pinned here: its URL comes from each package's own served asset bundle.",
+    "description": "The provenance marker appended after a classified answer. A cited answer omits the marker, because the verified citation's own aside already says as much. `emits` is false when nothing is rendered at all. A rendered marker starts with `leading`, a blank line, so it is a block of its own. shinychat joins a block that holds only an aside to a paragraph just before it, so after a paragraph the marker still ends that paragraph, and after a table, list, or code block it shows below that block instead of being lost. A rendered marker carries that tag's label and body from provenance_display verbatim. The icon is not pinned here: its URL comes from each package's own served asset bundle.",
+    "leading": "\n\n",
     "cases": [
       {
         "name": "a trusted answer renders its marker",

@@ -105,7 +105,8 @@ test_that("provenance_display uses R display copy", {
 })
 
 test_that("provenance_aside matches the shared fixture", {
-  cases <- shared_fixture("provenance")$provenance_aside$cases
+  fixture <- shared_fixture("provenance")$provenance_aside
+  cases <- fixture$cases
   # An empty fixture would make the loop below vacuously succeed.
   expect_gt(length(cases), 0)
 
@@ -118,9 +119,11 @@ test_that("provenance_aside matches the shared fixture", {
       next
     }
     entry <- provenance_display[[tag]]
-    expect_match(
-      aside,
-      paste0('^<shiny-aside label="', entry$label, '"'),
+    expect_true(
+      startsWith(
+        aside,
+        paste0(fixture$leading, '<shiny-aside label="', entry$label, '"')
+      ),
       info = case$name
     )
     expect_match(aside, entry$body, fixed = TRUE, info = case$name)
