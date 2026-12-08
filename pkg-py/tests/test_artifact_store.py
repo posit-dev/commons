@@ -384,6 +384,8 @@ def test_chat_says_when_a_document_could_not_be_written(
 
 def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> None:
     store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
     committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
     assert not isinstance(committed, str)
     artifact = store.artifacts["notes"]
@@ -394,8 +396,39 @@ def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> Non
     assert artifact.run is not version_run
     scan({"type": "error", "id": "notes", "reason": "unclosed"})
 
-    # The version still rendering shows its result when it finishes.
+    # The view is reset to the version, and that version shows its result
+    # when it finishes.
     assert artifact.run is version_run
+    (snapshot,) = [e for e in events if e["type"] == "select"]
+    assert snapshot["id"] == "notes"
     committed.rendered.result(timeout=60)
     assert artifact.status == "ready"
+    store.close()
+
+
+def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    artifact = store.artifacts["notes"]
+    version_run = artifact.run
+    scan = store.scan_handler()
+
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan(
+        {
+            "type": "close",
+            "id": "notes",
+            "title": "Notes",
+            "body": "---\nformat: pdf\n---\n\nBye.\n",
+        }
+    )
+
+    assert artifact.run is version_run
+    kinds = [e["type"] for e in events]
+    # The snapshot comes first, so the rejection's notice stays on view.
+    assert kinds[-2:] == ["select", "rejected"]
+    committed.rendered.result(timeout=60)
     store.close()

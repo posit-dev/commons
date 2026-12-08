@@ -12,8 +12,7 @@ from shiny import reactive
 from shiny.session import Session, require_active_session
 
 from .._agent import Agent
-from .._artifact_knit import ArtifactRun
-from .._artifact_store import Artifact, ArtifactStore, write_failure_notice
+from .._artifact_store import ArtifactStore, artifact_select_event
 from .._tracing import commons_span
 
 __all__ = ["check_commons_client", "server"]
@@ -160,43 +159,6 @@ def artifact_view_ui(view: str) -> Tag:
         div(class_="commons-artifact-body"),
         view=view,
     )
-
-
-def artifact_select_event(
-    artifact: Artifact, streaming: ArtifactRun | None = None
-) -> dict[str, Any]:
-    """Everything the view needs to show ``artifact`` from scratch.
-
-    ``streaming`` is the run of a version still being written, which is what
-    the view shows while it exists. Empty strings rather than None, which the
-    view would read as set.
-    """
-    failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
-    if not failure and artifact.write_error:
-        failure = write_failure_notice(artifact.write_error)
-    status = artifact.status
-    # A version on its way has sent only the pieces that changed, so the view
-    # needs all of them from its run rather than the last version's.
-    if streaming is not None:
-        pieces, status, failure = streaming.html(), "writing", ""
-    elif (
-        artifact.status != "ready"
-        and artifact.run is not None
-        and not artifact.run.cancelled
-    ):
-        pieces = artifact.run.html()
-    else:
-        pieces = artifact.html
-    return {
-        "type": "select",
-        "id": artifact.id,
-        "title": artifact.title,
-        "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
-        "count": len(pieces),
-        "status": status,
-        "error": failure,
-        "thumbnail": artifact.thumbnail or "",
-    }
 
 
 def check_commons_client(client: Agent) -> None:
