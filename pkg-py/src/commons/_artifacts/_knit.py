@@ -225,9 +225,10 @@ class ArtifactRun:
                 self.close(wait=False)
                 with self._lock:
                     self._emit()
-                    outcome.set_result(
-                        KnitOutcome(html=list(self._sent), errors=self._errors())
-                    )
+                    result = KnitOutcome(html=list(self._sent), errors=self._errors())
+                # Outside the lock: the store's callbacks take its own lock, which
+                # is held while it reads this run.
+                outcome.set_result(result)
 
             idle = not self._running and not self._pending
             if not idle:
