@@ -4,6 +4,10 @@
 routes every HTTP client to the fake. ``fail`` maps ``"METHOD path"`` to a
 status, or to ``"session"`` for an expired session token, so a test can make
 one call fail.
+
+Each API key acts as one user. The app's own key is Olive's, the owner's,
+and each session token in ``sessions`` exchanges for a key of its own, so a
+call made with the wrong key is seen as the wrong person.
 """
 
 from __future__ import annotations
@@ -82,6 +86,10 @@ class ShareConnect:
         ]
     )
     associations: list[str] = field(default_factory=lambda: ["publisher"])
+    # The user each session token belongs to.
+    sessions: dict[str, str] = field(
+        default_factory=lambda: {"session-token": "ada", "bob-session": "bob"}
+    )
     # Task polls that 404 before the task is known.
     unknown_polls: int = 0
     task_code: int = 0
@@ -94,6 +102,13 @@ class ShareConnect:
 
     def viewers(self, guid: str) -> list[str]:
         return sorted(p["principal_guid"] for p in self.permissions.get(guid, []))
+
+    def caller(self, request: httpx.Request) -> str:
+        """The user whose API key made the request."""
+        key = request.headers["authorization"].removeprefix("Key ")
+        if key == "owner-key":
+            return "olive"
+        return key.removeprefix("visitor-key-")
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         method = request.method
@@ -129,12 +144,15 @@ class ShareConnect:
         if path == "oauth/integrations":
             return httpx.Response(200, json=self.integrations)
         if path == "oauth/integrations/credentials":
-            return httpx.Response(200, json={"access_token": "visitor-key"})
+            form = dict(httpx.QueryParams(request.read().decode()))
+            assert self.caller(request) == "olive", "only the app's key can exchange"
+            user = self.sessions[form["subject_token"]]
+            return httpx.Response(200, json={"access_token": f"visitor-key-{user}"})
         if parts[:2] == ["oauth", "integrations"] and len(parts) == 3:
             (found,) = [x for x in self.integrations if x["guid"] == parts[2]]
             return httpx.Response(200, json=found)
         if path == "user":
-            return httpx.Response(200, json=self.users["ada"])
+            return httpx.Response(200, json=self.users[self.caller(request)])
         if parts[0] == "users" and len(parts) == 2:
             return httpx.Response(200, json=self.users[parts[1]])
         if path == "users":
@@ -165,7 +183,7 @@ class ShareConnect:
                 "content_url": f"{SERVER}/content/{guid}/",
                 "dashboard_url": f"{SERVER}/connect/#/apps/{guid}",
                 "access_type": "acl",
-                "owner_guid": "ada",
+                "owner_guid": self.caller(request),
             }
             self.permissions[guid] = []
             return httpx.Response(200, json=self.content[guid])
