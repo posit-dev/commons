@@ -224,6 +224,9 @@ def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> Non
     # A file where the document's directory should go makes every write fail.
     (store.root / "notes").write_text("in the way")
 
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+
     committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
 
     assert not isinstance(committed, str)
@@ -231,6 +234,14 @@ def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> Non
     # The model can't fix the disk, so this is no error in the document.
     assert outcome.errors == []
     assert outcome.write_error
+    # The view stops waiting and tells the user.
+    (status,) = [e for e in events if e["type"] == "status"]
+    assert status["status"] == "ready"
+    assert "could not be saved to disk" in status["error"]
+
+    result = store.edit("notes", "Hello", "Goodbye").result(timeout=60)
+    assert str(result.value).startswith("Saved version 2 of `notes`.")
+    assert "could not be written" in str(result.value)
     store.close()
 
 
