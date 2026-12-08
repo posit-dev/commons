@@ -27,9 +27,9 @@ from .._tracing import CONTENT_TRACING_HINT, SERVER_TRACING_HINT
 from ._build import (
     chat_span_gives_turns,
     chat_spans_by_conversation,
+    conversation_chat_spans,
     filter_chat_spans,
     has_severed_ancestry,
-    is_chat_span,
     latest_chat_spans,
     reaches_first_question,
     span_index,
@@ -283,8 +283,8 @@ def enough_trace_lines(
         kept = filter_chat_spans(spans, since, until)
         if has_severed_ancestry(kept):
             return False
-        chat_spans = [span for span in kept if is_chat_span(span)]
         index = span_index(kept)
+        chat_spans = conversation_chat_spans(kept, index)
         latest = []
         for id_, span in latest_chat_spans(chat_spans).items():
             key = (span.trace_id, span.span_id)

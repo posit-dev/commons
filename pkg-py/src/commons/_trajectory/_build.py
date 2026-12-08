@@ -112,7 +112,7 @@ class _Candidate:
 def build_trajectories(spans: Sequence[Span]) -> dict[str, Trajectory]:
     """The conversations the chat spans record, keyed by conversation id, oldest first."""
     index = span_index(spans)
-    chat_spans = [span for span in spans if is_chat_span(span)]
+    chat_spans = conversation_chat_spans(spans, index)
     latest = latest_chat_spans(chat_spans)
     by_conversation = chat_spans_by_conversation(chat_spans)
     turns_of = functools.partial(
@@ -168,18 +168,21 @@ def _conversations(count: int) -> str:
 def filter_chat_spans(
     spans: Sequence[Span], since: datetime | None, until: datetime | None
 ) -> list[Span]:
-    """Keep the chat spans that start in the window, and every other span."""
+    """Drop provider SDK records, and the chat spans that start outside the window.
+
+    The SDK records are found in all of `spans`, before the window applies. The
+    window could drop chatlas's chat span and keep the record below it, which
+    would then look like a request of its own. Spans of other kinds all stay.
+    """
     low = None if since is None else _nanos(since)
     high = None if until is None else _nanos(until)
-    return [
-        span
-        for span in spans
-        if not is_chat_span(span)
-        or (
-            (low is None or span.start_time_unix_nano >= low)
-            and (high is None or span.start_time_unix_nano < high)
-        )
-    ]
+    kept = {
+        _span_key(span)
+        for span in conversation_chat_spans(spans, span_index(spans))
+        if (low is None or span.start_time_unix_nano >= low)
+        and (high is None or span.start_time_unix_nano < high)
+    }
+    return [span for span in spans if not is_chat_span(span) or _span_key(span) in kept]
 
 
 def _nanos(at: datetime) -> int:
@@ -188,6 +191,42 @@ def _nanos(at: datetime) -> int:
 
 def is_chat_span(span: Span) -> bool:
     return span.attributes.get("gen_ai.operation.name") == "chat"
+
+
+def conversation_chat_spans(
+    spans: Sequence[Span], index: dict[_SpanKey, Span]
+) -> list[Span]:
+    """The chat spans that record an agent's requests, without provider SDK records.
+
+    chatlas makes its chat span current while it sends a request, so a provider
+    SDK that also traces the request records its own chat span below chatlas's.
+    Walking up its parents, a chat span is such a record when it reaches another
+    chat span before a turn span or a missing parent. A turn span starts a nested
+    agent, whose requests count. ellmer sends its requests with httr2, which
+    records no chat spans.
+    """
+    chat_spans = [span for span in spans if is_chat_span(span)]
+    keys = {_span_key(span) for span in chat_spans}
+    return [span for span in chat_spans if not _below_chat_span(span, index, keys)]
+
+
+def _below_chat_span(
+    span: Span, index: dict[_SpanKey, Span], chat_keys: set[_SpanKey]
+) -> bool:
+    # Whether `span` is a provider SDK record, by the walk that
+    # `conversation_chat_spans` describes. The step limit ends a cycle.
+    current = span
+    for _ in range(len(index)):
+        if current.name == TURN_SPAN or not current.parent_span_id:
+            return False
+        key = (span.trace_id, current.parent_span_id)
+        if key in chat_keys:
+            return True
+        parent = index.get(key)
+        if parent is None:
+            return False
+        current = parent
+    return False
 
 
 def span_time(span: Span) -> int:

@@ -243,8 +243,8 @@ enough_trace_lines <- function(n, from, to) {
     if (has_severed_ancestry(kept)) {
       return(FALSE)
     }
-    chat_spans <- Filter(is_chat_span, kept)
     index <- span_index(kept)
+    chat_spans <- conversation_chat_spans(kept, index)
     latest <- latest_chat_spans(chat_spans)
     latest <- Filter(function(span) {
       key <- paste(span$trace_id, span$span_id)
@@ -785,22 +785,27 @@ otlp_attribute_value <- function(value) {
 # Reconstruction ---------------------------------------------------------
 
 # Matches Connect's own from/to filter: span start time, `from` inclusive,
-# `to` exclusive. Only chat spans are filtered; parent spans must survive
-# regardless, since they carry the conversation ids that group the rest.
+# `to` exclusive. Provider SDK records are dropped too, and are found in all of
+# `spans`, before the window applies. The window could drop chatlas's chat span
+# and keep the record below it, which would then look like a request of its
+# own. Spans of other kinds all stay.
 filter_chat_spans <- function(spans, from, to) {
-  if (is.null(from) && is.null(to)) {
-    return(spans)
-  }
   from_key <- if (!is.null(from)) pad_nano_time(posixct_nanos(from))
   to_key <- if (!is.null(to)) pad_nano_time(posixct_nanos(to))
-  Filter(
-    function(span) {
-      if (!is_chat_span(span)) {
-        return(TRUE)
-      }
-      start <- pad_nano_time(span$start_time)
+  kept <- new.env(hash = TRUE, parent = emptyenv())
+  for (span in conversation_chat_spans(spans, span_index(spans))) {
+    start <- pad_nano_time(span$start_time)
+    if (
       (is.null(from_key) || start >= from_key) &&
         (is.null(to_key) || start < to_key)
+    ) {
+      assign(paste(span$trace_id, span$span_id), TRUE, envir = kept)
+    }
+  }
+  Filter(
+    function(span) {
+      key <- paste(span$trace_id, span$span_id)
+      !is_chat_span(span) || exists(key, envir = kept, inherits = FALSE)
     },
     spans
   )
@@ -808,6 +813,45 @@ filter_chat_spans <- function(spans, from, to) {
 
 is_chat_span <- function(span) {
   identical(span$attributes[["gen_ai.operation.name"]], "chat")
+}
+
+# The chat spans that record an agent's requests, without provider SDK records.
+# chatlas makes its chat span current while it sends a request, so a provider
+# SDK that also traces the request records its own chat span below chatlas's.
+# Walking up its parents, a chat span is such a record when it reaches another
+# chat span before a turn span or a missing parent. A turn span starts a nested
+# agent, whose requests count. ellmer sends its requests with httr2, which
+# records no chat spans.
+conversation_chat_spans <- function(spans, index) {
+  chat_spans <- Filter(is_chat_span, spans)
+  chat_keys <- new.env(hash = TRUE, parent = emptyenv())
+  for (span in chat_spans) {
+    assign(paste(span$trace_id, span$span_id), TRUE, envir = chat_keys)
+  }
+  Filter(function(span) !below_chat_span(span, index, chat_keys), chat_spans)
+}
+
+# Whether `span` is a provider SDK record, by the walk that
+# `conversation_chat_spans()` describes. The step limit ends a cycle.
+below_chat_span <- function(span, index, chat_keys) {
+  current <- span
+  for (i in seq_len(length(index))) {
+    if (
+      identical(current$name, "commons_conversation_turn") ||
+        !nzchar(current$parent_span_id)
+    ) {
+      return(FALSE)
+    }
+    key <- paste(span$trace_id, current$parent_span_id)
+    if (exists(key, envir = chat_keys, inherits = FALSE)) {
+      return(TRUE)
+    }
+    current <- index[[key]]
+    if (is.null(current)) {
+      return(FALSE)
+    }
+  }
+  FALSE
 }
 
 split_exchanges <- function(turns) {
@@ -933,7 +977,7 @@ posixct_nanos <- function(time) {
 # input history to be omitted.
 build_trajectories <- function(spans) {
   index <- span_index(spans)
-  chat_spans <- Filter(is_chat_span, spans)
+  chat_spans <- conversation_chat_spans(spans, index)
   if (length(chat_spans) == 0) {
     return(list())
   }
