@@ -233,3 +233,22 @@ def test_opening_a_document_still_rendering_shows_the_new_version() -> None:
     assert any("New text." in p["html"] for p in event["pieces"])
     assert not any("Old text." in p["html"] for p in event["pieces"])
     run.cancel()
+
+
+def test_opening_a_document_being_rewritten_shows_the_rewrite() -> None:
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    rewrite = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    rewrite.update("Rewritten text.", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], status="ready")
+
+    event = artifact_select_event(artifact, rewrite)
+
+    assert event["status"] == "writing"
+    assert any("Rewritten text." in p["html"] for p in event["pieces"])
+    assert not any("Old text." in p["html"] for p in event["pieces"])
+    rewrite.cancel()
