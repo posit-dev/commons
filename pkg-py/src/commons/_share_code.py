@@ -182,6 +182,8 @@ class _Chunk:
     changes: set[str] = field(default_factory=set)
     # Names the imports bind, which are modules rather than data.
     modules: set[str] = field(default_factory=set)
+    # Names bound on every path through the call, unlike one set in an `if`.
+    definite: set[str] = field(default_factory=set)
 
 
 def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
@@ -217,7 +219,7 @@ def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
         if (chunk.defs | changes) & needed:
             kept.insert(0, chunk)
             # A change in place still needs the code that made the value.
-            needed = (needed - chunk.defs) | chunk.uses | changes
+            needed = (needed - chunk.definite) | chunk.uses | changes
 
     handles = {
         name: handle
@@ -227,12 +229,15 @@ def _run_python_slice(calls: list[_ToolCall], index: int) -> str | None:
     library = _rows_library() if any(h.rows for h in handles.values()) else None
     # Only the imports the kept code uses, in the order they were first made.
     used = {name for chunk in kept for name in chunk.uses}
+    # Future and star imports change code without naming what it uses.
     imports = list(
         dict.fromkeys(
             line
+            for future in (True, False)
             for chunk in chunks.values()
             for line, bound in chunk.imports
-            if bound & used
+            if ("__future__" in bound) is future
+            and (bound & used or bound & {"*", "__future__"})
         )
     )
     if library == "polars":
@@ -274,6 +279,7 @@ def _chunk(code: str) -> _Chunk | None:
     modules: set[str] = set()
     dropped: set[int] = set()
     defs: set[str] = set()
+    definite: set[str] = set()
     uses: set[str] = set()
     changes: set[str] = set()
     rest: list[ast.stmt] = []
@@ -282,6 +288,11 @@ def _chunk(code: str) -> _Chunk | None:
             bound = {
                 (alias.asname or alias.name).split(".")[0] for alias in statement.names
             }
+            if (
+                isinstance(statement, ast.ImportFrom)
+                and statement.module == "__future__"
+            ):
+                bound = {"__future__"}
             imports.append((ast.get_source_segment(code, statement) or "", bound))
             modules |= bound
             end = statement.end_lineno or statement.lineno
@@ -290,12 +301,21 @@ def _chunk(code: str) -> _Chunk | None:
         rest.append(statement)
         # A name the call defined before this statement isn't needed from
         # earlier code.
+        # `x += 1` reads `x` as well.
         uses |= {
             node.id
             for node in ast.walk(statement)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-        } - defs
-        defs |= _defs(statement)
+        } - definite
+        uses |= {
+            node.target.id
+            for node in ast.walk(statement)
+            if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name)
+        } - definite
+        bound = _defs(statement)
+        defs |= bound
+        if not isinstance(statement, _BRANCHES):
+            definite |= bound
         changes |= _changes(statement)
     shares_line = any(
         line in dropped
@@ -317,6 +337,7 @@ def _chunk(code: str) -> _Chunk | None:
         body=body,
         changes=changes,
         modules=modules,
+        definite=definite,
     )
 
 
@@ -335,6 +356,20 @@ def _source(code: str, statement: ast.stmt) -> str:
         ]
     )
 
+
+# Statements that may skip the names they bind.
+_BRANCHES = (
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.Try,
+    ast.TryStar,
+    ast.Match,
+)
+
+# Methods often called on their own line only to show their result.
+_DISPLAYS = {"head", "tail", "info", "describe", "show", "plot"}
 
 # Methods that change the list, dict, or set they are called on.
 _MUTATORS = {
@@ -357,7 +392,10 @@ def _changes(statement: ast.stmt) -> set[str]:
     """The variables a statement changes in place, outside any function it defines.
 
     `x += 1` changes `x`, as does a method that changes its object, such as
-    `items.append(1)` or `df.dropna(inplace=True)`.
+    `items.append(1)` or `df.dropna(inplace=True)`. A method call made as a
+    statement of its own, such as `values.difference_update(other)`, is taken
+    to change its object, since its result is not used, unless it is one that
+    only shows a value, such as `df.head()`.
     """
     names: set[str] = set()
     stack: list[ast.AST] = [statement]
@@ -368,6 +406,13 @@ def _changes(statement: ast.stmt) -> set[str]:
         target = None
         if isinstance(node, ast.AugAssign):
             target = node.target
+        elif (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr not in _DISPLAYS
+        ):
+            target = node.value.func.value
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             inplace = any(
                 k.arg == "inplace"
