@@ -633,10 +633,14 @@ def _plain(value: Any) -> Any:
         exact: Any = value
         try:
             number = float(exact)
+            if number == value:
+                return number
+            # A whole number too large for a float to hold exactly.
+            whole = int(exact)
+            if whole == value:
+                return whole
         except (ArithmeticError, TypeError, ValueError):
             return value
-        if number == value:
-            return number
     return value
 
 

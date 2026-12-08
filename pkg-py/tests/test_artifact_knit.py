@@ -394,15 +394,20 @@ def test_a_numpy_array_is_refused_rather_than_unwrapped(shape: tuple[int, ...]) 
         resolve_artifact_input(_ValueCommons(np.full(shape, 3)), "metrics", {})
 
 
-def test_a_decimal_keeps_its_sign_and_infinity() -> None:
+def test_a_decimal_keeps_its_sign_infinity_and_every_digit() -> None:
     import math
     from decimal import Decimal
 
     value = resolve_artifact_input(
-        _ValueCommons([Decimal("-0.00"), Decimal("Infinity")]), "metrics", {}
+        _ValueCommons(
+            [Decimal("-0.00"), Decimal("Infinity"), Decimal(9007199254740993)]
+        ),
+        "metrics",
+        {},
     )
     assert math.copysign(1, value[0]) == -1
     assert value[1] == math.inf
+    assert value[2] == 2**53 + 1
 
 
 def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
