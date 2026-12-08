@@ -46,6 +46,7 @@ from ._display import (
     measure_display_html,
     measure_display_with_custom_html,
     measure_source_footer,
+    query_display_markdown,
     tool_display,
     visible_result_note,
 )
@@ -768,7 +769,7 @@ def _search_context(context: ToolContext) -> Tool:
         hits = context.context_layer.search(query)
         body = "\n\n---\n\n".join(hits) if hits else f'No context found for "{query}".'
         return _with_citation_request(
-            tool_result(body, title=CONTEXT_SEARCH.settled), context
+            tool_result(body, title=CONTEXT_SEARCH.settled, markdown=body), context
         )
 
     return _tool(
@@ -939,8 +940,16 @@ def _run_sql(context: ToolContext) -> Tool:
             )
             if part
         )
+        # The card shows the query and its rows. The notes in `body`, and the
+        # citation request added to it, are for the model.
         return _with_citation_request(
-            tool_result(body, tag=Tag.B, title=DATA_RETRIEVAL.settled), context
+            tool_result(
+                body,
+                tag=Tag.B,
+                title=DATA_RETRIEVAL.settled,
+                markdown=query_display_markdown(expanded, rows),
+            ),
+            context,
         )
 
     return _tool(

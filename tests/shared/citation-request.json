@@ -114,5 +114,23 @@
         "resets": false
       }
     ]
+  },
+  "display": {
+    "description": "Text written for the model is not shown to the user, so a tool result card never shows the citation request. Each case calls one tool that can add the request, with a context layer holding `context` when one is given, on a fresh tracker. The model must receive the request, and the card must show its own content (markdown or HTML) that includes each string in `shows` and does not include the request.",
+    "cases": [
+      {
+        "name": "a context search card leaves out the request",
+        "tool": "search_context",
+        "context": "Regeneration units are tracked separately until they close canopy.",
+        "arguments": {"query": "regeneration units"},
+        "shows": ["Regeneration units are tracked separately"]
+      },
+      {
+        "name": "a SQL card leaves out the request",
+        "tool": "run_sql",
+        "arguments": {"sql": "SELECT 6 * 7 AS answer"},
+        "shows": ["SELECT 6 * 7 AS answer", "42"]
+      }
+    ]
   }
 }

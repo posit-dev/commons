@@ -21,6 +21,7 @@ from commons._citations import CitationRequest
 from commons._data_dictionary import DataDictionary
 from commons._data_source import TableId
 from commons._definitions import ExportRecord, Registry
+from commons._display import query_display_markdown
 from commons._handles import HandleStore
 from commons._measures import as_measure
 from commons._provenance import TAG_EXTRA_KEY, Tag
@@ -359,19 +360,50 @@ def test_search_context_says_when_nothing_matches(plain: DataSource) -> None:
     )
 
 
-def test_a_context_hit_carries_the_turn_citation_request(plain: DataSource) -> None:
-    layer = ContextLayer(["# Refunds\n\nA refund reverses an order line."])
+CARD_CASES = load_shared_fixture("citation-request")["display"]["cases"]
+
+
+def test_the_card_fixture_is_not_empty() -> None:
+    assert CARD_CASES
+
+
+@pytest.mark.parametrize("case", CARD_CASES, ids=lambda case: case["name"])
+def test_a_card_leaves_out_the_citation_request(
+    case: dict[str, Any], plain: DataSource
+) -> None:
+    """The model reads the citation request; the person reading the card must not."""
     request = CitationRequest()
+    layer = ContextLayer([case["context"]]) if "context" in case else None
     tools = build_commons_tools(
         ToolContext(
             sources={"sales_db": plain}, context_layer=layer, citation_request=request
         )
     )
 
-    body = call(find(tools, "search_context"), query="refund")
+    result = invoke(find(tools, case["tool"]), **case["arguments"])
 
-    assert request.requested
-    assert body.endswith(request.reminder)
+    assert isinstance(result.value, str) and result.value.endswith(request.reminder)
+    display = result.extra["display"]
+    shown = display.get("markdown") or display.get("html")
+    assert shown
+    for text in case["shows"]:
+        assert text in str(shown)
+    assert request.reminder not in str(shown)
+
+
+def test_a_sql_card_keeps_its_query_and_cells_literal() -> None:
+    """A backtick run in the query or markup in a cell must not reshape the card."""
+    sql = "SELECT '```' AS fence"
+    rows = [{"fence": "```", "cell": "<b>bold</b>\n\n**not**\r\r_markdown_"}]
+
+    card = query_display_markdown(sql, rows)
+
+    assert card.startswith(f"````sql\n{sql}\n````\n\n<table>")
+    assert "&lt;b&gt;bold&lt;/b&gt;" in card
+    assert "<b>" not in card
+    # A line break would let a blank line end the HTML block.
+    table = card.split("<table>", 1)[1]
+    assert "\n" not in table and "\r" not in table
 
 
 # ---- describe_table --------------------------------------------------------
@@ -785,9 +817,7 @@ def test_a_probe_that_could_not_be_read_is_raised_rather_than_hidden() -> None:
 def _warehouse_describe_source(
     backend: Any, table_id: TableId, label: str
 ) -> DataSource:
-    relation = Relation(
-        id=table_id, kind="table", description="Booked sales activity."
-    )
+    relation = Relation(id=table_id, kind="table", description="Booked sales activity.")
     return DataSource(
         backend=backend,
         tables=[label],
@@ -804,7 +834,9 @@ def test_describe_table_asks_a_warehouse_for_its_own_columns() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"), "SALES"
+                    backend,
+                    TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"),
+                    "SALES",
                 )
             }
         )
@@ -824,7 +856,9 @@ def test_a_warehouse_relation_is_described_only_once() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"), "SALES"
+                    backend,
+                    TableId(catalog="ANALYTICS", schema="PUBLIC", table="SALES"),
+                    "SALES",
                 )
             }
         )
@@ -844,7 +878,9 @@ def test_describe_table_asks_databricks_for_its_own_columns() -> None:
         ToolContext(
             sources={
                 "warehouse": _warehouse_describe_source(
-                    backend, TableId(catalog="main", schema="sales", table="orders"), "orders"
+                    backend,
+                    TableId(catalog="main", schema="sales", table="orders"),
+                    "orders",
                 )
             }
         )
