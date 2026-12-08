@@ -250,6 +250,11 @@ class ArtifactRun:
         """Each piece's HTML as last sent to the view."""
         return list(self._sent)
 
+    @property
+    def sending(self) -> threading.RLock:
+        """Held while the run sends pieces, so a copy of them sent meanwhile stays current."""
+        return self._lock
+
     def stop(self) -> None:
         """Stop the code still running or waiting, which becomes an error in place.
 
