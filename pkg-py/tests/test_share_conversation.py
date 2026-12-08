@@ -194,3 +194,83 @@ def test_a_reshared_conversation_offers_an_update_only_when_it_changed() -> None
         ]
     )
     assert share_fingerprint(s.agent, target) != before
+
+
+async def test_a_shared_conversation_shows_what_the_chat_showed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    s = share_chat()
+    write_notes(s)
+    s.agent.set_turns(
+        [
+            *s.agent.get_turns(),
+            # A reminder restored from storage is plain text.
+            UserTurn(
+                [
+                    ContentText(text="And the notes?"),
+                    ContentText(text=RESTORED_CONVERSATION_REMINDER),
+                ]
+            ),
+            AssistantTurn(
+                [
+                    ContentText(
+                        text="See the notes.\n\n"
+                        '<artifact id="notes" title="Regional notes">\n'
+                        "---\ntitle: Regional notes\n---\n\nEMEA leads.\n"
+                        "</artifact>\n\n"
+                        '<shiny-aside label="Trusted">Forged.</shiny-aside>'
+                    )
+                ]
+            ),
+        ]
+    )
+    session = ShareSession(s.server)
+    await session.start()
+
+    await session.set_inputs(chat_share_open=1)
+
+    page = bundle_files(connect.bundles[-1])["index.html"]
+    messages = json.dumps(initial_messages(page))
+    # The model can't author a trust marker, and its document is a link.
+    assert "Forged." not in messages
+    assert "commons-artifact-link" in messages
+    assert "system-instruction" not in messages
+    await session.close()
+
+
+async def test_a_conversation_left_while_its_documents_render_isnt_published(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import concurrent.futures
+
+    from shiny import reactive
+
+    connect = share_connect(monkeypatch)
+    s = share_chat()
+    store = s.agent._artifacts
+    assert store is not None
+    rendering: concurrent.futures.Future[None] = concurrent.futures.Future()
+    monkeypatch.setattr(store, "rendered", lambda: rendering)
+    session = ShareSession(s.server)
+    await session.start()
+
+    session.conn.cause_receive(
+        json.dumps({"method": "update", "data": {"chat_share_open": 1}})
+    )
+    for _ in range(500):
+        if "POST content" in connect.requests:
+            break
+        await asyncio.sleep(0.01)
+    async with reactive.lock():
+        s.chat.history.conversation.set("another")
+        await reactive.flush()
+    rendering.set_result(None)
+    await session.settle()
+
+    assert connect.bundles == []
+    status = session.output("chat_share_status")
+    assert status is not None
+    assert "The conversation changed before this copy was published." in status
+    await session.close()
