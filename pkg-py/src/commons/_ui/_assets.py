@@ -11,7 +11,7 @@ from packaging.version import Version
 
 from .._icons import set_asset_base_url
 
-__all__ = ["asset_base_url", "commons_chat_dependency"]
+__all__ = ["asset_base_url", "commons_chat_dependency", "commons_share_dependency"]
 
 _SUBDIR = "www/commons-chat"
 
@@ -50,3 +50,22 @@ def asset_base_url() -> str:
 
 def _base_url(dep: HTMLDependency) -> str:
     return dep.source_path_map()["href"]
+
+
+def commons_share_dependency() -> HTMLDependency:
+    """The dependency serving the share script and stylesheet.
+
+    Only sessions that can share load it, so the buttons it adds never reach
+    a shared copy.
+    """
+    subdir = "www/commons-share"
+    directory = Path(str(importlib.resources.files("commons"))) / subdir
+    stamp = max(p.stat().st_mtime_ns for p in directory.rglob("*") if p.is_file())
+    base = Version(distribution_version("commons")).base_version
+    return HTMLDependency(
+        name="commons-share",
+        version=f"{base}.{stamp}",
+        source={"package": "commons", "subdir": subdir},
+        script={"src": "commons-share.js"},
+        stylesheet={"href": "commons-share.css"},
+    )
