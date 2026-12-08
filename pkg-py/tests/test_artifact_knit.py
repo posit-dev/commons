@@ -311,7 +311,12 @@ def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) ->
 
     @measure(description="Counts by region.")
     def counts() -> Any:
-        return {"EMEA": np.int64(2), "all": [np.float64(1.5)]}
+        return {
+            "EMEA": np.int64(2),
+            "all": [np.float64(1.5)],
+            "grew": np.bool_(True),
+            "half": Fraction(1, 2),
+        }
 
     @measure(description="An exact ratio.")
     def ratio() -> Any:
@@ -329,8 +334,9 @@ def test_measure_values_reach_documents_as_exact_plain_values(tmp_path: Path) ->
         semantic_layer=semantic_layer(counts, ratio),
     )
     value = resolve_artifact_input(commons, "measure", {"name": "counts"})
-    assert value == {"EMEA": 2, "all": [1.5]}
+    assert value == {"EMEA": 2, "all": [1.5], "grew": True, "half": 0.5}
     assert type(value["EMEA"]) is int
+    assert type(value["grew"]) is bool
     # A float would round it, so it is refused rather than changed.
     with pytest.raises(ValueError, match="neither a table nor a value"):
         resolve_artifact_input(commons, "measure", {"name": "ratio"})
@@ -358,6 +364,51 @@ def test_a_measures_styled_table_reaches_documents_as_its_data(tmp_path: Path) -
     )
     value = resolve_artifact_input(commons, "measure", {"name": "styled"})
     assert list(value["n"]) == [1, 2]
+
+
+def test_a_number_numpy_holds_more_exactly_than_a_float_is_refused() -> None:
+    import numpy as np
+
+    big = np.longdouble(2**53) + np.longdouble(1)
+    if float(big) == big:
+        pytest.skip("this platform's long double is a float")
+    with pytest.raises(ValueError, match="neither a table nor a value"):
+        resolve_artifact_input(_ValueCommons([big]), "metrics", {})
+
+
+def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
+    from plotnine import aes, geom_col, ggplot
+
+    from commons import measure, semantic_layer
+
+    @measure(description="A plot of counts.")
+    def plotted() -> Any:
+        frame = pd.DataFrame({"region": ["EMEA", "Americas"], "n": [1, 2]})
+        return ggplot(frame, aes("region", "n")) + geom_col()
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={
+            "sales_db": data_source(
+                sales=pd.DataFrame({"revenue": [1.0], "region": ["EMEA"]}),
+                dictionary=dictionary,
+            )
+        },
+        semantic_layer=semantic_layer(plotted),
+    )
+    value = resolve_artifact_input(commons, "measure", {"name": "plotted"})
+    assert list(value["n"]) == [1, 2]
+
+
+class _ValueCommons:
+    """A `commons` whose metrics answer with a fixed value."""
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def metrics(self, **kwargs: Any) -> Any:
+        return self.value
 
 
 def test_a_long_table_shows_its_first_rows_and_counts_the_rest() -> None:

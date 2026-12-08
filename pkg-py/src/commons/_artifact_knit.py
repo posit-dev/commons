@@ -559,16 +559,13 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     if method == "measure":
         value = _measure_data(value)
     if not _is_table(value):
+        value = _plain(value)
         if not _is_plain_value(value):
             raise ValueError(
                 "It returned neither a table nor a value, which documents can't use."
             )
-        value = _plain(value)
     payload = encode_value(value)
-    if (
-        payload.get("encoding") == "repr"
-        or len(json.dumps(payload)) > STREAM_LIMIT // 2
-    ):
+    if payload.get("encoding") == "repr" or _reply_length(payload) > STREAM_LIMIT:
         # Only its text would reach the document, which would then show
         # that text as if it were the answer.
         raise ValueError(
@@ -587,18 +584,17 @@ def _measure_data(value: Any) -> Any:
     return value
 
 
-def _is_number(value: Any) -> bool:
-    """A number that crosses exactly: Python's or NumPy's integers and floats."""
-    if isinstance(value, bool):
-        return True
-    if isinstance(value, (int, float)):
-        return True
-    # NumPy's scalars, such as a pandas column's sum.
-    return type(value).__module__ == "numpy" and isinstance(value, numbers.Real)
+def _reply_length(payload: dict[str, Any]) -> int:
+    """The length of the line that answers a request with ``payload``."""
+    # The id is the longest a request's can be; the encoding matches the
+    # channel's, where `ensure_ascii` escapes any other character.
+    body = {"type": "reply", "id": "0" * 64, "value": payload, "error": ""}
+    return len(json.dumps(body, ensure_ascii=True)) + 1
 
 
 def _is_plain_value(value: Any) -> bool:
-    if value is None or isinstance(value, str) or _is_number(value):
+    """A string, Python number, or ``None``, or a list or dict of them."""
+    if value is None or isinstance(value, (str, bool, int, float)):
         return True
     if isinstance(value, list):
         return all(_is_plain_value(item) for item in value)
@@ -608,13 +604,31 @@ def _is_plain_value(value: Any) -> bool:
 
 
 def _plain(value: Any) -> Any:
-    """``value`` with NumPy's scalars made Python's, at any depth."""
+    """``value`` with every number made Python's when that keeps it exact.
+
+    A number that would change, such as a third as a float, is left as it
+    is, and `_is_plain_value` then refuses it.
+    """
     if isinstance(value, list):
         return [_plain(item) for item in value]
     if isinstance(value, dict):
         return {key: _plain(item) for key, item in value.items()}
-    if type(value).__module__ == "numpy":
-        return value.item()
+    if isinstance(value, (str, bool, int, float)):
+        return value
+    if type(value).__module__ == "numpy" and hasattr(value, "item"):
+        # NumPy's scalars, such as a pandas column's sum or a comparison.
+        item = value.item()
+        if isinstance(item, (bool, int, float)):
+            return item
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        try:
+            number = float(value)
+        except (OverflowError, ValueError):
+            return value
+        if number == value:
+            return number
     return value
 
 
