@@ -46,6 +46,7 @@ from ._execution._protocol import (
     Plot,
     Result,
     Text,
+    _deduplicated_columns,
     encode_value,
 )
 from ._execution._thread import WorkerThread
@@ -111,7 +112,12 @@ def _as_pandas(value, pandas):
 
     table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
     frame = table.to_pandas()
-    # pandas would hold these as floats, which round large integers.
+    # pandas would hold these as floats, which round large integers. A
+    # pandas index is stored as columns of its own, which the frame's
+    # columns leave out.
+    metadata = table.schema.pandas_metadata or {}
+    index = {name for name in metadata.get("index_columns", []) if isinstance(name, str)}
+    columns = [c for n, c in zip(table.column_names, table.columns) if n not in index]
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
         pyarrow.int16(): pandas.Int16Dtype(),
@@ -122,9 +128,11 @@ def _as_pandas(value, pandas):
         pyarrow.uint32(): pandas.UInt32Dtype(),
         pyarrow.uint64(): pandas.UInt64Dtype(),
     }
-    for i, column in enumerate(table.columns):
+    for i, column in enumerate(columns):
         if column.type in nullable and column.null_count:
-            frame.isetitem(i, column.to_pandas(types_mapper=nullable.get))
+            # The values alone, so they are placed by position, not by index.
+            exact = column.to_pandas(types_mapper=nullable.get).array
+            frame.isetitem(i, exact)
     return frame
 
 
@@ -583,6 +591,7 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     value = getattr(commons, method)(**arguments)
     if method == "measure":
         value = _measure_data(value)
+    value = _pandas_as_arrow(value)
     if not _is_table(value):
         value = _plain(value)
         if not _is_plain_value(value):
@@ -598,6 +607,23 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
             "or it holds values a table can't keep."
         )
     return value
+
+
+def _pandas_as_arrow(value: Any) -> Any:
+    """A pandas frame as an Arrow table, which the document turns back.
+
+    A pandas frame crosses as pandas, whose integer columns with nulls
+    become floats on the way and round large values. An Arrow table keeps
+    them, and the document's ``commons`` makes pandas of it exactly.
+    """
+    if not _is_instance(value, "pandas", "DataFrame"):
+        return value
+    try:
+        import pyarrow
+
+        return pyarrow.Table.from_pandas(_deduplicated_columns(value))
+    except Exception:  # noqa: BLE001 - the frame is then sent as it is
+        return value
 
 
 def _measure_data(value: Any) -> Any:
