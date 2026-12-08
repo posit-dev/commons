@@ -123,6 +123,10 @@ def test_sharing_again_follows_the_shared_fixture(
         "access_type": "acl",
         "owner_guid": case.get("copy_owner", "ada"),
     }
+    # The viewer can read the copy, so only its owner decides.
+    connect.permissions["earlier"] = [
+        {"id": "p0", "principal_guid": "ada", "principal_type": "user"}
+    ]
     if "copy_status" in case:
         connect.fail["GET content/earlier"] = case["copy_status"]
     if "role" in case:
