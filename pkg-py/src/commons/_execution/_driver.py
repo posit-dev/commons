@@ -316,13 +316,16 @@ class Worker:
         """Wait for the in-flight call's reply, with the timeout and escalation.
 
         Requests the call sends to the host are answered as they come. The
-        time limit applies to each wait for the worker, not to the host's
-        answers.
+        time limit covers the call's own running time, so the time the host
+        spends answering is added back to it.
         """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._call_timeout
         while True:
             try:
                 reply = await asyncio.wait_for(
-                    _protocol.read_message(session.stdout), self._call_timeout
+                    _protocol.read_message(session.stdout),
+                    max(0.0, deadline - loop.time()),
                 )
             except TimeoutError:
                 return await self._escalate(session, call_id)
@@ -331,7 +334,9 @@ class Worker:
                 return _unparseable(exc)
             if not isinstance(reply, Request):
                 return await self._classify(call_id, reply)
+            answering = loop.time()
             await self._answer(session, reply)
+            deadline += loop.time() - answering
             self._awaiting = call_id
 
     async def _answer(self, session: WorkerSession, request: Request) -> None:
