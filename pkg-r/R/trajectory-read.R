@@ -819,7 +819,7 @@ is_chat_span <- function(span) {
 # chat span, with no turn span between them, is a provider SDK's own record of
 # the outer span's request, so it is left out. chatlas makes its chat span
 # current only while it sends the request, so nothing else records a chat span
-# below it.
+# below it. ellmer's requests record no chat span below its own.
 conversation_chat_spans <- function(spans, index) {
   chat_spans <- Filter(is_chat_span, spans)
   chat_keys <- new.env(hash = TRUE, parent = emptyenv())

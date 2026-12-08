@@ -200,7 +200,8 @@ def conversation_chat_spans(
     A chat span below another chat span, with no turn span between them, is a
     provider SDK's own record of the outer span's request, so it is left out.
     chatlas makes its chat span current only while it sends the request, so
-    nothing else records a chat span below it.
+    nothing else records a chat span below it. ellmer's requests record no
+    chat span below its own.
     """
     chat_spans = [span for span in spans if is_chat_span(span)]
     keys = {_span_key(span) for span in chat_spans}
