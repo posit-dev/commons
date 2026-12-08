@@ -81,7 +81,7 @@ def test_a_plots_code_keeps_only_the_earlier_code_it_depends_on() -> None:
     assert found.html == '<img src="data:image/png;base64,AA">'
     assert found.code == (
         "import pandas as pd\nimport matplotlib.pyplot as plt\n\n"
-        "r1 = commons.run_sql(query='SELECT region, revenue FROM sales')\n\n"
+        "r1 = commons.run_sql(query='SELECT region, revenue FROM sales').to_pandas()\n\n"
         "by_region = r1.groupby('region').size()\n\n"
         "by_region.plot.bar()"
     )
@@ -209,6 +209,37 @@ def test_each_plot_python_draws_is_offered_for_sharing() -> None:
 
     assert html.count('data-commons-share-kind="figure"') == 2
     assert html.count('data-commons-share-title="Counts"') == 2
+
+
+def test_a_plot_keeps_earlier_code_that_changes_its_data_in_place() -> None:
+    make = request(
+        "a",
+        "run_python",
+        {"code": "import pandas as pd; df = pd.DataFrame({'n': [1, None]})"},
+    )
+    clean = request("b", "run_python", {"code": "df.dropna(inplace=True)"})
+    other = request(
+        "c", "run_python", {"code": "import matplotlib.pyplot as plt\nplt.close('all')"}
+    )
+    plot = request("d", "run_python", {"code": "df.plot()"})
+    plot_html = share_wrap("<img>", "figure")
+    turns = tool_turns(
+        (make, result(make, "")),
+        (clean, result(clean, "")),
+        (other, result(other, "")),
+        (plot, result(plot, [], html=plot_html)),
+    )
+
+    found = share_output_find(turns, share_id(plot_html))
+
+    # The module's own calls change nothing the plot uses.
+    assert found is not None
+    assert found.code == (
+        "import pandas as pd\nimport matplotlib.pyplot as plt\n\n"
+        "df = pd.DataFrame({'n': [1, None]})\n\n"
+        "df.dropna(inplace=True)\n\n"
+        "df.plot()"
+    )
 
 
 def test_query_rows_become_a_shareable_table() -> None:
