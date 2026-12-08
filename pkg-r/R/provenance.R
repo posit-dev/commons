@@ -34,8 +34,7 @@ derive_provenance_tag <- function(tags, verified) {
   }
 }
 
-# Verified citation asides already identify cited answers. The marker starts
-# on a block of its own; see tests/shared/provenance.json.
+# Verified citation asides already identify cited answers.
 provenance_aside <- function(tag) {
   entry <- provenance_display[[tag]]
   if (is.null(entry) || identical(tag, "B")) {

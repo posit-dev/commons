@@ -143,8 +143,7 @@ def provenance_aside(tag: Tag | None) -> str:
     ``tests/shared/provenance.json``. A live answer omits the "Cited" marker,
     because the verified citation's own aside already says as much.
 
-    The outcome's icon is omitted when no asset bundle serves it. The marker
-    starts on a block of its own, as the shared fixture describes.
+    The outcome's icon is omitted when no asset bundle serves it.
     """
     if tag is None or tag is Tag.B:
         return ""
