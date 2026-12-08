@@ -355,36 +355,40 @@ class ArtifactStore:
                     stream.timer.cancel()
             committed = self.commit(id, event["title"], event["body"], run=run)
             if isinstance(committed, str):
-                if stream is not None and self._give_back_view(id, stream, committed):
-                    # The snapshot replaced the view's notice, so say it again,
-                    # with any other reason the version has one. Under the lock,
-                    # so a version settling meanwhile sends its status after.
-                    with self._lock:
-                        artifact = self.artifacts.get(id)
-                        notice = artifact_failure(artifact) if artifact else committed
-                        self.notify({"type": "rejected", "id": id, "error": notice})
+                if stream is not None:
+                    self._give_back_view(id, stream, committed)
                 self.remind(rejected_reminder(id, committed))
                 return ""
             self._watch_streamed(id, run, committed)
             return self.link_html(id)
         # An error: the tag was malformed, too long, or never closed.
+        given_back = False
         if id:
             with self._lock:
                 stream = self._streams.pop(id, None)
             if stream is not None:
                 stream.run.cancel()
-                self._give_back_view(id, stream)
-        self.notify(event)
+                given_back = self._give_back_view(id, stream, after=event)
+        if not given_back:
+            self.notify(event)
         self.remind(scan_reminder(event))
         return None
 
-    def _give_back_view(self, id: str, stream: _Stream, notice: str = "") -> bool:
+    def _give_back_view(
+        self,
+        id: str,
+        stream: _Stream,
+        notice: str = "",
+        after: dict[str, Any] | None = None,
+    ) -> bool:
         """Show the version a dropped stream replaced, from scratch.
 
         The view holds the dropped stream's pieces, and the version's run
         sends only the pieces that change, so the view gets all of them.
         ``notice`` says why the stream was refused, and stays on view until
-        the next version. Returns whether the view was given back.
+        the next version. ``after`` is the event that says why a stream
+        dropped. Returns whether the view was given back; if not, nothing
+        was sent.
         """
         previous = stream.previous
         # The restored run can't send a piece between the copy and its send,
@@ -399,6 +403,14 @@ class ArtifactStore:
                 artifact.notice = notice
             # Not "select": the view may be showing another document.
             self.notify({**artifact_select_event(artifact), "type": "restore"})
+            # The restore replaced the view's notice, so the reason follows
+            # it. Under the lock, so a version settling meanwhile sends its
+            # status after both.
+            if notice:
+                failure = artifact_failure(artifact)
+                self.notify({"type": "rejected", "id": id, "error": failure})
+            if after is not None:
+                self.notify(after)
         return True
 
     def _watch_streamed(
@@ -583,7 +595,8 @@ class ArtifactStore:
                 artifact.write_error = write_error
             # Whether the run is on view now: a rewrite may have dropped
             # since, giving the view back to it.
-            if latest and artifact.run is run:
+            current = self.artifacts.get(artifact.id) is artifact
+            if current and latest and artifact.run is run:
                 self.notify(
                     {
                         "type": "status",
