@@ -298,6 +298,17 @@ def test_a_name_set_only_in_a_branch_still_needs_the_earlier_value() -> None:
     )
 
 
+def test_a_name_set_in_a_branch_inside_a_block_still_needs_the_earlier_value() -> None:
+    plot = "with ctx():\n    if flag:\n        df = [2]\nplt.plot(df)"
+    assert found_code("df = [1]", plot) == f"df = [1]\n\n{plot}"
+
+
+def test_a_method_that_writes_out_its_object_is_not_a_change() -> None:
+    assert found_code("df = make()", "df.to_csv('preview.csv')", "df.plot()") == (
+        "df = make()\n\ndf.plot()"
+    )
+
+
 def test_an_augmented_assignment_in_the_plot_needs_the_earlier_value() -> None:
     assert found_code("counter = 0", "counter += 1\nplt.plot([counter])") == (
         "counter = 0\n\ncounter += 1\nplt.plot([counter])"
