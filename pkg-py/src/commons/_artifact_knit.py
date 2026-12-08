@@ -118,11 +118,12 @@ def _as_pandas(value, pandas):
     # selection moved them, and a selection may also leave them out, so
     # each index name present takes the last column with that name.
     metadata = table.schema.pandas_metadata or {}
+    names = table.column_names
     positions = list(range(table.num_columns))
     for name in metadata.get("index_columns", []):
         if not isinstance(name, str):
             continue
-        found = [i for i in positions if table.column_names[i] == name]
+        found = [i for i in positions if names[i] == name]
         if found:
             positions.remove(found[-1])
     if frame.shape[1] == table.num_columns:
