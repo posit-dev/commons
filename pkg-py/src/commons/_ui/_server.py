@@ -166,12 +166,16 @@ def artifact_select_event(artifact: Artifact) -> dict[str, Any]:
     Empty strings rather than None, which the view would read as set.
     """
     failure = artifact.errors[0] if artifact.errors and not artifact.html else ""
+    # A version still rendering has sent only the pieces that changed, so
+    # the view needs all of them from the run rather than the last version's.
+    run = artifact.run
+    pieces = run.html() if artifact.status != "ready" and run else artifact.html
     return {
         "type": "select",
         "id": artifact.id,
         "title": artifact.title,
-        "pieces": [{"index": i, "html": h} for i, h in enumerate(artifact.html)],
-        "count": len(artifact.html),
+        "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
+        "count": len(pieces),
         "status": artifact.status,
         "error": failure,
         "thumbnail": artifact.thumbnail or "",
