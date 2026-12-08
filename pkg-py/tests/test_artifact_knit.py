@@ -86,7 +86,7 @@ def quick_worker(**kwargs: Any) -> Worker:
 
 
 def knit(
-    source: str, commons: Commons | None = None, recorder: Recorder | None = None
+    source: str, commons: Any = None, recorder: Recorder | None = None
 ) -> KnitOutcome:
     run = ArtifactRun(
         "report",
@@ -183,6 +183,25 @@ def test_an_integer_column_with_nulls_reaches_pandas_exactly(
 
     assert outcome.errors == []
     assert "9007199254740993" in "\n".join(outcome.html)
+
+
+@needs_worker
+def test_a_pandas_table_reaches_the_document_with_its_index_and_exact_integers() -> (
+    None
+):
+    frame = pd.DataFrame(
+        {"n": pd.Series([9007199254740993, None], dtype=object), "m": [1, None]}
+    ).set_axis([10, 11])
+    outcome = knit(
+        "```{python}\nt = commons.metrics(['n'])\n"
+        "print(t['n'].tolist(), t['m'].tolist(), t.index.tolist())\n```\n",
+        _ValueCommons(frame),
+    )
+
+    assert outcome.errors == []
+    assert "[9007199254740993, &lt;NA&gt;] [1.0, nan] [10, 11]" in "\n".join(
+        outcome.html
+    )
 
 
 @needs_worker
@@ -391,7 +410,7 @@ def test_a_measures_styled_table_reaches_documents_as_its_data(tmp_path: Path) -
         semantic_layer=semantic_layer(styled),
     )
     value = resolve_artifact_input(commons, "measure", {"name": "styled"})
-    assert list(value["n"]) == [1, 2]
+    assert value.column("n").to_pylist() == [1, 2]
 
 
 def test_a_long_double_a_float_would_round_is_refused() -> None:
@@ -478,7 +497,7 @@ def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
         semantic_layer=semantic_layer(plotted),
     )
     value = resolve_artifact_input(commons, "measure", {"name": "plotted"})
-    assert list(value["n"]) == [1, 2]
+    assert value.column("n").to_pylist() == [1, 2]
 
 
 class _ValueCommons:
