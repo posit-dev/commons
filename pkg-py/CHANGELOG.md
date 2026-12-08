@@ -10,7 +10,7 @@ All notable changes to the Python package. Each release has a section. Changes t
 
 ### New features
 
-- A `Commons` object can be used from code, without a model. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, `run_sql()` runs your own query, and `context()` and `describe()` return text. The query methods return a `pyarrow.Table`. Print the object to see what it offers ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
+- A `Commons` object can be used from code, without a model. `search()` finds measures, governed metrics, and trusted queries. `measure()` runs a measure and returns its value. `metrics()` and `calculation()` run governed metrics and trusted queries, and `run_sql()` runs your own query; these three return a `pyarrow.Table`. `context()` and `describe()` return text. Print the object to see what it offers ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
 - `Agent(mode="trusted only")` makes an agent that answers only with trusted calculations. It has no `run_sql` or `run_python`, shows no provenance markers, and starts no Python process, so it also works on a host that cannot sandbox one ([posit-dev/commons#407](https://github.com/posit-dev/commons/issues/407)).
 
 ### Bug fixes
