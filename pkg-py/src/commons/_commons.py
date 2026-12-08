@@ -315,7 +315,8 @@ def _as_table(rows: list[dict[str, Any]]) -> pa.Table:
     if rows:
         return pa.Table.from_pylist(rows)
     columns = getattr(rows, "columns", [])
-    return pa.table({column: pa.array([], pa.null()) for column in columns})
+    # From arrays, so a repeated column name keeps both columns.
+    return pa.Table.from_arrays([pa.array([], pa.null()) for _ in columns], columns)
 
 
 # ---- where ----------------------------------------------------------------
@@ -416,7 +417,12 @@ def _overview(commons: Commons) -> str:
         for name, record in commons._measures.items()
     ]
     # A model not read yet may hold metrics and trusted queries.
-    n_unread = sum(len(source.semantic_stubs) for source in sources.values())
+    n_unread = sum(
+        1
+        for source in sources.values()
+        for label in source.semantic_stubs
+        if label not in source.semantic_models
+    )
     has = dict(
         zip(
             _RUNNERS,

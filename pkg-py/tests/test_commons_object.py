@@ -193,3 +193,9 @@ def test_instructions_are_read_when_the_commons_is_built(tmp_path: Path) -> None
     assert "  Prefer fiscal-year comparisons." in repr(built)
     agent = Agent(scripted_chat(), commons=built)
     assert "Prefer fiscal-year comparisons." in (agent.system_prompt or "")
+
+
+def test_an_empty_result_keeps_a_repeated_column(sales_commons: Commons) -> None:
+    result = sales_commons.run_sql("SELECT 1 AS x, 2 AS x FROM sales WHERE 1 = 0")
+
+    assert result.column_names == ["x", "x"]
