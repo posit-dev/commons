@@ -42,7 +42,7 @@ provenance_aside <- function(tag) {
   }
   icon <- commons_icon_url(entry$icon)
   sprintf(
-    '<shiny-aside label="%s"%s>%s</shiny-aside>',
+    '\n\n<shiny-aside label="%s"%s>%s</shiny-aside>',
     escape_attr(entry$label),
     if (is.null(icon)) "" else sprintf(' icon="%s"', escape_attr(icon)),
     paste(entry$body, as.character(provenance_info_control()))

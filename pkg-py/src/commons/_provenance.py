@@ -151,6 +151,6 @@ def provenance_aside(tag: Tag | None) -> str:
     icon = icon_url(display.icon)
     icon_attr = "" if icon is None else f' icon="{escape_attr(icon)}"'
     return (
-        f'<shiny-aside label="{escape_attr(display.label)}"{icon_attr}>'
+        f'\n\n<shiny-aside label="{escape_attr(display.label)}"{icon_attr}>'
         f"{display.body} {_INFO_CONTROL}</shiny-aside>"
     )

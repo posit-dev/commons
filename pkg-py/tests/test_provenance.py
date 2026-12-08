@@ -140,7 +140,8 @@ def test_the_marker_follows_the_shared_fixture(case: dict[str, Any]) -> None:
         return
     assert tag is not None
     display = PROVENANCE_DISPLAY[tag]
-    assert aside.startswith(f'<shiny-aside label="{display.label}">')
+    leading = SPEC["provenance_aside"]["leading"]
+    assert aside.startswith(f'{leading}<shiny-aside label="{display.label}">')
     assert display.body in aside
 
 
