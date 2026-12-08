@@ -95,7 +95,9 @@ async def test_a_streamed_document_with_errors_goes_back_to_the_model(
     chunks = await collect(await agent.stream_async("Write a report."))
     shown = "".join(c for c in chunks if isinstance(c, str))
 
-    assert '<commons-artifact-link artifact="sales">Sales</commons-artifact-link>' in shown
+    assert (
+        '<commons-artifact-link artifact="sales">Sales</commons-artifact-link>' in shown
+    )
     assert "undefined_name" not in shown
     assert "Fixed." in shown
     # The hidden turn carried the errors, and the user never saw them.
@@ -148,7 +150,9 @@ async def test_an_unclosed_document_is_reported_to_the_model(
     agent = Agent(client, sales_commons)
 
     shown = "".join(
-        c for c in await collect(await agent.stream_async("Notes?")) if isinstance(c, str)
+        c
+        for c in await collect(await agent.stream_async("Notes?"))
+        if isinstance(c, str)
     )
 
     assert "Never closed" not in shown
@@ -224,5 +228,35 @@ def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> Non
 
     assert not isinstance(committed, str)
     outcome = committed.rendered.result(timeout=60)
-    assert outcome.errors[-1].startswith("The version could not be written:")
+    # The model can't fix the disk, so this is no error in the document.
+    assert outcome.errors == []
+    assert outcome.write_error
     store.close()
+
+
+def test_chat_names_each_versions_own_report(
+    sales_commons: Commons, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = CLEAN.replace("SELECT *", "SELECT revenue")
+    client = scripted_chat([text(CLEAN + "\n\n" + second)])
+    agent = Agent(client, sales_commons)
+
+    agent.chat("Write a report twice.", echo="text")
+
+    printed = capsys.readouterr().out
+    assert "sales/v1/report.html" in printed
+    assert "sales/v2/report.html" in printed
+
+
+def test_chat_says_when_a_document_could_not_be_written(
+    sales_commons: Commons, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = scripted_chat([text(CLEAN)])
+    agent = Agent(client, sales_commons)
+    (store_of(agent).root / "sales").write_text("in the way")
+
+    with pytest.warns(UserWarning, match="could not be written"):
+        agent.chat("Write a report.", echo="text")
+
+    # No report exists to point to.
+    assert "report.html" not in capsys.readouterr().out
