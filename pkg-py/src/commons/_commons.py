@@ -124,9 +124,11 @@ class Commons:
         self._semantic_layer = semantic_layer
         self._measures: Mapping[str, Measure] = semantic_layer.measures
         self._has_context_layer = context_layer is not None
-        self._context_layer = augment_context_layer(context_layer, sources.values())
+        self._own_context_layer = context_layer
+        self._augmented: tuple[tuple[Any, ...], ContextLayer | None] | None = None
         self._definitions: Registry = build_registry(sources)
-        self._instructions = instructions
+        # Read now, so the text cannot change or vanish before an agent uses it.
+        self._instructions = read_instructions(instructions)
         # The injectables side stays here because it is the only part that
         # knows what a DataSource is: a measure asks for a source by name and
         # receives whatever that source is queried through.
@@ -138,6 +140,24 @@ class Commons:
         return _overview(self)
 
     # ---- methods --------------------------------------------------------
+
+    @property
+    def _context_layer(self) -> ContextLayer | None:
+        """The context layer with each source's prose, as the sources are now.
+
+        A warehouse's semantic models can load after construction, and each
+        adds retrieval text, so the layer is rebuilt when that set changes.
+        """
+        loaded = tuple(
+            (name, tuple(source.semantic_models))
+            for name, source in self._sources.items()
+        )
+        if self._augmented is None or self._augmented[0] != loaded:
+            layer = augment_context_layer(
+                self._own_context_layer, self._sources.values()
+            )
+            self._augmented = (loaded, layer)
+        return self._augmented[1]
 
     def search(self, query: str) -> str:
         """Search trusted calculations, and say how to run each one found."""
@@ -167,7 +187,13 @@ class Commons:
             if source is not None:
                 source.ensure_loaded()
         value = record.func(**args, **injected)
-        return value.value if isinstance(value, ContentToolResult) else value
+        if not isinstance(value, ContentToolResult):
+            return value
+        if value.error is not None:
+            raise RuntimeError(
+                f"Measure {name!r} reported an error: {value.error}"
+            ) from (value.error if isinstance(value.error, BaseException) else None)
+        return value.value
 
     def metrics(
         self,
@@ -191,7 +217,7 @@ class Commons:
             arguments,
             methods=True,
         )
-        return pa.Table.from_pylist(run.rows)
+        return _as_table(run.rows)
 
     def calculation(
         self,
@@ -202,13 +228,14 @@ class Commons:
         """Run an exact trusted query."""
         label, _ = self._source(source)
         rows, _, _ = run_calculation(self._sources, label, name, arguments)
-        return pa.Table.from_pylist(rows)
+        return _as_table(rows)
 
     def context(self, query: str) -> str:
         """Search trusted context."""
-        if self._context_layer is None:
+        layer = self._context_layer
+        if layer is None:
             return "No context layer is configured."
-        hits = self._context_layer.search(query)
+        hits = layer.search(query)
         return "\n\n---\n\n".join(hits) if hits else f'No context found for "{query}".'
 
     def describe(self, table: str, source: str | None = None) -> str:
@@ -226,7 +253,7 @@ class Commons:
         expanded, _ = expand_tokens(query, self._definitions.for_source(label))
         # query() checks too; this attributes a refusal to run_sql().
         check_query(expanded, dialect=resolved.backend.dialect())
-        return pa.Table.from_pylist(resolved.query(expanded))
+        return _as_table(resolved.query(expanded))
 
     # ---- internals ------------------------------------------------------
 
@@ -281,6 +308,14 @@ def _legacy_agent(
         instructions=instructions,
     )
     return Agent(client, commons=commons, **agent_options)
+
+
+def _as_table(rows: list[dict[str, Any]]) -> pa.Table:
+    """Rows as an Arrow table, keeping the result's columns when it has no rows."""
+    if rows:
+        return pa.Table.from_pylist(rows)
+    columns = getattr(rows, "columns", [])
+    return pa.table({column: pa.array([], pa.null()) for column in columns})
 
 
 # ---- where ----------------------------------------------------------------
@@ -380,8 +415,17 @@ def _overview(commons: Commons) -> str:
         f"  - {name}: {record.description}"
         for name, record in commons._measures.items()
     ]
+    # A model not read yet may hold metrics and trusted queries.
+    n_unread = sum(len(source.semantic_stubs) for source in sources.values())
     has = dict(
-        zip(_RUNNERS, (bool(measures), n_metrics > 0, bool(semantic.calculations)))
+        zip(
+            _RUNNERS,
+            (
+                bool(measures),
+                n_metrics > 0 or n_unread > 0,
+                bool(semantic.calculations) or n_unread > 0,
+            ),
+        )
     )
     runners = [name for name in _RUNNERS if has[name]]
     has_context = commons._context_layer is not None
@@ -405,9 +449,13 @@ def _overview(commons: Commons) -> str:
             f"Exact trusted queries: {len(semantic.calculations)}. "
             "Find them with `.search()`."
         )
+    if n_unread:
+        lines.append(
+            f"Semantic models not read yet: {n_unread}. Find them with `.search()`."
+        )
     if commons._has_context_layer:
         lines.append("Business context is available.")
-    instructions = read_instructions(commons._instructions)
+    instructions = commons._instructions
     if instructions:
         lines += ["Instructions:", textwrap.indent(instructions, "  ")]
     lines += ["Methods:", *_method_signatures(hidden)]

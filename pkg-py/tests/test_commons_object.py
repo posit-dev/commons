@@ -13,6 +13,7 @@ from typing import Annotated, Any
 import pandas as pd
 import pyarrow as pa
 import pytest
+from chatlas import ContentToolResult
 from pydantic import Field
 
 from commons import (
@@ -161,3 +162,34 @@ def test_the_old_call_still_builds_an_agent_with_a_warning() -> None:
 def test_commons_takes_keyword_arguments_only() -> None:
     with pytest.raises(TypeError):
         Commons(data_source(sales=sales()))  # type: ignore[misc]
+
+
+def test_an_empty_result_keeps_its_columns(sales_commons: Commons) -> None:
+    result = sales_commons.run_sql("SELECT region, revenue FROM sales WHERE 1 = 0")
+
+    assert result.num_rows == 0
+    assert result.column_names == ["region", "revenue"]
+
+
+def test_a_measure_that_reports_an_error_raises() -> None:
+    @measure(description="A measure that fails.")
+    def broken() -> ContentToolResult:
+        return ContentToolResult(value=None, error=ValueError("warehouse is down"))
+
+    failing = Commons(
+        data_sources=data_source(sales=sales()), semantic_layer=semantic_layer(broken)
+    )
+
+    with pytest.raises(RuntimeError, match="warehouse is down"):
+        failing.measure("broken")
+
+
+def test_instructions_are_read_when_the_commons_is_built(tmp_path: Path) -> None:
+    path = tmp_path / "instructions.md"
+    path.write_text("Prefer fiscal-year comparisons.\n", encoding="utf-8")
+    built = Commons(data_sources=data_source(sales=sales()), instructions=str(path))
+    path.unlink()
+
+    assert "  Prefer fiscal-year comparisons." in repr(built)
+    agent = Agent(scripted_chat(), commons=built)
+    assert "Prefer fiscal-year comparisons." in (agent.system_prompt or "")

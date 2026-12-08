@@ -9,7 +9,7 @@ are DuckDB-specific and gain nothing from it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
 import duckdb
@@ -20,7 +20,15 @@ from ._duckdb import quote_identifier
 if TYPE_CHECKING:
     from ._data_source import TableId
 
-__all__ = ["Backend", "DuckDBBackend", "EngineBackend"]
+__all__ = ["Backend", "DuckDBBackend", "EngineBackend", "Rows"]
+
+
+class Rows(list[dict[str, Any]]):
+    """Result rows that keep the result's column names, even with no rows."""
+
+    def __init__(self, rows: Iterable[dict[str, Any]], columns: Iterable[str]):
+        super().__init__(rows)
+        self.columns = list(columns)
 
 
 class Backend(Protocol):
@@ -71,7 +79,7 @@ class DuckDBBackend:
         if cursor.description is None:
             return []
         columns = [column[0] for column in cursor.description]
-        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        return Rows((dict(zip(columns, row)) for row in cursor.fetchall()), columns)
 
     def list_tables(self) -> list[str]:
         rows = self._con.execute(
@@ -157,7 +165,8 @@ def _databricks_rows(
             cursor.execute(sql)
         if cursor.description is None:
             return []
-        return cursor.fetchall_arrow().to_pylist()
+        columns = [column[0] for column in cursor.description]
+        return Rows(cursor.fetchall_arrow().to_pylist(), columns)
     finally:
         cursor.close()
 
@@ -179,7 +188,9 @@ class EngineBackend:
             result = connection.execute(
                 sqlalchemy.text(escape_colons(sql, params)), dict(params or {})
             )
-            return [dict(row) for row in result.mappings()]
+            if not result.returns_rows:
+                return []
+            return Rows((dict(row) for row in result.mappings()), result.keys())
 
     def list_tables(self) -> list[str]:
         return list(sqlalchemy.inspect(self._engine).get_table_names())

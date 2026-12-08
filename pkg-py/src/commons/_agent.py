@@ -36,7 +36,6 @@ from ._execution._thread import WorkerThread
 from ._handles import HandleStore
 from ._prompt import (
     EXECUTION_TOOL,
-    read_instructions,
     render_system_prompt,
     system_prompt_data,
     system_prompt_template,
@@ -561,7 +560,7 @@ def _system_prompt(
     data = system_prompt_data(
         sources,
         definitions,
-        instructions=read_instructions(instructions),
+        instructions=instructions,
         tools=[tool.name for tool in tools],
         model=model,
     )
