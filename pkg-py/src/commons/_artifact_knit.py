@@ -854,9 +854,10 @@ class ArtifactRun:
             self.close()
             with self._lock:
                 self._emit()
-                outcome.set_result(
-                    KnitOutcome(html=list(self._sent), errors=self._errors())
-                )
+                result = KnitOutcome(html=list(self._sent), errors=self._errors())
+            # Outside the lock: the store's callbacks take its own lock, which
+            # is held while it reads this run.
+            outcome.set_result(result)
 
         if tail is None:
             settle()
@@ -916,12 +917,18 @@ class ArtifactRun:
             settled.set_result(None)
 
         def start(_: Any = None) -> None:
+            future = None
             with self._lock:
-                if self.cancelled or self._units[i] is not unit:
-                    finish(None)
-                    return
-                thread = self._ensure_thread()
-                future = thread.schedule(lambda worker: self._run_unit(worker, unit))
+                skipped = self.cancelled or self._units[i] is not unit
+                if not skipped:
+                    thread = self._ensure_thread()
+                    future = thread.schedule(
+                        lambda worker: self._run_unit(worker, unit)
+                    )
+            # Settling runs callbacks, so it happens outside the lock.
+            if skipped:
+                finish(None)
+                return
             if future is None:
                 finish(_unit_failure("the document's session is closed."))
                 return

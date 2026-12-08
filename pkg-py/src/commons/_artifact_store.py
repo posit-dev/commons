@@ -357,11 +357,12 @@ class ArtifactStore:
             if isinstance(committed, str):
                 if stream is not None and self._give_back_view(id, stream, committed):
                     # The snapshot replaced the view's notice, so say it again,
-                    # with any other reason the version has one.
+                    # with any other reason the version has one. Under the lock,
+                    # so a version settling meanwhile sends its status after.
                     with self._lock:
                         artifact = self.artifacts.get(id)
                         notice = artifact_failure(artifact) if artifact else committed
-                    self.notify({"type": "rejected", "id": id, "error": notice})
+                        self.notify({"type": "rejected", "id": id, "error": notice})
                 self.remind(rejected_reminder(id, committed))
                 return ""
             self._watch_streamed(id, run, committed)
