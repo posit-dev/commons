@@ -15,10 +15,12 @@ import pytest
 
 from commons._connect_share import (
     ShareError,
-    app_access,
     app_info,
-    app_people,
+    grant,
+    permissions,
+    revoke,
     search_principals,
+    set_access,
     share_audience,
     share_deploy,
     share_open,
@@ -137,9 +139,11 @@ def test_a_deploy_is_awaited_past_the_moment_its_task_is_unknown(
     opened = share_open("session-token", "publisher", "Orders")
     connect.unknown_polls = 2
 
-    share_deploy(opened.visitor, opened.content["guid"], archive())
+    bundle = archive()
 
-    assert connect.bundles == [archive()]
+    share_deploy(opened.visitor, opened.content["guid"], bundle)
+
+    assert connect.bundles == [bundle]
     assert [r for r in connect.requests if r.startswith("GET tasks/")] == [
         "GET tasks/task1"
     ] * 3
@@ -169,33 +173,6 @@ def test_people_search_lists_users_and_groups_together(
     ]
 
 
-def test_an_apps_audience_is_its_owner_its_people_and_its_groups_members(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    connect = share_connect(monkeypatch)
-    connect.groups = {"g1": {"guid": "g1", "name": "Bird team"}}
-    connect.members = {"g1": ["ada", "bob"]}
-    connect.permissions["app"].append(
-        {"id": "app-p2", "principal_guid": "g1", "principal_type": "group"}
-    )
-    opened = share_open("session-token", "publisher", "Orders")
-
-    access = app_access(opened.visitor)
-    people = app_people(opened.visitor, access)
-
-    assert access["access_type"] == "acl"
-    assert people is not None
-    assert [p["guid"] for p in people] == ["bob", "g1", "ada", "olive"]
-
-
-def test_an_app_open_to_everyone_offers_anyone(monkeypatch: pytest.MonkeyPatch) -> None:
-    connect = share_connect(monkeypatch)
-    connect.content["app"]["access_type"] = "logged_in"
-    opened = share_open("session-token", "publisher", "Orders")
-
-    assert app_people(opened.visitor, app_access(opened.visitor)) is None
-
-
 def test_the_app_names_itself_on_shared_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     share_connect(monkeypatch)
 
@@ -203,3 +180,28 @@ def test_the_app_names_itself_on_shared_pages(monkeypatch: pytest.MonkeyPatch) -
         "url": "https://connect.example.com/birds/",
         "title": "Bird explorer",
     }
+
+
+def test_access_changes_reach_the_copy_as_viewer_grants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.groups = {"g1": {"guid": "g1", "name": "Bird team"}}
+    opened = share_open("session-token", "publisher", "Orders")
+    guid = opened.content["guid"]
+
+    bob = grant(opened.visitor, guid, "bob", "user")
+    grant(opened.visitor, guid, "g1", "group")
+    set_access(opened.visitor, guid, "logged_in")
+
+    assert [
+        (p["principal_guid"], p["principal_type"], p["role"])
+        for p in permissions(opened.visitor, guid)
+    ] == [
+        ("bob", "user", "viewer"),
+        ("g1", "group", "viewer"),
+    ]
+    assert connect.content[guid]["access_type"] == "logged_in"
+
+    revoke(opened.visitor, guid, bob["id"])
+    assert connect.viewers(guid) == ["g1"]

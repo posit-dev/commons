@@ -110,6 +110,13 @@ class ShareConnect:
             return "olive"
         return key.removeprefix("visitor-key-")
 
+    def can_see(self, request: httpx.Request, guid: str) -> bool:
+        """Whether the caller owns ``guid`` or is on its list."""
+        caller = self.caller(request)
+        return caller == self.content[guid]["owner_guid"] or caller in self.viewers(
+            guid
+        )
+
     def respond(self, request: httpx.Request) -> httpx.Response:
         method = request.method
         path = request.url.path.removeprefix("/__api__/v1/")
@@ -154,6 +161,8 @@ class ShareConnect:
         if path == "user":
             return httpx.Response(200, json=self.users[self.caller(request)])
         if parts[0] == "users" and len(parts) == 2:
+            if parts[1] not in self.users:
+                return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json=self.users[parts[1]])
         if path == "users":
             prefix = request.url.params["prefix"].lower()
@@ -166,6 +175,8 @@ class ShareConnect:
             ]
             return httpx.Response(200, json={"results": found})
         if parts[0] == "groups" and len(parts) == 2:
+            if parts[1] not in self.groups:
+                return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json=self.groups[parts[1]])
         if parts[0] == "groups" and parts[2:] == ["members"]:
             members = [self.users[g] for g in self.members.get(parts[1], [])]
@@ -191,6 +202,8 @@ class ShareConnect:
             return httpx.Response(404, json={"error": "not found"})
 
         guid = parts[1]
+        if not self.can_see(request, guid):
+            return httpx.Response(403, json={"error": "forbidden"})
         if len(parts) == 2:
             if method == "DELETE":
                 del self.content[guid]
@@ -209,6 +222,7 @@ class ShareConnect:
                     "id": self.next_id("p"),
                     "principal_guid": body["principal_guid"],
                     "principal_type": body["principal_type"],
+                    "role": body["role"],
                 }
                 self.permissions[guid].append(permission)
                 return httpx.Response(200, json=permission)
