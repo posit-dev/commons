@@ -174,3 +174,62 @@ def test_the_drawer_view_has_a_place_for_each_part() -> None:
     assert html.startswith('<commons-artifact-view view="chat">')
     for part in ("status", "notice", "body"):
         assert f"commons-artifact-{part}" in html
+
+
+class _RecordingSession(IdleSession):
+    """An idle session that keeps the custom messages sent to the page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[tuple[str, Any]] = []
+
+    async def send_custom_message(self, type: str, message: Any) -> None:
+        self.messages.append((type, message))
+
+
+async def test_document_events_reach_the_drawer_in_order() -> None:
+    import asyncio
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    listener = store.listener
+    assert listener is not None
+
+    # Events come from a document's own thread, so they go through the loop.
+    await asyncio.to_thread(listener, {"type": "status", "id": "a", "status": "x"})
+    await asyncio.to_thread(listener, {"type": "thumbnail", "id": "a", "src": ""})
+    for _ in range(20):
+        if len(session.messages) == 2:
+            break
+        await asyncio.sleep(0.01)
+
+    sent = [(t, m["type"], m["view"]) for t, m in session.messages]
+    assert sent == [
+        ("commons-artifact", "status", session.ns("chat")),
+        ("commons-artifact", "thumbnail", session.ns("chat")),
+    ]
+
+
+def test_opening_a_document_still_rendering_shows_the_new_version() -> None:
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    run = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    run.update("New text.", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], run=run)
+    artifact.status = "running"
+
+    event = artifact_select_event(artifact)
+
+    # The view gets every piece of the version on its way, which the old
+    # version's HTML would leave stale.
+    assert any("New text." in p["html"] for p in event["pieces"])
+    assert not any("Old text." in p["html"] for p in event["pieces"])
+    run.cancel()
