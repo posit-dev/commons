@@ -7,6 +7,9 @@ file. ``pkg-r/R/citation-scan.R`` implements the same contract for R.
 Reserved markup is anything the display layer treats as trusted: a
 ``<citation>`` block, which becomes an aside only once its quote
 verifies, and a ``<shiny-aside>``, which the model must never be able to author.
+An ``<artifact>`` element is a document the model writes: its body goes to an
+artifact handler instead of the chat, as ``tests/shared/artifact-scan.json``
+pins.
 Output cannot depend on where a chunk boundary falls, so text that could still
 grow into a reserved tag is held back until the next chunk decides it.
 """
@@ -14,9 +17,9 @@ grow into a reserved tag is held back until the next chunk decides it.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from ._citations import (
     CitationDecision,
@@ -26,7 +29,7 @@ from ._citations import (
     parse_commons_citation,
 )
 
-__all__ = ["CitationScanner"]
+__all__ = ["ArtifactHandler", "CitationScanner", "parse_artifact_attributes"]
 
 CITATION_OPEN = "<citation>"
 CITATION_CLOSE = "</citation>"
@@ -34,19 +37,40 @@ CITATION_CLOSE = "</citation>"
 ASIDE_OPEN = "<shiny-aside"
 ASIDE_CLOSE = "</shiny-aside>"
 
+# An open tag with attributes and a bare one are separate literals, so neither
+# matches a longer element name such as the chip's.
+ARTIFACT_OPEN = "<artifact "
+ARTIFACT_OPEN_BARE = "<artifact>"
+ARTIFACT_CLOSE = "</artifact>"
+ARTIFACT_HEADER_CAP = 1024
+ARTIFACT_BODY_CAP = 200_000
+
 # A body this large is a runaway rather than a citation. Past it the element is
 # abandoned, which is what keeps an unclosed tag from buffering without limit.
 ELEMENT_BODY_CAP = 16384
 
-_Mode = Literal["text", "citation", "discard"]
-_Action = Literal["citation", "aside", "drop", "close"]
+# Receives each artifact event as it streams: `open`, `delta`, `close`, or
+# `error`. Whatever it returns for `close` takes the element's place in the
+# projected text.
+ArtifactHandler = Callable[[dict[str, Any]], str | None]
+
+_Mode = Literal["text", "citation", "discard", "artifact_header", "artifact"]
+_Action = Literal["citation", "aside", "artifact", "drop", "close"]
 
 # Matched as patterns rather than by lowercasing the buffer, as R does: Python's
 # str.lower() can change a string's length, which would shift every position that
 # follows, while R's tolower() preserves it.
 _LITERALS = {
     literal: re.compile(re.escape(literal), re.IGNORECASE)
-    for literal in (CITATION_OPEN, CITATION_CLOSE, ASIDE_OPEN, ASIDE_CLOSE)
+    for literal in (
+        CITATION_OPEN,
+        CITATION_CLOSE,
+        ASIDE_OPEN,
+        ASIDE_CLOSE,
+        ARTIFACT_OPEN,
+        ARTIFACT_OPEN_BARE,
+        ARTIFACT_CLOSE,
+    )
 }
 _PREFIXES = {
     literal: [
@@ -55,14 +79,46 @@ _PREFIXES = {
     ]
     for literal in _LITERALS
 }
-# The opening tag only counts at the start of a line, so prose that mentions it
-# mid-sentence survives.
-_CITATION_OPEN_AFTER_NEWLINE = re.compile(
-    r"(?<=\n)" + re.escape(CITATION_OPEN), re.IGNORECASE
-)
-_CITATION_OPEN_AT_LINE_START = re.compile(
-    r"(?:^|(?<=\n))" + re.escape(CITATION_OPEN), re.IGNORECASE
-)
+# An opening tag only counts at the start of a line, so prose that mentions it
+# mid-sentence survives. Each literal has two patterns: one for a buffer that
+# starts mid-line and one for a buffer that starts a line.
+_ANCHORED = {
+    literal: (
+        re.compile(r"(?<=\n)" + re.escape(literal), re.IGNORECASE),
+        re.compile(r"(?:^|(?<=\n))" + re.escape(literal), re.IGNORECASE),
+    )
+    for literal in (CITATION_OPEN, ARTIFACT_OPEN, ARTIFACT_OPEN_BARE)
+}
+_ATTRIBUTE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*)[ \t]*=[ \t]*(\"[^\"]*\"|'[^']*')")
+_ARTIFACT_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+def parse_artifact_attributes(header: str) -> dict[str, str] | None:
+    """The id and title in an artifact's open tag, or None when it is malformed.
+
+    The header is quoted attributes only. An id is required and names a
+    directory, so it is a lowercase slug; the title defaults to it.
+    """
+    if _ATTRIBUTE.sub("", header).strip(" \t"):
+        return None
+    attrs = {
+        match.group(1).lower(): match.group(2)[1:-1]
+        for match in _ATTRIBUTE.finditer(header)
+    }
+    artifact_id = attrs.get("id")
+    if not is_artifact_id(artifact_id):
+        return None
+    assert artifact_id is not None
+    title = attrs.get("title", "").strip()
+    return {"id": artifact_id, "title": title or artifact_id}
+
+
+def is_artifact_id(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= 64
+        and _ARTIFACT_ID.fullmatch(value) is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -114,6 +170,7 @@ class CitationScanner:
         corpus: Sequence[CorpusEntry] = (),
         *,
         max_element_bytes: int = ELEMENT_BODY_CAP,
+        on_artifact: ArtifactHandler | None = None,
     ) -> None:
         self._corpus = list(corpus)
         self._cap = max_element_bytes
@@ -123,6 +180,8 @@ class CitationScanner:
         self._discard_close: str | None = None
         self._candidates: list[CitationDecision] = []
         self._out: list[str] = []
+        self._on_artifact = on_artifact
+        self._artifact: dict[str, Any] | None = None
 
     def feed(self, chunk: str) -> str:
         """Consume a stream chunk and return the text safe to emit now."""
@@ -138,6 +197,8 @@ class CitationScanner:
             flushed, self._buffer = self._buffer, ""
             return flushed
         # Incomplete model-authored markup must never reach the display.
+        if self._mode in ("artifact_header", "artifact"):
+            self._fail_artifact("unclosed")
         self._buffer = ""
         self._mode = "text"
         self._discard_close = None
@@ -159,6 +220,10 @@ class CitationScanner:
             return self._step_text()
         if self._mode == "citation":
             return self._step_citation()
+        if self._mode == "artifact_header":
+            return self._step_artifact_header()
+        if self._mode == "artifact":
+            return self._step_artifact()
         return self._step_discard()
 
     def _step_text(self) -> bool:
@@ -174,6 +239,11 @@ class CitationScanner:
                 self._mode = "citation"
             elif event.action == "aside":
                 self._begin_discard(ASIDE_CLOSE)
+            elif event.action == "artifact":
+                self._mode = "artifact_header"
+                # The bare literal has already consumed the header's closing `>`.
+                if literal.lower() == ARTIFACT_OPEN_BARE:
+                    self._buffer = ">" + self._buffer
             else:
                 self._note_line_start(literal)
             return True
@@ -223,20 +293,105 @@ class CitationScanner:
             self._buffer = self._buffer[drop_to:]
         return False
 
+    def _step_artifact_header(self) -> bool:
+        """Parse the open tag's attributes once its `>` arrives."""
+        end = self._buffer.find(">")
+        newline = self._buffer.find("\n")
+        if end == -1:
+            if newline != -1 or len(self._buffer) > ARTIFACT_HEADER_CAP:
+                self._fail_artifact("malformed")
+                self._begin_discard(ARTIFACT_CLOSE)
+                return True
+            return False
+        header = self._buffer[:end]
+        self._buffer = self._buffer[end + 1 :]
+        attrs = parse_artifact_attributes(header)
+        if (
+            (newline != -1 and newline < end)
+            or len(header) > ARTIFACT_HEADER_CAP
+            or attrs is None
+        ):
+            self._fail_artifact("malformed")
+            self._begin_discard(ARTIFACT_CLOSE)
+            return True
+        self._artifact = {**attrs, "body": [], "length": 0}
+        self._notify({"type": "open", "id": attrs["id"], "title": attrs["title"]})
+        self._mode = "artifact"
+        return True
+
+    def _step_artifact(self) -> bool:
+        """Stream the body to the handler, up to the close tag or the holdback."""
+        artifact = self._artifact
+        assert artifact is not None
+        match = _find(ARTIFACT_CLOSE, self._buffer)
+        take = (
+            len(self._buffer) - _held_back(self._buffer, ARTIFACT_CLOSE)
+            if match is None
+            else match.start()
+        )
+        if artifact["length"] + take > ARTIFACT_BODY_CAP:
+            self._fail_artifact("too_long")
+            self._begin_discard(ARTIFACT_CLOSE)
+            return True
+        if take > 0:
+            text = self._buffer[:take]
+            artifact["body"].append(text)
+            artifact["length"] += take
+            self._notify({"type": "delta", "id": artifact["id"], "text": text})
+        if match is None:
+            self._buffer = self._buffer[take:]
+            return False
+        self._buffer = self._buffer[match.end() :]
+        self._emit(
+            self._notify(
+                {
+                    "type": "close",
+                    "id": artifact["id"],
+                    "title": artifact["title"],
+                    "body": "".join(artifact["body"]),
+                }
+            )
+        )
+        self._artifact = None
+        self._mode = "text"
+        self._at_line_start = False
+        return True
+
+    def _notify(self, event: dict[str, Any]) -> str:
+        if self._on_artifact is None:
+            return ""
+        return self._on_artifact(event) or ""
+
+    def _fail_artifact(self, reason: str) -> None:
+        artifact_id = self._artifact["id"] if self._artifact is not None else None
+        self._notify({"type": "error", "id": artifact_id, "reason": reason})
+        self._artifact = None
+
     def _find_text_event(self) -> _Event | None:
         """Find the earliest reserved literal that matters while in text mode."""
-        pattern = (
-            _CITATION_OPEN_AT_LINE_START
-            if self._at_line_start
-            else _CITATION_OPEN_AFTER_NEWLINE
-        )
+        which = 1 if self._at_line_start else 0
         found: list[tuple[re.Match[str] | None, int, _Action]] = [
-            (pattern.search(self._buffer), len(CITATION_OPEN), "citation"),
+            (
+                _ANCHORED[CITATION_OPEN][which].search(self._buffer),
+                len(CITATION_OPEN),
+                "citation",
+            ),
+            (
+                _ANCHORED[ARTIFACT_OPEN][which].search(self._buffer),
+                len(ARTIFACT_OPEN),
+                "artifact",
+            ),
+            (
+                _ANCHORED[ARTIFACT_OPEN_BARE][which].search(self._buffer),
+                len(ARTIFACT_OPEN_BARE),
+                "artifact",
+            ),
             (_find(ASIDE_OPEN, self._buffer), len(ASIDE_OPEN), "aside"),
             # A close tag with no open one is stray markup and is dropped, but
             # it leaves the text around it alone.
             (_find(CITATION_CLOSE, self._buffer), len(CITATION_CLOSE), "drop"),
             (_find(ASIDE_CLOSE, self._buffer), len(ASIDE_CLOSE), "drop"),
+            (_find(ARTIFACT_CLOSE, self._buffer), len(ARTIFACT_CLOSE), "drop"),
         ]
         events = [
             _Event(match.start(), length, action)
@@ -272,7 +427,10 @@ class CitationScanner:
         """Longest buffer tail that could still grow into any reserved literal."""
         return max(
             _held_back(self._buffer, CITATION_OPEN, self._at_line_start),
+            _held_back(self._buffer, ARTIFACT_OPEN, self._at_line_start),
+            _held_back(self._buffer, ARTIFACT_OPEN_BARE, self._at_line_start),
             _held_back(self._buffer, ASIDE_OPEN),
+            _held_back(self._buffer, ARTIFACT_CLOSE),
             _held_back(self._buffer, CITATION_CLOSE),
             _held_back(self._buffer, ASIDE_CLOSE),
         )
