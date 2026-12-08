@@ -314,7 +314,7 @@ def _chunk(code: str) -> _Chunk | None:
         } - definite
         bound = _defs(statement)
         defs |= bound
-        if not isinstance(statement, _BRANCHES):
+        if isinstance(statement, _DEFINITE):
             definite |= bound
         changes |= _changes(statement)
     shares_line = any(
@@ -357,19 +357,21 @@ def _source(code: str, statement: ast.stmt) -> str:
     )
 
 
-# Statements that may skip the names they bind.
-_BRANCHES = (
-    ast.If,
-    ast.For,
-    ast.AsyncFor,
-    ast.While,
-    ast.Try,
-    ast.TryStar,
-    ast.Match,
+# Statements that bind their names on every path. Any other statement may
+# bind a name only in a branch, such as an `if` inside a `with`.
+_DEFINITE = (
+    ast.Assign,
+    ast.AnnAssign,
+    ast.AugAssign,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Expr,
 )
 
-# Methods often called on their own line only to show their result.
+# Methods often called on their own line only to show or write out a value.
 _DISPLAYS = {"head", "tail", "info", "describe", "show", "plot"}
+_OUTPUTS = ("to_", "save", "write")
 
 # Methods that change the list, dict, or set they are called on.
 _MUTATORS = {
@@ -395,7 +397,7 @@ def _changes(statement: ast.stmt) -> set[str]:
     `items.append(1)` or `df.dropna(inplace=True)`. A method call made as a
     statement of its own, such as `values.difference_update(other)`, is taken
     to change its object, since its result is not used, unless it is one that
-    only shows a value, such as `df.head()`.
+    only shows or writes out a value, such as `df.head()` or `df.to_csv(path)`.
     """
     names: set[str] = set()
     stack: list[ast.AST] = [statement]
@@ -411,6 +413,7 @@ def _changes(statement: ast.stmt) -> set[str]:
             and isinstance(node.value, ast.Call)
             and isinstance(node.value.func, ast.Attribute)
             and node.value.func.attr not in _DISPLAYS
+            and not node.value.func.attr.startswith(_OUTPUTS)
         ):
             target = node.value.func.value
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
