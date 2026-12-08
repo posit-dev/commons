@@ -3,9 +3,9 @@ name: "Py: Package checks"
 on:
   push:
     branches: [main]
-    paths: [pkg-py/**, tests/shared/**, .github/workflows/py-check.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/seccomp-32bit-*, .github/workflows/py-check.yaml]
   pull_request:
-    paths: [pkg-py/**, tests/shared/**, .github/workflows/py-check.yaml]
+    paths: [pkg-py/**, tests/shared/**, .github/scripts/seccomp-32bit-*, .github/workflows/py-check.yaml]
   workflow_dispatch:
 
 permissions: read-all
