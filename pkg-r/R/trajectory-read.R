@@ -786,7 +786,7 @@ otlp_attribute_value <- function(value) {
 
 # Matches Connect's own from/to filter: span start time, `from` inclusive,
 # `to` exclusive. Only chat spans are filtered; parent spans must survive
-# regardless, since they carry the conversation ids that group the rest. A
+# regardless, since they record the conversation ids that group the rest. A
 # provider SDK's nested chat span is dropped whatever its time, since the
 # window could leave it without the chat span above it.
 filter_chat_spans <- function(spans, from, to) {
@@ -817,8 +817,9 @@ is_chat_span <- function(span) {
 
 # The chat spans that record a conversation's calls. A chat span below another
 # chat span, with no turn span between them, is a provider SDK's own record of
-# the request the outer span records. It has no conversation id and no
-# messages, so it is left out.
+# the outer span's request, so it is left out. chatlas makes its chat span
+# current only while it sends the request, so nothing else records a chat span
+# below it.
 conversation_chat_spans <- function(spans, index) {
   chat_spans <- Filter(is_chat_span, spans)
   chat_keys <- new.env(hash = TRUE, parent = emptyenv())

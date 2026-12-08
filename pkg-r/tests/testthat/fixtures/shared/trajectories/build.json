@@ -77,6 +77,15 @@
           {"trace": "t1", "span": "chat", "parent": "turn", "chat": true, "conversation": "conv-a", "input": [{"role": "user", "parts": [{"type": "text", "content": "Q1"}]}], "output": [{"role": "assistant", "parts": [{"type": "text", "content": "A1"}]}], "end": "20"}
         ],
         "trajectories": [{"id": "conv-a"}, {"id": "host-conv"}]
+      },
+      {
+        "name": "a chat span below a parent that was not recorded is a conversation",
+        "spans": [
+          {"trace": "t1", "span": "turn", "name": "commons_conversation_turn", "end": "10"},
+          {"trace": "t1", "span": "chat", "parent": "turn", "chat": true, "conversation": "conv-a", "input": [{"role": "user", "parts": [{"type": "text", "content": "Q1"}]}], "output": [{"role": "assistant", "parts": [{"type": "text", "content": "A1"}]}], "end": "10"},
+          {"trace": "t1", "span": "sdk", "parent": "http", "name": "anthropic.messages.create", "attributes": {"gen_ai.operation.name": "chat"}, "end": "9"}
+        ],
+        "trajectories": [{"id": "t1"}, {"id": "conv-a"}]
       }
     ]
   },

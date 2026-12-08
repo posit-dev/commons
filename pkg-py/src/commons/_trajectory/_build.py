@@ -198,8 +198,9 @@ def conversation_chat_spans(
     """The chat spans that record a conversation's calls.
 
     A chat span below another chat span, with no turn span between them, is a
-    provider SDK's own record of the request the outer span records. It has no
-    conversation id and no messages, so it is left out.
+    provider SDK's own record of the outer span's request, so it is left out.
+    chatlas makes its chat span current only while it sends the request, so
+    nothing else records a chat span below it.
     """
     chat_spans = [span for span in spans if is_chat_span(span)]
     keys = {_span_key(span) for span in chat_spans}
