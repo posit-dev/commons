@@ -1,7 +1,7 @@
 ---
 name: commons
 description: >-
-  Build and maintain self-service data agents created with Posit's commons Python package. Use when the user mentions a commons data agent or a project uses commons package APIs such as commons.Commons(), data_source(), semantic_layer(), measure(), context_layer(), or trajectory_read(), including onboarding, commons data dictionaries, trusted-artifact extraction, evaluation, and trajectory-based improvement. Do not use for unrelated data dictionaries, generic AI agents, or common or shared resources.
+  Build and maintain self-service data agents created with Posit's commons Python package. Use when the user mentions a commons data agent or a project uses commons package APIs such as commons.Commons(), commons.Agent(), data_source(), semantic_layer(), measure(), context_layer(), or trajectory_read(), including onboarding, commons data dictionaries, trusted-artifact extraction, evaluation, and trajectory-based improvement. Do not use for unrelated data dictionaries, generic AI agents, or common or shared resources.
 ---
 
 # commons
@@ -31,7 +31,7 @@ A commons agent project follows this on-disk convention. The onboarding, extract
 ```
 my-agent/
 ├── app.py                   # Shiny entry point
-├── agent.py                 # reusable commons.Commons() construction
+├── agent.py                 # reusable commons.Commons() and commons.Agent() construction
 ├── deploy.py                # prewarm the agent and deploy the app
 ├── requirements.txt         # what the deployed app installs
 ├── AGENTS.md                # or the active coding agent's equivalent

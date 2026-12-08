@@ -297,7 +297,7 @@ def _load_skill_description(skills: Mapping[str, Skill]) -> str:
     )
 
 
-def _resolve_source(
+def resolve_source(
     sources: Mapping[str, DataSource], name: str | None
 ) -> tuple[str, DataSource]:
     if not sources:
@@ -577,7 +577,7 @@ def _call_metrics(context: ToolContext, semantic: SemanticRegistry) -> Tool:
         arguments: str = "{}",
         source: str | None = None,
     ) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         return call_metrics(
             context.definitions,
             resolved,
@@ -648,7 +648,7 @@ def _call_calculation(context: ToolContext) -> Tool:
     def call_calculation_tool(
         name: str, arguments: str = "{}", source: str | None = None
     ) -> ContentToolResult:
-        label, _ = _resolve_source(context.sources, source)
+        label, _ = resolve_source(context.sources, source)
         return call_calculation(
             context.sources,
             label,
@@ -684,7 +684,7 @@ def _search_catalog(context: ToolContext) -> Tool:
     def search_catalog(
         query: str, kinds: list[str] | None = None, source: str | None = None
     ) -> ContentToolResult:
-        _, resolved = _resolve_source(context.sources, source)
+        _, resolved = resolve_source(context.sources, source)
         if not catalog_searchable(resolved):
             return tool_result(
                 "This data source does not have a searchable catalog.",
@@ -804,9 +804,9 @@ def _describe_table(context: ToolContext) -> Tool:
     )
 
     def describe_table(table: str, source: str | None = None) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         return tool_result(
-            _describe_table_text(resolved, label, table, context.first_touch),
+            describe_table_text(resolved, label, table, context.first_touch),
             title=TABLE_INSPECTION.settled,
         )
 
@@ -832,7 +832,7 @@ def _describe_table(context: ToolContext) -> Tool:
     )
 
 
-def _describe_table_text(
+def describe_table_text(
     source: DataSource, label: str, table: str, tracker: FirstTouch
 ) -> str:
     check_session(source.backend, source.session)
@@ -926,7 +926,7 @@ def run_sql_description(
 
 def _run_sql(context: ToolContext) -> Tool:
     def run_sql(sql: str, source: str | None = None) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         expanded, applied = expand_tokens(sql, context.definitions.for_source(label))
         rows = resolved.query(expanded)
         body = "\n\n".join(

@@ -218,10 +218,9 @@ def client() -> chatlas.Chat:
     return chatlas.ChatAuto(os.getenv("CHATLAS_CHAT_PROVIDER_MODEL") or DEFAULT_MODEL)
 
 
-def agent() -> commons.Commons:
+def agent() -> commons.Agent:
     """The canopy agent, over all three layers."""
-    return commons.Commons(
-        client=client(),
+    canopy = commons.Commons(
         # Named, because a measure's `warehouse` argument is injected by name.
         data_sources={"warehouse": commons.data_source(stands=stands, surveys=surveys)},
         semantic_layer=commons.semantic_layer(
@@ -229,6 +228,7 @@ def agent() -> commons.Commons:
         ),
         context_layer=commons.context_layer(files=[shared_notes_file()]),
     )
+    return commons.Agent(client(), commons=canopy)
 
 
 QUESTIONS = [

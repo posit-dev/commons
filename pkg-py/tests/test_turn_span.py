@@ -23,8 +23,9 @@ from chatlas import Chat
 from chatlas.types import Content
 from opentelemetry import trace
 
-from commons._agent import Commons
+from commons._agent import Agent
 from commons._tracing import TURN_SPAN, USER_ATTRIBUTE, trajectory_user
+from tests._agents import new_agent
 
 from ._agents import agent_over, collect, logging_agent_over, sales
 from ._provider import ScriptedProvider, text
@@ -89,7 +90,7 @@ def context_errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
 
 
 async def test_a_turns_chat_spans_descend_from_the_turn_span(
-    logging_agent: Commons, spans: Any
+    logging_agent: Agent, spans: Any
 ) -> None:
     await collect(logging_agent, "one")
     (turn,) = spans(TURN["span"])
@@ -99,13 +100,13 @@ async def test_a_turns_chat_spans_descend_from_the_turn_span(
     assert dict(turn.attributes) == {}
 
 
-async def test_each_turn_is_its_own_trace(logging_agent: Commons, spans: Any) -> None:
+async def test_each_turn_is_its_own_trace(logging_agent: Agent, spans: Any) -> None:
     await collect(logging_agent, "one")
     await collect(logging_agent, "two")
     assert len({s.context.trace_id for s in spans(TURN["span"])}) == 2
 
 
-def test_a_synchronous_chat_is_a_turn_too(logging_agent: Commons, spans: Any) -> None:
+def test_a_synchronous_chat_is_a_turn_too(logging_agent: Agent, spans: Any) -> None:
     logging_agent.chat("one", echo="none")
     (turn,) = spans(TURN["span"])
     (invoke,) = spans("invoke_agent")
@@ -124,7 +125,7 @@ async def test_three_concurrent_conversations_stay_apart(
 ) -> None:
     agents = [logging_agent_over(source, conversation_id=f"c{i}") for i in range(3)]
 
-    async def talk(agent: Commons) -> None:
+    async def talk(agent: Agent) -> None:
         for prompt in ("one", "two"):
             async for _ in await agent.stream_async(prompt):
                 await asyncio.sleep(0)  # let the other conversations run
@@ -199,7 +200,7 @@ async def test_a_provider_error_partway_still_ends_the_turn_span(
     source: Any, logging_live: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     client = Chat(provider=DroppingProvider([text("First. ", "Second.")]))
-    agent = Commons(client, source, log=True)
+    agent = new_agent(client, source, log=True)
     assert agent._tracing
     with pytest.raises(ProviderDown):
         await collect(agent, "one")
@@ -208,7 +209,7 @@ async def test_a_provider_error_partway_still_ends_the_turn_span(
 
 
 async def test_the_session_user_is_recorded_when_the_turn_starts(
-    logging_agent: Commons, spans: Any
+    logging_agent: Agent, spans: Any
 ) -> None:
     pytest.importorskip("shiny")
     from shiny.session import session_context
@@ -226,7 +227,7 @@ async def test_the_session_user_is_recorded_when_the_turn_starts(
 
 
 def test_a_synchronous_chat_records_the_session_user(
-    logging_agent: Commons, spans: Any
+    logging_agent: Agent, spans: Any
 ) -> None:
     pytest.importorskip("shiny")
     from shiny.session import session_context

@@ -1,0 +1,44 @@
+{
+  "description": "How the commons object's metrics method reads a `where` string. A string is one or more `column op value` conditions joined by AND, case-insensitive. A column may be double-quoted. A value is a number or a single-quoted string, where a doubled quote is one quote. `<>` reads as `!=`. A quoted value stays a string with `quoted` true, so `'001'` is not the number 1; an unquoted number keeps its text with `quoted` false. Anything else is an error.",
+  "parse": [
+    {
+      "name": "one quoted condition",
+      "where": "region = 'EMEA'",
+      "triples": [{"column": "region", "op": "=", "value": "EMEA", "quoted": true}]
+    },
+    {
+      "name": "two conditions joined by and",
+      "where": "region = 'EMEA' and revenue > 0",
+      "triples": [
+        {"column": "region", "op": "=", "value": "EMEA", "quoted": true},
+        {"column": "revenue", "op": ">", "value": "0", "quoted": false}
+      ]
+    },
+    {
+      "name": "a double-quoted column and upper-case AND",
+      "where": "\"region\" = 'EMEA' AND revenue >= -1.5",
+      "triples": [
+        {"column": "region", "op": "=", "value": "EMEA", "quoted": true},
+        {"column": "revenue", "op": ">=", "value": "-1.5", "quoted": false}
+      ]
+    },
+    {
+      "name": "a doubled quote and <>",
+      "where": "name <> 'O''Brien'",
+      "triples": [{"column": "name", "op": "!=", "value": "O'Brien", "quoted": true}]
+    },
+    {
+      "name": "a quoted number stays a string",
+      "where": "  region='001'  ",
+      "triples": [{"column": "region", "op": "=", "value": "001", "quoted": true}]
+    }
+  ],
+  "invalid": [
+    {"name": "a trailing and", "where": "a = 1 AND "},
+    {"name": "and with no space before it", "where": "a = 1AND b = 2"},
+    {"name": "an unclosed column quote", "where": "\"a = 1"},
+    {"name": "a stray column quote", "where": "a\" = 1"},
+    {"name": "an IN list", "where": "region IN ('EMEA', 'APAC')"},
+    {"name": "an or", "where": "a = 1 or b = 2"}
+  ]
+}

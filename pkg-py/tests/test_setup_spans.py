@@ -12,7 +12,8 @@ import sqlalchemy
 
 import commons
 from commons import context_layer, data_source, measure, semantic_layer
-from commons._agent import Commons
+from commons._agent import Agent
+from tests._agents import new_agent
 
 from . import _spans
 from ._provider import scripted_chat
@@ -80,8 +81,8 @@ def documents(tmp_path: Path) -> commons.ContextLayer:
     return context_layer(paths)
 
 
-def agent(**kwargs: Any) -> Commons:
-    return Commons(
+def agent(**kwargs: Any) -> Agent:
+    return new_agent(
         scripted_chat(),
         {"db": data_source(orders=orders())},
         **kwargs,
@@ -158,7 +159,7 @@ def run_agent_create_with_measures(tmp_path: Path) -> Callable[[], Any]:
         return 3
 
     layer = semantic_layer(order_count)
-    return lambda: Commons(scripted_chat(), {"db": source}, semantic_layer=layer)
+    return lambda: new_agent(scripted_chat(), {"db": source}, semantic_layer=layer)
 
 
 # One runner per fixture scenario.

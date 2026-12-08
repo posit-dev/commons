@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from commons._agent import Commons
+from commons._agent import Agent
 from commons._icons import get_asset_base_url, set_asset_base_url
 from commons._tracing import CAPTURE_VAR
 from tests import _spans
@@ -72,6 +72,6 @@ def logging_live(
 
 
 @pytest.fixture
-def logging_agent(logging_live: Callable[..., list[ReadableSpan]]) -> Commons:
+def logging_agent(logging_live: Callable[..., list[ReadableSpan]]) -> Agent:
     """An agent over one table with trajectory logging live."""
     return logging_agent_over(sales())

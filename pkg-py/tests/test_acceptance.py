@@ -22,6 +22,7 @@ from pydantic import Field
 
 import commons
 from commons import (
+    Agent,
     Commons,
     Tag,
     context_layer,
@@ -31,6 +32,7 @@ from commons import (
 )
 from commons._provenance import provenance_aside
 from commons._trajectory import trajectory_read
+from tests._agents import new_agent
 
 from ._provider import scripted_chat, text
 
@@ -81,19 +83,19 @@ def agent_layers(tmp_path: Path) -> dict[str, Any]:
     }
 
 
-def agent(*responses: Any, **layers: Any) -> Commons:
-    return Commons(scripted_chat(responses), **layers)
+def agent(*responses: Any, **layers: Any) -> Agent:
+    return new_agent(scripted_chat(responses), **layers)
 
 
 def call(tool: str, /, **arguments: Any) -> list[Any]:
     return [ContentToolRequest(id=f"call-{tool}", name=tool, arguments=arguments)]
 
 
-async def stream(built: Commons, question: str) -> list[Any]:
+async def stream(built: Agent, question: str) -> list[Any]:
     return [chunk async for chunk in await built.stream_async(question)]
 
 
-def tool_results(built: Commons) -> list[str]:
+def tool_results(built: Agent) -> list[str]:
     """Which tools the conversation actually ran, in order."""
     return [
         content.name
@@ -107,6 +109,7 @@ def tool_results(built: Commons) -> list[str]:
 
 
 def test_the_package_exports_the_agent() -> None:
+    assert commons.Agent is Agent
     assert commons.Commons is Commons
     assert commons.Tag is Tag
     assert commons.trajectory_read is trajectory_read

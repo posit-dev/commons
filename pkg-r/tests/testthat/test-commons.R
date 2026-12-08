@@ -226,15 +226,19 @@ test_that("$metrics() accepts `where` as a string or unnamed triples", {
   })
 })
 
-test_that("`where` strings reject malformed conditions", {
-  expect_equal(
-    as_where_triples("\"region\" = 'EMEA' AND revenue > 0"),
-    as_where_triples("region = 'EMEA' AND revenue > 0")
-  )
-  expect_error(as_where_triples("a = 1 AND "), class = "rlang_error")
-  expect_error(as_where_triples("a = 1AND b = 2"), class = "rlang_error")
-  expect_error(as_where_triples("\"a = 1"), class = "rlang_error")
-  expect_error(as_where_triples("a\" = 1"), class = "rlang_error")
+test_that("`where` strings parse as the shared fixture says", {
+  fixture <- shared_fixture("where-strings")
+  expect_gt(length(fixture$parse), 0)
+  for (case in fixture$parse) {
+    expect_equal(as_where_triples(case$where), case$triples, info = case$name)
+  }
+  for (case in fixture$invalid) {
+    expect_error(
+      as_where_triples(case$where),
+      class = "rlang_error",
+      info = case$name
+    )
+  }
 })
 
 test_that("missing calculations and metrics don't list empty alternatives", {

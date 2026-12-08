@@ -1,10 +1,10 @@
 """The agent: its layers, the tools they earn, and the rules a turn follows.
 
-`pkg-r/R/commons.R` assembles the same agent for R, in the order this follows.
-A `Commons` agent inherits directly from `chatlas.Chat`,
-in the same way it inherits from `ellmer::Chat` in R. A `Commons` agent
-will reject `Chat` methods it does not explicitly support to prevent
-interaction without provenance and citation tracking.
+`pkg-r/R/agent.R` assembles the same agent for R, in the order this follows.
+An `Agent` inherits directly from `chatlas.Chat`, in the same way R's agent
+inherits from `ellmer::Chat`. It rejects `Chat` methods it does not
+explicitly support, to prevent interaction without provenance and citation
+tracking.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from chatlas import Chat, StreamController, Tool, Turn, UserTurn
 from chatlas.types import ChatResponse, Content, SubmitInputArgsT
 from pydantic import BaseModel
 
-from ._backends import DuckDBBackend, EngineBackend
 from ._citation_scan import CitationScanner
 from ._citations import (
     CitationRequest,
@@ -29,16 +28,14 @@ from ._citations import (
     build_citation_corpus,
     turn_has_user_message,
 )
-from ._context_layer import ContextLayer, augment_context_layer
+from ._commons import Commons
 from ._data_source import DataSource
-from ._definitions import Registry, build_registry
+from ._definitions import Registry
 from ._execution._driver import Worker
 from ._execution._thread import WorkerThread
 from ._handles import HandleStore
-from ._measures import SemanticLayer, resolve_injections, semantic_layer
 from ._prompt import (
     EXECUTION_TOOL,
-    check_instructions,
     read_instructions,
     render_system_prompt,
     system_prompt_data,
@@ -59,53 +56,38 @@ from ._tracing import (
     trajectory_user,
 )
 
-__all__ = ["Commons"]
+__all__ = ["Agent"]
 
 EchoOptions = Literal["output", "all", "none", "text"]
-
-# The label a lone source is filed under. An agent with one source never shows
-# the model a `source` argument and never labels its prompt sections, so this
-# is only what the agent's own bookkeeping keys on.
-SOLE_SOURCE = "data"
 
 # How often a stream checks whether the stop button was pressed, in seconds.
 STOP_POLL_INTERVAL = 0.1
 
-# Frozen and empty, so every agent built without a semantic layer can share it.
-_NO_MEASURES = semantic_layer()
-
-
 logger = logging.getLogger(__name__)
 
 
-class Commons(Chat[Any, Any]):
+class Agent(Chat[Any, Any]):
     """A trustworthy agent that answers questions about its data.
 
-    Given a `chatlas.Chat` for the provider and model, the data sources it
-    can query, and optionally a semantic layer of trusted calculations and a
-    context layer of prose, a `Commons` agent will allow for agent interactions
-    with answers classified by how they were produced.
+    Given a `chatlas.Chat` for the provider and model, and a `Commons` object
+    holding the data sources it can query, the trusted calculations of a
+    semantic layer, and the prose of a context layer, an `Agent` answers
+    questions with each answer classified by how it was produced.
 
-    A `Commons` agent inherits directly from `chatlas.Chat` and relies on the
-    chatlas infrastructure to set up the LLM provider and model. `Commons`
+    An `Agent` inherits directly from `chatlas.Chat` and relies on the
+    chatlas infrastructure to set up the LLM provider and model. It
     initializes its own chat state and system prompt to ensure provenance
-    and citation tracking. Passing a custom system prompt in the `Commons`
-    constructor is ignored with a warning; use `instructions` to add to
-    commons' prompt instead. For best results, enable thinking where the
-    provider and model support it.
+    and citation tracking. A system prompt set on `client` is ignored with a
+    warning; use the `instructions` of `Commons` to add to commons' prompt
+    instead. For best results, enable thinking where the provider and model
+    support it. The `Commons` object stays available as `agent.commons`.
 
     `chat()` and `stream_async()` are the currently supported ways to
-    interact with a `Commons` agent. The other entry points chatlas offers
+    interact with an `Agent`. The other entry points chatlas offers
     (`chat_async()`, `stream()`, `chat_structured()`, etc.)
     are disabled and raise `NotImplementedError`s because they are not (yet)
     tied in to the commons framework. The rest of chatlas's surface works as
     it does on any chat.
-
-    `data_sources` is a `DataSource`, or a mapping of name to `DataSource`;
-    a measure can take a named source's connection as an argument named
-    after it. `instructions` is extra text placed under an
-    `## Additional instructions` heading at the end of commons' built-in
-    system prompt, as a string or the path to a text or Markdown file.
 
     The agent can run Python code that its model writes. The code runs in a
     separate, sandboxed Python process, which starts the first time the model
@@ -133,23 +115,17 @@ class Commons(Chat[Any, Any]):
     `log=True`.
 
     Construction raises a TypeError if `client` is not a `chatlas.Chat`, if
-    `log` is not a bool, if `share_with` is not a sequence of strings, if
-    an entry of `data_sources` is not a `DataSource`, or if a layer is not
-    the layer its argument claims; a ValueError if `data_sources` names no
-    source, a measure asks for an injection no named source can fill, or
-    `network` is neither `"none"` nor `"full"`; a FileNotFoundError if
-    `instructions` names a file that does not exist; and a RuntimeError if
-    this host cannot sandbox the session and the opt-in is not set.
+    `commons` is not a `Commons`, if `log` is not a bool, or if `share_with`
+    is not a sequence of strings; a ValueError if `network` is neither
+    `"none"` nor `"full"`; and a RuntimeError if this host cannot sandbox
+    the session and the opt-in is not set.
     """
 
     def __init__(
         self,
         client: Chat,
-        data_sources: DataSource | Mapping[str, DataSource],
-        semantic_layer: SemanticLayer | None = None,
-        context_layer: ContextLayer | None = None,
+        commons: Commons,
         *,
-        instructions: str | None = None,
         network: Literal["none", "full"] = "none",
         log: bool = False,
         share_with: Sequence[str] | None = None,
@@ -160,32 +136,26 @@ class Commons(Chat[Any, Any]):
                 f"not {type(client).__name__}."
             )
         # What the client carried is warned about before any other argument
-        # is checked, as pkg-r/R/commons.R does, so a bad later argument
+        # is checked, as pkg-r/R/agent.R does, so a bad later argument
         # does not eat the warning.
         _warn_ignored_client_state(client)
-        sources = _as_data_sources(data_sources)
-        if context_layer is not None and not isinstance(context_layer, ContextLayer):
+        if not isinstance(commons, Commons):
             raise TypeError(
-                "context_layer must be a ContextLayer from commons.context_layer(), "
-                f"or None, not {type(context_layer).__name__}."
+                "commons must be a Commons object, e.g. from "
+                f"commons.Commons(data_sources=...), not {type(commons).__name__}."
             )
-        if semantic_layer is None:
-            semantic_layer = _NO_MEASURES
-        if not isinstance(semantic_layer, SemanticLayer):
-            raise TypeError(
-                "semantic_layer must be a SemanticLayer from "
-                f"commons.semantic_layer(), or None, not "
-                f"{type(semantic_layer).__name__}."
-            )
-        check_instructions(instructions)
         check_trajectory_arguments(log, share_with)
-        definitions = build_registry(sources)
+        sources = commons._sources
+        semantic_layer = commons._semantic_layer
+        context_layer = commons._context_layer
+        definitions = commons._definitions
+        instructions = commons._instructions
         semantic = semantic_registry(sources)
         with commons_span(
             "commons_agent_create",
             {
                 "commons.agent.n_data_sources": len(sources),
-                "commons.agent.has_context_layer": context_layer is not None,
+                "commons.agent.has_context_layer": commons._has_context_layer,
                 "commons.agent.n_measures": len(semantic_layer.measures),
                 "commons.agent.n_definitions": len(definitions.records),
                 "commons.agent.n_semantic_members": len(semantic.members),
@@ -208,16 +178,12 @@ class Commons(Chat[Any, Any]):
             self.conversation_id = client.conversation_id
             _carry_model_params(self, client)
 
+            self.commons = commons
             self._sources = sources
-            self._context_layer = augment_context_layer(context_layer, sources.values())
+            self._context_layer = context_layer
             self._definitions = definitions
             self._measures = semantic_layer.measures
-            # The injectables side stays here because it is the only part that
-            # knows what a DataSource is: a measure asks for a source by name and
-            # receives whatever that source is queried through.
-            self._injections = resolve_injections(
-                self._measures, _measure_injectables(data_sources, sources)
-            )
+            self._injections = commons._injections
             self._first_touch = FirstTouch()
             self._handles = HandleStore()
             self._citation_request = CitationRequest()
@@ -583,59 +549,6 @@ def _carry_model_params(agent: Chat, client: Chat) -> None:
         )
     elif params:
         agent.set_model_params(**dict(params))
-
-
-def _as_data_sources(
-    data_sources: DataSource | Mapping[str, DataSource],
-) -> dict[str, DataSource]:
-    if isinstance(data_sources, DataSource):
-        return {SOLE_SOURCE: data_sources}
-    if not isinstance(data_sources, Mapping):
-        raise TypeError(
-            "data_sources must be a DataSource from commons.data_source(), or a "
-            f"mapping of name to DataSource, not {type(data_sources).__name__}."
-        )
-    if not data_sources:
-        raise ValueError("data_sources must name at least one DataSource.")
-    wrong = [
-        name
-        for name, source in data_sources.items()
-        if not isinstance(source, DataSource)
-    ]
-    if wrong:
-        raise TypeError(
-            f"Every entry in data_sources must be a DataSource from "
-            f"commons.data_source(); {', '.join(sorted(wrong))} "
-            f"{'is' if len(wrong) == 1 else 'are'} not."
-        )
-    return dict(data_sources)
-
-
-# A measure can take a named source's connection as an argument named after
-# the source. A lone source passed on its own has no name to be asked for, so
-# it offers nothing to inject, as in pkg-r/R/commons.R.
-def _measure_injectables(
-    data_sources: DataSource | Mapping[str, DataSource],
-    sources: Mapping[str, DataSource],
-) -> dict[str, Any]:
-    if isinstance(data_sources, DataSource):
-        return {}
-    return {name: _connection(source) for name, source in sources.items()}
-
-
-def _connection(source: DataSource) -> Any:
-    """What a measure queries a source through.
-
-    The engine for a caller's database and the DuckDB connection for the
-    in-process one commons builds, which is what each was queried through
-    before it reached the measure.
-    """
-    backend = source.backend
-    if isinstance(backend, EngineBackend):
-        return backend.engine
-    if isinstance(backend, DuckDBBackend):
-        return backend.connection
-    raise TypeError(f"No connection to inject for a {type(backend).__name__}.")
 
 
 def _system_prompt(
