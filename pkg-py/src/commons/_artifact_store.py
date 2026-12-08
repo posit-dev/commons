@@ -887,9 +887,10 @@ def artifact_failure(artifact: Artifact) -> str:
     """What the view's notice says about ``artifact``, or ``""``."""
     if artifact.errors and not artifact.html:
         return artifact.errors[0]
+    notices = [artifact.notice]
     if artifact.write_error:
-        return write_failure_notice(artifact.write_error)
-    return artifact.notice
+        notices.insert(0, write_failure_notice(artifact.write_error))
+    return " ".join(notice for notice in notices if notice)
 
 
 def artifact_select_event(
