@@ -667,7 +667,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L46-L270" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L46-L350" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.CLASS">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-name">Commons</span>(</span>
@@ -684,7 +684,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>The methods:</p>
 <ul>
 <li><code>search(query)</code> searches trusted calculations.</li>
-<li><code>measure(name, arguments)</code> runs a measure and returns its value.</li>
+<li><code>measure(name, arguments)</code> runs a measure and returns what it returns.</li>
 <li><code>metrics(metrics, dimensions, filters, where, arguments, source)</code> computes governed metrics. <code>where</code> takes simple conditions on documented columns, either as a string like <code>"project = 'chatlas' AND date &gt;= '2026-06-01'"</code> or as a list of <code>(column, op, value)</code> triples.</li>
 <li><code>calculation(name, arguments, source)</code> runs an exact trusted query.</li>
 <li><code>context(query)</code> searches trusted context.</li>
@@ -692,8 +692,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>run_sql(query, source)</code> runs a read-only query. Governed definitions can be written as <code>{name}</code> tokens (or <code>{table::name}</code> when qualification is needed), and each expands to its compiled SQL before the query runs.</li>
 </ul>
 <p><a href="Commons.metrics.html#commons.Commons.metrics" class="gdls-link gdls-code">metrics()</a>, <a href="Commons.calculation.html#commons.Commons.calculation" class="gdls-link gdls-code">calculation()</a>, and <a href="Commons.run_sql.html#commons.Commons.run_sql" class="gdls-link gdls-code">run_sql()</a> return a <code>pyarrow.Table</code>; call its <code>to_pandas()</code> or pass it to <code>polars.from_arrow()</code> for a data frame. <a href="Commons.run_sql.html#commons.Commons.run_sql" class="gdls-link gdls-code">run_sql()</a> refuses queries that write, but that check is not a security boundary: code running in the same process can reach the connections behind the object. Connect with a read-only role.</p>
-<p>Construction raises a TypeError if an entry of <code>data_sources</code> is not a <a href="DataSource.html#commons.DataSource" class="gdls-link gdls-code">DataSource</a> or a layer is not the layer its argument claims; a ValueError if <code>data_sources</code> names no source or a measure asks for an injection no named source can fill; and a FileNotFoundError if <code>instructions</code> names a file that does not exist.</p>
-<p>Before commons 0.2.0, <code>Commons(client, ...)</code> built the agent itself. That form still returns an agent, with a <code>FutureWarning</code>; use <a href="Agent.html#commons.Agent" class="gdls-link gdls-code">Agent</a> instead.</p>
+<p>Construction raises a TypeError if an argument is given by position, <code>data_sources</code> is neither a <a href="DataSource.html#commons.DataSource" class="gdls-link gdls-code">DataSource</a> nor a mapping, an entry of <code>data_sources</code> is not a <a href="DataSource.html#commons.DataSource" class="gdls-link gdls-code">DataSource</a>, or a layer is not the layer its argument claims; a ValueError if <code>data_sources</code> names no source or a measure asks for an injection no named source can fill; and a FileNotFoundError if <code>instructions</code> names a file that does not exist.</p>
+<p><code>Commons(client, ...)</code>, the form before commons 0.2.0, is deprecated. It returns an <a href="Agent.html#commons.Agent" class="gdls-link gdls-code">Agent</a> with a <code>FutureWarning</code>; use <a href="Agent.html#commons.Agent" class="gdls-link gdls-code">Agent</a> instead. The agent it returns is not an instance of <a href="Commons.html#commons.Commons" class="gdls-link gdls-code">Commons</a>, so an <code>isinstance</code> check fails, and a subclass of <a href="Commons.html#commons.Commons" class="gdls-link gdls-code">Commons</a> called this way returns a plain <a href="Agent.html#commons.Agent" class="gdls-link gdls-code">Agent</a>. mypy reports this form as an error.</p>
 </div>
 
 

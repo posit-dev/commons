@@ -667,7 +667,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L198-L220" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L223-L272" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Commons</span><span class="op">.</span><span class="sig-name">metrics</span>(</span>
@@ -678,6 +678,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="va">arguments</span><span class="op">=</span><span class="cn-none">None</span>,</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">source</span><span class="op">=</span><span class="cn-none">None</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
+</div>
+<div class="doc-text">
+<p><a href="Commons.metrics.html#commons.Commons.metrics" class="gdls-link gdls-code">metrics</a> names one metric or several, all from one table or one semantic model. Find them with <a href="Commons.search.html#commons.Commons.search" class="gdls-link gdls-code">search()</a>. A metric on a semantic model not read yet is named <code>MODEL::metric</code>.</p>
+<p><code>dimensions</code> names the columns or dimensions to group by, and <code>filters</code> names governed filter definitions to apply. Each takes a name or a list of names.</p>
+<p><code>where</code> adds simple conditions on documented columns: a string such as <code>"region = 'EMEA' AND revenue &gt; 0"</code>, one <code>(column, op, value)</code> triple, a list of triples, or mappings with <code>column</code>, <code>op</code>, and <code>value</code> keys. The operators are <code>=</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, and <code>&gt;=</code>, and a string may also write <code>!=</code> as <code>&lt;&gt;</code>. Conditions are joined by AND. In a string, a value in single quotes is compared as text and a bare number as a number.</p>
+<p><code>arguments</code> sets the parameters of a warehouse semantic model’s metrics, and only those metrics take any. <code>source</code> names the data source, and is needed only when there are several.</p>
+<p>Returns a <code>pyarrow.Table</code> with a column per dimension and metric. Raises a ValueError for a name that is not a governed metric, dimension, or filter; for a <code>where</code> that is not one of the shapes above or names an undocumented column; for <code>arguments</code> on metrics that take none; and for a missing or unknown <code>source</code>.</p>
 </div>
 
 

@@ -155,7 +155,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="stylesheet" href="../styles.css">
   <link rel="alternate" type="text/markdown" href="Commons.describe.md">
   <link rel="canonical" href="https://posit-dev.github.io/commons/reference/Commons.describe.html">
-  <meta name="description" content="Describe a table or semantic model.">
+  <meta name="description" content="Describe a table or semantic model, as text.">
   <script type="application/ld+json">
 [
   {
@@ -185,12 +185,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </script>
   <meta property="og:type" content="website">
   <meta property="og:title" content="Commons.describe() – commons | commons">
-  <meta property="og:description" content="Describe a table or semantic model.">
+  <meta property="og:description" content="Describe a table or semantic model, as text.">
   <meta property="og:url" content="https://posit-dev.github.io/commons/reference/Commons.describe.html">
   <meta property="og:site_name" content="commons">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Commons.describe() – commons | commons">
-  <meta name="twitter:description" content="Describe a table or semantic model.">
+  <meta name="twitter:description" content="Describe a table or semantic model, as text.">
 </head>
 
 <body class="gd-ref-sidebar nav-sidebar floating nav-fixed doc-api-page quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -663,17 +663,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <div class="doc-subject">
-<p>Describe a table or semantic model.</p>
+<p>Describe a table or semantic model, as text.</p>
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L241-L246" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L306-L316" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Commons</span><span class="op">.</span><span class="sig-name">describe</span>(
     <span class="va">table</span>,
     <span class="va">source</span><span class="op">=</span><span class="cn-none">None</span>,
 )</span></code></pre></div>
+</div>
+<div class="doc-text">
+<p><code>source</code> names the data source, and is needed only when there are several. Raises a ValueError for an unknown table, or a missing or unknown <code>source</code>.</p>
 </div>
 
 

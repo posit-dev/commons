@@ -155,7 +155,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link rel="stylesheet" href="../styles.css">
   <link rel="alternate" type="text/markdown" href="Commons.context.md">
   <link rel="canonical" href="https://posit-dev.github.io/commons/reference/Commons.context.html">
-  <meta name="description" content="AI Agents for Data Analysis">
+  <meta name="description" content="Search trusted context: the context layer and each source’s prose.">
   <script type="application/ld+json">
 [
   {
@@ -185,12 +185,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </script>
   <meta property="og:type" content="website">
   <meta property="og:title" content="Commons.context() – commons | commons">
-  <meta property="og:description" content="AI Agents for Data Analysis">
+  <meta property="og:description" content="Search trusted context: the context layer and each source’s prose.">
   <meta property="og:url" content="https://posit-dev.github.io/commons/reference/Commons.context.html">
   <meta property="og:site_name" content="commons">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Commons.context() – commons | commons">
-  <meta name="twitter:description" content="AI Agents for Data Analysis">
+  <meta name="twitter:description" content="Search trusted context: the context layer and each source’s prose.">
 </head>
 
 <body class="gd-ref-sidebar nav-sidebar floating nav-fixed doc-api-page quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -663,14 +663,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <div class="doc-subject">
-<p>Search trusted context.</p>
+<p>Search trusted context: the context layer and each source’s prose.</p>
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L233-L239" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L294-L304" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Commons</span><span class="op">.</span><span class="sig-name">context</span>(<span class="va">query</span>)</span></code></pre></div>
+</div>
+<div class="doc-text">
+<p>Returns the best-matching passages as text, or a sentence saying that none matched or that there is no context to search.</p>
 </div>
 
 
