@@ -40,5 +40,38 @@
     {"name": "a stray column quote", "where": "a\" = 1"},
     {"name": "an IN list", "where": "region IN ('EMEA', 'APAC')"},
     {"name": "an or", "where": "a = 1 or b = 2"}
-  ]
+  ],
+  "metrics": {
+    "description": "The metrics method run over a real table with a `where` string. `dictionary` is the data-dict file and `rows` the `items` table, by column. Each case's `total` is the `total` metric over the rows the condition keeps: a number in quotes matches only that text, and a bare number is compared as a number.",
+    "dictionary": "name: codes\ntables:\n  - name: items\n    columns:\n      - name: code\n        type: string\n      - name: amount\n        type: number(quantity)\n    definitions:\n      - name: total\n        expr: SUM(amount)\n",
+    "rows": {
+      "code": [
+        "001",
+        "1",
+        "01"
+      ],
+      "amount": [
+        1,
+        10,
+        100
+      ]
+    },
+    "cases": [
+      {
+        "name": "a quoted number matches only its text",
+        "where": "code = '001'",
+        "total": 1
+      },
+      {
+        "name": "another quoted number",
+        "where": "code = '1'",
+        "total": 10
+      },
+      {
+        "name": "a bare number compares as a number",
+        "where": "code = 1",
+        "total": 111
+      }
+    ]
+  }
 }

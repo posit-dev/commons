@@ -388,9 +388,13 @@ def test_rows_from_a_fake_are_read_by_column_name() -> None:
     """A backend that returns plain dicts may order or omit keys per row."""
     from commons._commons import _as_table
 
-    table = _as_table([{"a": 1, "b": 2}, {"b": 3, "a": 4}, {"a": 5}])
+    table = _as_table([{"a": 1, "b": 2}, {"b": 3, "a": 4}, {"a": 5, "c": 6}])
 
-    assert table.to_pydict() == {"a": [1, 4, 5], "b": [2, 3, None]}
+    assert table.to_pydict() == {
+        "a": [1, 4, 5],
+        "b": [2, 3, None],
+        "c": [None, None, 6],
+    }
 
 
 def test_an_arrow_result_is_returned_as_the_backend_gave_it() -> None:

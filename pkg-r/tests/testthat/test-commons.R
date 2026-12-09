@@ -250,21 +250,21 @@ test_that("missing calculations and metrics don't list empty alternatives", {
   })
 })
 
-test_that("$metrics() preserves quoted numeric strings in where", {
-  sales <- data.frame(region = c("001", "1"), revenue = c(10, 20))
-  tr <- commons(
-    data_sources = data_source(
-      sales = sales,
-      dictionary = local_definitions_dict(c(
-        "      - name: n_orders",
-        "        expr: ROW_COUNT()"
-      ))
-    )
-  )
+test_that("$metrics() filters by a where string as the shared fixture says", {
+  spec <- shared_fixture("where-strings")$metrics
+  expect_gt(length(spec$cases), 0)
+  dictionary <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(spec$dictionary, dictionary)
+  items <- as.data.frame(lapply(spec$rows, unlist))
+  tr <- commons(data_sources = data_source(items = items, dictionary = dictionary))
 
-  expect_equal(tr$metrics("n_orders", where = "region = '001'")$n_orders, 1)
-  expect_equal(tr$metrics("n_orders", where = "region = '1'")$n_orders, 1)
-  expect_equal(tr$metrics("n_orders", where = "region = 1")$n_orders, 2)
+  for (case in spec$cases) {
+    expect_equal(
+      tr$metrics("total", where = case$where)$total,
+      case$total,
+      info = case$name
+    )
+  }
 })
 
 test_that("parsed where literals retain quoting for native semantic metrics", {
