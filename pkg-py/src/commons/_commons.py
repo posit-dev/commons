@@ -516,7 +516,7 @@ def _overview(commons: Commons) -> str:
         f"  - {name}: {record.description}"
         for name, record in commons._measures.items()
     ]
-    # A model not read yet may hold metrics and trusted queries.
+    # A model not read yet may define metrics and trusted queries.
     n_unread = sum(
         1
         for source in sources.values()
