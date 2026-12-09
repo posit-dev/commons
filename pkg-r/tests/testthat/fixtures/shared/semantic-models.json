@@ -931,7 +931,7 @@
     ]
   },
   "overview": {
-    "description": "What printing a commons object built over these models shows. A case's `models` and `stubs` say whether the source has the read models and the unread stubs above, and `named` whether it is passed under the name `warehouse` or on its own. With `models_after` set, the source has only the stubs when the object is built and the read models are added before it prints, so the counts are those of the sources when printed. Its `then` lists searches and context queries run after the models are added, each after one run before them, and text each result must mention: what a model read later offers is found too. `lines` is every line except the method signatures, which each language writes in its own syntax; `methods` names the methods listed, in order. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
+    "description": "What printing a commons object built over these models shows. A case's `models` and `stubs` say whether the source has the read models and the unread stubs above, and `named` whether it is passed under the name `warehouse` or on its own. With `models_after` set, the source has only the stubs when the object is built and the read models are added before it prints, so the counts are those of the sources when printed. Its `then` lists searches and context queries run after the models are added, each after one run before them, and text each result must mention: what a model read later offers is found too, and a source with nothing to search says so. `lines` is every line except the method signatures, which each language writes in its own syntax; `methods` names the methods listed, in order. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
     "cases": [
       {
         "name": "a named source with read models and unread stubs",
@@ -988,6 +988,16 @@
         "named": false,
         "models": false,
         "stubs": false,
+        "then": {
+          "context": [
+            {
+              "query": "revenue",
+              "mentions": [
+                "No context layer is configured."
+              ]
+            }
+          ]
+        },
         "lines": [
           "<commons>",
           "Sources: 1 unnamed. Tables: sales.",

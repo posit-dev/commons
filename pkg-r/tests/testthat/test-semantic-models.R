@@ -621,7 +621,7 @@ test_that("the commons overview matches the shared fixture", {
   }
 })
 
-test_that("context finds a model read after the commons is built, as the shared fixture says", {
+test_that("context searches what the shared fixture's sources offer", {
   # Searching context builds a DuckDB full-text index, whose extension CRAN
   # cannot download.
   skip_on_cran()
@@ -629,12 +629,21 @@ test_that("context finds a model read after the commons is built, as the shared 
   cases <- Filter(function(case) length(case$then$context) > 0, spec$overview$cases)
   expect_gt(length(cases), 0)
   for (case in cases) {
-    source <- fixture_semantic_source(list(), stubs = spec$models$stubs)
-    built <- commons(data_sources = list(warehouse = source))
+    models <- if (isTRUE(case$models)) spec$models$values else list()
+    after <- isTRUE(case$models_after)
+    source <- fixture_semantic_source(
+      if (after) list() else models,
+      stubs = if (isTRUE(case$stubs)) spec$models$stubs else list()
+    )
+    built <- commons(
+      data_sources = if (isTRUE(case$named)) list(warehouse = source) else source
+    )
     for (query in case$then$context) built$context(query$query)
-    read <- data_source_state(fixture_semantic_source(spec$models$values))
-    state <- data_source_state(source)
-    state$semantic_models <- c(state$semantic_models, read$semantic_models)
+    if (after) {
+      read <- data_source_state(fixture_semantic_source(models))
+      state <- data_source_state(source)
+      state$semantic_models <- c(state$semantic_models, read$semantic_models)
+    }
     for (query in case$then$context) {
       text <- built$context(query$query)
       for (mention in unlist(query$mentions)) {

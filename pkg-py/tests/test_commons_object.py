@@ -335,6 +335,20 @@ def test_two_agents_share_one_commons(sales_commons: Commons) -> None:
     assert first.system_prompt == second.system_prompt
 
 
+def test_an_agent_shares_the_context_layer_of_its_commons(
+    sales_commons: Commons,
+) -> None:
+    """An agent searches the same context index as the object it was built from.
+
+    Building that index is slow, so an agent must reuse the object's layer
+    rather than build a second one.
+    """
+    agent = Agent(scripted_chat(), commons=sales_commons)
+
+    assert agent._context_layer is not None
+    assert agent._context_layer is sales_commons._context_layer
+
+
 REVENUE_MODEL = """name: revenue
 tables:
   - name: orders

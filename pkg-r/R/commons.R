@@ -311,8 +311,11 @@ TheCommons <- R6::R6Class(
     },
 
     context = function(query) {
-      result <- search_context_tool(commons_context_layer(private$state), query)
-      commons_text(tool_result_text(result))
+      layer <- commons_context_layer(private$state)
+      if (is.null(layer)) {
+        return(commons_text("No context layer is configured."))
+      }
+      commons_text(tool_result_text(search_context_tool(layer, query)))
     },
 
     describe = function(table, source = NULL) {
