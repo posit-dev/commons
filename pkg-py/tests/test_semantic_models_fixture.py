@@ -187,7 +187,7 @@ def assert_mentions(text: str, mentions: list[str]) -> None:
 
 
 def test_an_agent_sees_the_models_read_before_it_is_built() -> None:
-    """An agent built after a model is read searches that model's context.
+    """An agent built after a model is read uses the object's current context.
 
     Agents and the commons object read one source, so an agent must not
     start from the context the object had when it was built.
@@ -205,6 +205,11 @@ def test_an_agent_sees_the_models_read_before_it_is_built() -> None:
 
     assert agent._context_layer is not None
     assert agent._context_layer is built._context_layer
+    after = next(c for c in cases("overview") if c.get("models_after"))
+    query = after["then"]["context"][0]
+    hits = "\n".join(agent._context_layer.search(query["query"]))
+    for mention in query["mentions"]:
+        assert mention in hits
 
 
 def test_pool_text_for_an_empty_pool() -> None:

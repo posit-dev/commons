@@ -345,8 +345,8 @@ commons_state_of <- function(x) object_private(x)$state
 
 commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   semantic_state <- semantic_layer_state(semantic_layer)
-  # The object and each agent built from it read this one cache, so they
-  # share one index while the same semantic models are read.
+  # An agent built from the object takes its layer from this cache, so the
+  # two share one index until another semantic model is read.
   context_cache <- new.env(parent = emptyenv())
   context_cache$layer <- augment_context_layer(context_layer, data_sources)
   context_cache$loaded <- read_model_names(data_sources)
