@@ -342,11 +342,17 @@ commons_state_of <- function(x) object_private(x)$state
 
 commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   semantic_state <- semantic_layer_state(semantic_layer)
+  augmented <- augment_context_layer(context_layer, data_sources)
+  # Seeded with the layer the agent also reads, so the two share one index
+  # until a semantic model is read.
+  context_cache <- new.env(parent = emptyenv())
+  context_cache$layer <- augmented
+  context_cache$loaded <- read_model_names(data_sources)
   list(
     sources = data_sources,
-    context_layer = augment_context_layer(context_layer, data_sources),
+    context_layer = augmented,
     own_context_layer = context_layer,
-    context_cache = new.env(parent = emptyenv()),
+    context_cache = context_cache,
     has_context_layer = !is.null(context_layer),
     definitions = definitions_registry(data_sources),
     semantic_models = semantic_models_registry(data_sources),
@@ -363,13 +369,17 @@ commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   )
 }
 
+read_model_names <- function(sources) {
+  lapply(sources, function(source) {
+    names(data_source_state(source)$semantic_models)
+  })
+}
+
 # The context layer with each source's prose, as the sources are now. A
 # warehouse's semantic models can be read after construction, and each adds
 # retrieval text, so the layer is rebuilt when that set changes.
 commons_context_layer <- function(state) {
-  loaded <- lapply(state$sources, function(source) {
-    names(data_source_state(source)$semantic_models)
-  })
+  loaded <- read_model_names(state$sources)
   cache <- state$context_cache
   if (!identical(cache$loaded, loaded)) {
     cache$layer <- augment_context_layer(state$own_context_layer, state$sources)

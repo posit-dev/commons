@@ -596,11 +596,26 @@ test_that("the commons overview matches the shared fixture", {
     built <- commons(
       data_sources = if (isTRUE(case$named)) list(warehouse = source) else source
     )
+    # Run once before the models arrive, so anything cached is stale after.
+    for (query in case$then$search) built$search(query$query)
+    for (query in case$then$context) built$context(query$query)
     if (after) {
       read <- data_source_state(fixture_semantic_source(models))
       state <- data_source_state(source)
       state$semantic_models <- c(state$semantic_models, read$semantic_models)
       state$calculations <- c(state$calculations, read$calculations)
+    }
+    for (query in case$then$search) {
+      text <- built$search(query$query)
+      for (mention in unlist(query$mentions)) {
+        expect_true(grepl(mention, text, fixed = TRUE), info = mention)
+      }
+    }
+    for (query in case$then$context) {
+      text <- built$context(query$query)
+      for (mention in unlist(query$mentions)) {
+        expect_true(grepl(mention, text, fixed = TRUE), info = mention)
+      }
     }
     lines <- utils::capture.output(print(built))
     signature <- grepl("^  \\$\\w+\\(", lines)

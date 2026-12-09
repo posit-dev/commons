@@ -159,8 +159,18 @@ def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
         stubs=SPEC["models"]["stubs"] if case["stubs"] else None,
     )
     built = Commons(data_sources={"warehouse": source} if case["named"] else source)
+    then = case.get("then", {})
+    # Run once before the models arrive, so anything cached is stale after.
+    for query in then.get("search", []):
+        built.search(query["query"])
+    for query in then.get("context", []):
+        built.context(query["query"])
     if case.get("models_after"):
         source.semantic_models.update(fixture_source(models).semantic_models)
+    for query in then.get("search", []):
+        assert_mentions(built.search(query["query"]), query["mentions"])
+    for query in then.get("context", []):
+        assert_mentions(built.context(query["query"]), query["mentions"])
     lines = repr(built).splitlines()
     signature = re.compile(r"^  \.(\w+)\(")
     assert [line for line in lines if not signature.match(line)] == [
@@ -169,6 +179,11 @@ def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
     assert [
         match.group(1) for line in lines if (match := signature.match(line))
     ] == case["methods"]
+
+
+def assert_mentions(text: str, mentions: list[str]) -> None:
+    for mention in mentions:
+        assert method_form(mention) in text, (mention, text)
 
 
 def test_pool_text_for_an_empty_pool() -> None:
