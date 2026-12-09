@@ -136,33 +136,6 @@ def test_metrics_refuses_where_in_another_shape(
         sales_commons.metrics("total_revenue", where=where)
 
 
-def test_a_quoted_where_value_is_compared_as_text(tmp_path: Path) -> None:
-    """`'001'` matches the text 001 only, where a bare 001 would read as 1."""
-    dictionary = tmp_path / "data-dict.yaml"
-    dictionary.write_text(
-        """
-name: codes
-tables:
-  - name: items
-    columns:
-      - name: code
-        type: string
-      - name: n
-        type: number(quantity)
-    definitions:
-      - name: total
-        expr: SUM(n)
-""",
-        encoding="utf-8",
-    )
-    items = pd.DataFrame({"code": ["001", "1", "01"], "n": [1, 10, 100]})
-    built = Commons(data_sources=data_source(items=items, dictionary=dictionary))
-
-    result = built.metrics("total", where="code = '001'")
-
-    assert result.to_pylist() == [{"total": 1}]
-
-
 def test_metrics_takes_one_name_or_a_list(sales_commons: Commons) -> None:
     one = sales_commons.metrics("total_revenue", dimensions="region", filters="emea")
     listed = sales_commons.metrics(
@@ -409,3 +382,23 @@ def test_calculation_names_the_queries_when_one_is_missing() -> None:
 
     with pytest.raises(ValueError, match="all_orders"):
         built.calculation("nope")
+
+
+def test_rows_from_a_fake_are_read_by_column_name() -> None:
+    """A backend that returns plain dicts may order or omit keys per row."""
+    from commons._commons import _as_table
+
+    table = _as_table([{"a": 1, "b": 2}, {"b": 3, "a": 4}, {"a": 5}])
+
+    assert table.to_pydict() == {"a": [1, 4, 5], "b": [2, 3, None]}
+
+
+def test_an_arrow_result_is_returned_as_the_backend_gave_it() -> None:
+    from commons._backends import Rows
+    from commons._commons import _as_table
+
+    arrow = pa.table({"x": pa.array([1, None], pa.int32()), "y": ["a", "b"]})
+    rows = Rows(arrow.column_names, table=arrow)
+
+    assert rows == [{"x": 1, "y": "a"}, {"x": None, "y": "b"}]
+    assert _as_table(rows) is arrow

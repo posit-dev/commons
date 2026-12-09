@@ -399,14 +399,13 @@ def _as_table(rows: list[dict[str, Any]]) -> pa.Table:
     if isinstance(rows, Rows):
         if rows.table is not None:
             return rows.table
-        columns, values = rows.columns, rows.values
+        columns = rows.columns
+        arrays = [_column([row[i] for row in rows.values]) for i in range(len(columns))]
     else:
-        columns = list(rows[0]) if rows else []
-        values = [tuple(row.values()) for row in rows]
+        columns = list(dict.fromkeys(name for row in rows for name in row))
+        arrays = [_column([row.get(name) for row in rows]) for name in columns]
     # From arrays, so a repeated column name keeps both columns.
-    return pa.Table.from_arrays(
-        [_column([row[i] for row in values]) for i in range(len(columns))], columns
-    )
+    return pa.Table.from_arrays(arrays, columns)
 
 
 def _column(values: list[Any]) -> pa.Array:

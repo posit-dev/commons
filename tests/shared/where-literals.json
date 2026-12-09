@@ -1,5 +1,5 @@
 {
-  "description": "The string literal a `where` value becomes when call_metrics compares a column to it. DuckDB reads a backslash literally and escapes a quote by doubling it. Snowflake and Databricks read a backslash as an escape, so it is doubled. Databricks also joins adjacent literals, so `'O''Brien'` reads as `OBrien` there, and a quote is escaped with a backslash instead. A value the model writes therefore filters on the same string in either package.",
+  "description": "The string literal a `where` value becomes when call_metrics compares a column to it. DuckDB reads a backslash literally and escapes a quote by doubling it. Snowflake and Databricks read a backslash as an escape, so it is doubled. Databricks also joins adjacent literals, so `'O''Brien'` reads as `OBrien` there, and a quote is escaped with a backslash instead. A value the model writes therefore filters on the same string in either package. A value that looks like a number is written bare, so the comparison stays numeric, unless `quoted` says a `where` string wrote it in single quotes.",
   "cases": [
     {
       "name": "a plain word",
@@ -35,6 +35,26 @@
         "duckdb": "'a\\''b'",
         "snowflake": "'a\\\\''b'",
         "databricks": "'a\\\\\\'b'"
+      }
+    },
+    {
+      "name": "a number written in quotes",
+      "value": "001",
+      "quoted": true,
+      "literals": {
+        "duckdb": "'001'",
+        "snowflake": "'001'",
+        "databricks": "'001'"
+      }
+    },
+    {
+      "name": "a number written bare",
+      "value": "001",
+      "quoted": false,
+      "literals": {
+        "duckdb": "001",
+        "snowflake": "001",
+        "databricks": "001"
       }
     }
   ]

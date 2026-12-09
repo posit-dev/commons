@@ -28,20 +28,26 @@ __all__ = ["Backend", "DuckDBBackend", "EngineBackend", "Rows"]
 class Rows(list[dict[str, Any]]):
     """Result rows as dicts, which also keep the result as the backend gave it.
 
-    `columns` and `values` keep every column, a repeated name included, even
-    when there are no rows. `table` is the result as an Arrow table, for a
-    backend that returns one.
+    `columns` keeps every column name, a repeated one included, even when
+    there are no rows. `values` keeps each row's values in that order, and
+    `table` is the whole result as an Arrow table. A backend that returns
+    Arrow gives `table`, which `values` is then not needed for; any other
+    gives `values`.
     """
 
     def __init__(
         self,
         columns: Iterable[str],
-        values: Iterable[Sequence[Any]],
+        values: Iterable[Sequence[Any]] = (),
         table: pa.Table | None = None,
     ):
         self.columns = list(columns)
-        self.values = [tuple(row) for row in values]
         self.table = table
+        if table is not None:
+            self.values: list[tuple[Any, ...]] = []
+            super().__init__(table.to_pylist())
+            return
+        self.values = [tuple(row) for row in values]
         super().__init__(dict(zip(self.columns, row)) for row in self.values)
 
 
@@ -180,8 +186,7 @@ def _databricks_rows(
         if cursor.description is None:
             return []
         table = cursor.fetchall_arrow()
-        values = zip(*(column.to_pylist() for column in table.columns))
-        return Rows(table.column_names, values, table)
+        return Rows(table.column_names, table=table)
     finally:
         cursor.close()
 
