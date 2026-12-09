@@ -153,11 +153,14 @@ def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
     """
     from commons import Commons
 
+    models = SPEC["models"]["values"] if case["models"] else []
     source = fixture_source(
-        SPEC["models"]["values"] if case["models"] else [],
+        [] if case.get("models_after") else models,
         stubs=SPEC["models"]["stubs"] if case["stubs"] else None,
     )
     built = Commons(data_sources={"warehouse": source} if case["named"] else source)
+    if case.get("models_after"):
+        source.semantic_models.update(fixture_source(models).semantic_models)
     lines = repr(built).splitlines()
     signature = re.compile(r"^  \.(\w+)\(")
     assert [line for line in lines if not signature.match(line)] == [

@@ -271,8 +271,10 @@ TheCommons <- R6::R6Class(
         s$definitions,
         query,
         if (length(s$sources) > 1) names(s$sources) else character(),
-        semantic_models = s$semantic_models,
-        calculations = s$calculations,
+        # From the sources as they are now: a model read since construction
+        # is searchable too.
+        semantic_models = semantic_models_registry(s$sources),
+        calculations = calculations_registry(s$sources),
         methods = TRUE
       ))
     },
@@ -309,7 +311,7 @@ TheCommons <- R6::R6Class(
     },
 
     context = function(query) {
-      result <- search_context_tool(private$state$context_layer, query)
+      result <- search_context_tool(commons_context_layer(private$state), query)
       commons_text(tool_result_text(result))
     },
 
@@ -343,6 +345,8 @@ commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   list(
     sources = data_sources,
     context_layer = augment_context_layer(context_layer, data_sources),
+    own_context_layer = context_layer,
+    context_cache = new.env(parent = emptyenv()),
     has_context_layer = !is.null(context_layer),
     definitions = definitions_registry(data_sources),
     semantic_models = semantic_models_registry(data_sources),
@@ -357,6 +361,21 @@ commons_state <- function(data_sources, semantic_layer, context_layer, call) {
       call = call
     )
   )
+}
+
+# The context layer with each source's prose, as the sources are now. A
+# warehouse's semantic models can be read after construction, and each adds
+# retrieval text, so the layer is rebuilt when that set changes.
+commons_context_layer <- function(state) {
+  loaded <- lapply(state$sources, function(source) {
+    names(data_source_state(source)$semantic_models)
+  })
+  cache <- state$context_cache
+  if (!identical(cache$loaded, loaded)) {
+    cache$layer <- augment_context_layer(state$own_context_layer, state$sources)
+    cache$loaded <- loaded
+  }
+  cache$layer
 }
 
 commons_overview <- function(state) {
@@ -395,7 +414,7 @@ commons_overview <- function(state) {
     )
   ]
   # Includes dictionary and semantic model context, not just a context layer.
-  has_context <- !is.null(state$context_layer)
+  has_context <- !is.null(commons_context_layer(state))
   run_with <- cli::ansi_collapse(
     sprintf("`$%s()`", runners),
     sep2 = " or ",

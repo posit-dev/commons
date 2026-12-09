@@ -931,7 +931,7 @@
     ]
   },
   "overview": {
-    "description": "What printing a commons object built over these models shows. A case's `models` and `stubs` say whether the source has the read models and the unread stubs above, and `named` whether it is passed under the name `warehouse` or on its own. `lines` is every line except the method signatures, which each language writes in its own syntax; `methods` names the methods listed, in order. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
+    "description": "What printing a commons object built over these models shows. A case's `models` and `stubs` say whether the source has the read models and the unread stubs above, and `named` whether it is passed under the name `warehouse` or on its own. With `models_after` set, the source has only the stubs when the object is built and the read models are added before it prints, so the counts are those of the sources when printed. `lines` is every line except the method signatures, which each language writes in its own syntax; `methods` names the methods listed, in order. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
     "cases": [
       {
         "name": "a named source with read models and unread stubs",
@@ -997,6 +997,34 @@
         ],
         "methods": [
           "search",
+          "describe",
+          "run_sql"
+        ]
+      },
+      {
+        "name": "read models added after the object is built",
+        "named": true,
+        "models": true,
+        "models_after": true,
+        "stubs": true,
+        "lines": [
+          "<commons>",
+          "Sources: warehouse. Tables: sales.",
+          "Governed metrics: 3. Find them with `$search()`.",
+          "Exact trusted queries: 3. Find them with `$search()`.",
+          "Semantic models not read yet: 2. Find them with `$search()`.",
+          "Methods:",
+          "This object provides access to trusted code and context. Before writing your",
+          "own analysis code or SQL, look for existing code with `$search()` and run it",
+          "with `$metrics()` or `$calculation()`. When none fits, check `$context(\"your",
+          "query\")` for guidance on the approach. Say in your answer which numbers came",
+          "from trusted calculations and which didn't."
+        ],
+        "methods": [
+          "search",
+          "metrics",
+          "calculation",
+          "context",
           "describe",
           "run_sql"
         ]

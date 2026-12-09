@@ -587,13 +587,21 @@ test_that("the commons overview matches the shared fixture", {
   cases <- spec$overview$cases
   expect_gt(length(cases), 0)
   for (case in cases) {
+    models <- if (isTRUE(case$models)) spec$models$values else list()
+    after <- isTRUE(case$models_after)
     source <- fixture_semantic_source(
-      if (isTRUE(case$models)) spec$models$values else list(),
+      if (after) list() else models,
       stubs = if (isTRUE(case$stubs)) spec$models$stubs else list()
     )
     built <- commons(
       data_sources = if (isTRUE(case$named)) list(warehouse = source) else source
     )
+    if (after) {
+      read <- data_source_state(fixture_semantic_source(models))
+      state <- data_source_state(source)
+      state$semantic_models <- c(state$semantic_models, read$semantic_models)
+      state$calculations <- c(state$calculations, read$calculations)
+    }
     lines <- utils::capture.output(print(built))
     signature <- grepl("^  \\$\\w+\\(", lines)
     expect_identical(lines[!signature], unlist(case$lines), info = case$name)
