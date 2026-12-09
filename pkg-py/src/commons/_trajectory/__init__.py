@@ -67,7 +67,7 @@ def trajectory_read(
     record is used only when it names `CONNECT_SERVER` or, if that is unset,
     a server registered with rsconnect-python. The key's user needs
     editor-level access to the content: they must own it or be a
-    collaborator (see `share_with` on `Commons`). When Connect finds no
+    collaborator (see `share_with` on `Agent`). When Connect finds no
     traces and reports that the content's or the server's tracing setting is
     off, a warning names that setting.
 

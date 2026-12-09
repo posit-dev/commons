@@ -69,7 +69,7 @@ class Agent(Chat[Any, Any]):
     """A trustworthy agent that answers questions about its data.
 
     Given a `chatlas.Chat` for the provider and model, and a `Commons` object
-    holding the data sources it can query, the trusted calculations of a
+    with the data sources it can query, the trusted calculations of a
     semantic layer, and the prose of a context layer, an `Agent` answers
     questions with each answer classified by how it was produced.
 
@@ -77,7 +77,7 @@ class Agent(Chat[Any, Any]):
     chatlas infrastructure to set up the LLM provider and model. It
     initializes its own chat state and system prompt to ensure provenance
     and citation tracking. A system prompt set on `client` is ignored with a
-    warning; use the `instructions` of `Commons` to add to commons' prompt
+    warning; use the `instructions` of `Commons` to add to the agent's system prompt
     instead. For best results, enable thinking where the provider and model
     support it. The `Commons` object stays available as `agent.commons`.
 
@@ -301,7 +301,7 @@ class Agent(Chat[Any, Any]):
 
         An Agent does not accept `data_model`. If you pass it, this
         method raises NotImplementedError. In chatlas, using `data_model` means
-        the chunks are JSON that the caller parses as one document. Commons adds
+        the chunks are JSON that the caller parses as one document. The agent adds
         provenance markers and citations to the stream that are not compatible with
         `data_model`, so it is explicitly forbidden.
         """

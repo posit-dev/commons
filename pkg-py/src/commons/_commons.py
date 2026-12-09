@@ -1,7 +1,7 @@
 """The commons: a team's data sources, semantic layer, and context layer.
 
 Code calls a `Commons` object directly, without a model, and `Agent` builds an
-agent around one. `pkg-r/R/commons.R` holds the R object.
+agent around one. `pkg-r/R/commons.R` defines the R object.
 """
 
 from __future__ import annotations
@@ -80,15 +80,18 @@ class Commons:
     security boundary: code running in the same process can reach the
     connections behind the object. Connect with a read-only role.
 
-    Construction raises a TypeError if an argument is given by position, an
-    entry of `data_sources` is not a `DataSource`, or a layer is not the
-    layer its argument claims; a
-    ValueError if `data_sources` names no source or a measure asks for an
-    injection no named source can fill; and a FileNotFoundError if
-    `instructions` names a file that does not exist.
+    Construction raises a TypeError if an argument is given by position,
+    `data_sources` is neither a `DataSource` nor a mapping, an entry of
+    `data_sources` is not a `DataSource`, or a layer is not the layer its
+    argument claims; a ValueError if `data_sources` names no source or a
+    measure asks for an injection no named source can fill; and a
+    FileNotFoundError if `instructions` names a file that does not exist.
 
-    Before commons 0.2.0, `Commons(client, ...)` built the agent itself. That
-    form still returns an agent, with a `FutureWarning`; use `Agent` instead.
+    `Commons(client, ...)`, the form before commons 0.2.0, is deprecated. It
+    returns an `Agent` with a `FutureWarning`; use `Agent` instead. The agent
+    it returns is not an instance of `Commons`, so an `isinstance` check
+    fails, and a subclass of `Commons` called this way returns a plain
+    `Agent`. mypy reports this form as an error.
     """
 
     # The overloads type the keyword form as a `Commons`. The deprecated
@@ -304,7 +307,8 @@ class Commons:
         """Describe a table or semantic model, as text.
 
         `source` names the data source, and is needed only when there are
-        several. Raises a ValueError for a missing or unknown `source`.
+        several. Raises a ValueError for an unknown table, or a missing or
+        unknown `source`.
         """
         from ._tools import FirstTouch, describe_table_text
 
@@ -350,7 +354,7 @@ class Commons:
 
 
 def _is_legacy_call(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> bool:
-    """Before 0.2.0, Commons() took a client first and returned the agent."""
+    """The deprecated call: a chatlas client first, by position or as `client=`."""
     return "client" in kwargs or (bool(args) and isinstance(args[0], Chat))
 
 
@@ -501,7 +505,7 @@ _HIDDEN = {"__init__", "__new__", "__repr__"}
 
 
 def _overview(commons: Commons) -> str:
-    """What the object holds, and how to use it, for a person or a model."""
+    """What the object offers, and how to use it, for a person or a model."""
     sources = commons._sources
     tables = [table for source in sources.values() for table in source.tables]
     semantic = commons._semantic()

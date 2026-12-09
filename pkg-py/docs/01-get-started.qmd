@@ -319,7 +319,7 @@ agent = commons.Agent(
 agent.chat("How many species were observed at Oak Bluff?")
 ```
 
-You can also use a `Commons` object from code, without a model. Print it to see what it offers. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, and `run_sql()` runs your own query. The query methods return a `pyarrow.Table`.
+You can also use a `Commons` object from code, without a model. Print it to see what it offers. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, and `run_sql()` runs your own query. `metrics()`, `calculation()`, and `run_sql()` return a `pyarrow.Table`, and `measure()` returns what the measure returns.
 
 ```python
 biodiversity_commons.search("species count")

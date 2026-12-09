@@ -146,7 +146,7 @@ def test_pool_text_names_the_object_methods(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", cases("overview"), ids=lambda c: c["name"])
 def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
-    """Printing a commons object lists what it holds and which methods apply.
+    """Printing a commons object lists what it offers and which methods apply.
 
     A coding agent reads this overview to learn how to use the object, so
     both packages must say the same thing about the same sources.
