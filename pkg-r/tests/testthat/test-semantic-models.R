@@ -598,7 +598,6 @@ test_that("the commons overview matches the shared fixture", {
     )
     # Run once before the models arrive, so anything cached is stale after.
     for (query in case$then$search) built$search(query$query)
-    for (query in case$then$context) built$context(query$query)
     if (after) {
       read <- data_source_state(fixture_semantic_source(models))
       state <- data_source_state(source)
@@ -607,12 +606,6 @@ test_that("the commons overview matches the shared fixture", {
     }
     for (query in case$then$search) {
       text <- built$search(query$query)
-      for (mention in unlist(query$mentions)) {
-        expect_true(grepl(mention, text, fixed = TRUE), info = mention)
-      }
-    }
-    for (query in case$then$context) {
-      text <- built$context(query$query)
       for (mention in unlist(query$mentions)) {
         expect_true(grepl(mention, text, fixed = TRUE), info = mention)
       }
@@ -626,6 +619,38 @@ test_that("the commons overview matches the shared fixture", {
       info = case$name
     )
   }
+})
+
+test_that("context finds a model read after the commons is built, as the shared fixture says", {
+  # Searching context builds a DuckDB full-text index, whose extension CRAN
+  # cannot download.
+  skip_on_cran()
+  spec <- semantic_models_spec()
+  cases <- Filter(function(case) length(case$then$context) > 0, spec$overview$cases)
+  expect_gt(length(cases), 0)
+  for (case in cases) {
+    source <- fixture_semantic_source(list(), stubs = spec$models$stubs)
+    built <- commons(data_sources = list(warehouse = source))
+    for (query in case$then$context) built$context(query$query)
+    read <- data_source_state(fixture_semantic_source(spec$models$values))
+    state <- data_source_state(source)
+    state$semantic_models <- c(state$semantic_models, read$semantic_models)
+    for (query in case$then$context) {
+      text <- built$context(query$query)
+      for (mention in unlist(query$mentions)) {
+        expect_true(grepl(mention, text, fixed = TRUE), info = mention)
+      }
+    }
+  }
+})
+
+test_that("the commons object and its agent share one context layer until a model is read", {
+  spec <- semantic_models_spec()
+  source <- fixture_semantic_source(spec$models$values)
+  state <- commons_state_of(commons(data_sources = list(warehouse = source)))
+
+  expect_false(is.null(state$context_layer))
+  expect_identical(commons_context_layer(state), state$context_layer)
 })
 
 test_that("refused native metric calls match the shared fixture", {
