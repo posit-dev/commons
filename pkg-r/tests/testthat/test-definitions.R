@@ -472,3 +472,17 @@ test_that("the definition index matches the shared contract", {
     )
   }
 })
+
+test_that("definition search text matches the shared contract", {
+  spec <- shared_fixture("definition-rendering")$pool_text
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    registry <- fixture_registry(unlist(case$records))
+    expect_identical(
+      search_pool_text(list(), registry, case$query, methods = case$methods),
+      case$text,
+      info = case$name
+    )
+  }
+})

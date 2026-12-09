@@ -506,7 +506,8 @@ test_that("metric origins follow the shared fixture", {
         strip_token_braces(case$name),
         if (isTRUE(case$empty)) defs[0, , drop = FALSE] else defs,
         if (isTRUE(case$empty)) members[0, , drop = FALSE] else members,
-        unread = unread
+        unread = unread,
+        methods = isTRUE(case$methods)
       ),
       error = function(err) err
     )
@@ -552,6 +553,56 @@ test_that("search_pool renders native members and stubs as the shared fixture sa
     ),
     spec$pool_text$empty
   )
+})
+
+test_that("search names the commons object's methods as the shared fixture says", {
+  spec <- semantic_models_spec()
+  source <- fixture_semantic_source(spec$models$values, stubs = spec$models$stubs)
+  defs <- list(defs = data.frame(
+    name = character(), table = character(), kind = character(),
+    label = character(), description = character(), details = character(),
+    sql = character(), source = character(), mixed_grain = logical()
+  ))
+  cases <- spec$pool_text$methods_cases
+  expect_gt(length(cases), 0)
+  for (case in cases) {
+    expect_identical(
+      search_pool_text(
+        list(),
+        defs,
+        case$query,
+        unlist(case$source_names) %||% character(),
+        semantic_models = semantic_models_registry(list(warehouse = source)),
+        calculations = calculations_registry(list(warehouse = source)),
+        methods = TRUE
+      ),
+      case$text,
+      info = case$query
+    )
+  }
+})
+
+test_that("the commons overview matches the shared fixture", {
+  spec <- semantic_models_spec()
+  cases <- spec$overview$cases
+  expect_gt(length(cases), 0)
+  for (case in cases) {
+    source <- fixture_semantic_source(
+      if (isTRUE(case$models)) spec$models$values else list(),
+      stubs = if (isTRUE(case$stubs)) spec$models$stubs else list()
+    )
+    built <- commons(
+      data_sources = if (isTRUE(case$named)) list(warehouse = source) else source
+    )
+    lines <- utils::capture.output(print(built))
+    signature <- grepl("^  \\$\\w+\\(", lines)
+    expect_identical(lines[!signature], unlist(case$lines), info = case$name)
+    expect_identical(
+      sub("^  \\$(\\w+)\\(.*", "\\1", lines[signature]),
+      unlist(case$methods),
+      info = case$name
+    )
+  }
 })
 
 test_that("refused native metric calls match the shared fixture", {

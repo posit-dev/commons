@@ -3,6 +3,7 @@
 The R suite runs the same cases from the same file. See tests/shared/README.md.
 """
 
+import re
 from dataclasses import asdict
 from typing import Any
 
@@ -18,7 +19,7 @@ from commons._semantic_models import (
 )
 
 from ._semantic_fixture import assert_fixture_error, fixture_source
-from ._shared import load_shared_fixture
+from ._shared import load_shared_fixture, method_form
 
 SPEC = load_shared_fixture("semantic-models")
 
@@ -87,13 +88,20 @@ def test_metric_origin(case: dict[str, Any]) -> None:
     if case.get("empty"):
         definitions, members = [], []
     unread = case.get("unread", [stub["label"] for stub in SPEC["models"]["stubs"]])
+    methods = case.get("methods", False)
     if "error" in case["expected"]:
         with pytest.raises(ValueError) as raised:
-            metric_origin(case["name"], definitions, members, unread)
-        assert_fixture_error(raised.value, case["expected"])
+            metric_origin(case["name"], definitions, members, unread, methods)
+        expected = case["expected"]
+        if methods:
+            expected = {
+                **expected,
+                "mentions": [method_form(text) for text in expected["mentions"]],
+            }
+        assert_fixture_error(raised.value, expected)
         return
     assert (
-        metric_origin(case["name"], definitions, members, unread)
+        metric_origin(case["name"], definitions, members, unread, methods)
         == case["expected"]["origin"]
     )
 
@@ -109,6 +117,55 @@ def test_pool_text(case: dict[str, Any]) -> None:
         {}, Registry(), case["query"], tuple(case["source_names"]), semantic=semantic
     )
     assert text == case["text"]
+
+
+@pytest.mark.parametrize(
+    "case", SPEC["pool_text"]["methods_cases"], ids=lambda c: c["query"]
+)
+def test_pool_text_names_the_object_methods(case: dict[str, Any]) -> None:
+    """The commons object's `search()` says how to run each hit as a method.
+
+    A person or coding agent reading it calls `.metrics()` or `.calculation()`
+    on the object, where an agent's model calls a tool.
+    """
+    from commons._definitions import Registry
+    from commons._pool import search_pool_text
+
+    source = fixture_source(SPEC["models"]["values"], stubs=SPEC["models"]["stubs"])
+    semantic = semantic_registry({"warehouse": source})
+    text = search_pool_text(
+        {},
+        Registry(),
+        case["query"],
+        tuple(case["source_names"]),
+        semantic=semantic,
+        methods=True,
+    )
+    assert text == method_form(case["text"])
+
+
+@pytest.mark.parametrize("case", cases("overview"), ids=lambda c: c["name"])
+def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
+    """Printing a commons object lists what it holds and which methods apply.
+
+    A coding agent reads this overview to learn how to use the object, so
+    both packages must say the same thing about the same sources.
+    """
+    from commons import Commons
+
+    source = fixture_source(
+        SPEC["models"]["values"] if case["models"] else [],
+        stubs=SPEC["models"]["stubs"] if case["stubs"] else None,
+    )
+    built = Commons(data_sources={"warehouse": source} if case["named"] else source)
+    lines = repr(built).splitlines()
+    signature = re.compile(r"^  \.(\w+)\(")
+    assert [line for line in lines if not signature.match(line)] == [
+        method_form(line) for line in case["lines"]
+    ]
+    assert [
+        match.group(1) for line in lines if (match := signature.match(line))
+    ] == case["methods"]
 
 
 def test_pool_text_for_an_empty_pool() -> None:

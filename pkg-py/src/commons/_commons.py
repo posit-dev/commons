@@ -585,7 +585,8 @@ def _overview(commons: Commons) -> str:
         "which didn't."
     )
     intro = "This object provides access to trusted code and context."
-    lines += textwrap.wrap(" ".join([intro, *guidance]), width=80)
+    # Lines of at most 79 characters, as R's strwrap(width = 80) writes them.
+    lines += textwrap.wrap(" ".join([intro, *guidance]), width=79)
     return "\n".join(lines)
 
 

@@ -364,15 +364,35 @@ commons_overview <- function(state) {
     tables <- data_source_state(source)$tables
     if (is.character(tables)) tables else names(tables)
   }))
-  n_metrics <- nrow(registry_defs(state$definitions)) +
-    nrow(registry_semantic_members(state$semantic_models))
+  # Counted from the sources as they are now: a warehouse's semantic models
+  # load after construction.
+  semantic_models <- semantic_models_registry(state$sources)
+  calculations <- calculations_registry(state$sources)
+  n_metrics <- sum(registry_defs(state$definitions)$kind == "metric") +
+    sum(registry_semantic_members(semantic_models)$kind == "metric")
+  # A model not read yet may hold metrics and trusted queries.
+  n_unread <- sum(vapply(
+    state$sources,
+    function(source) {
+      source_state <- data_source_state(source)
+      length(setdiff(
+        names(source_state$semantic_stubs),
+        names(source_state$semantic_models)
+      ))
+    },
+    integer(1)
+  ))
   measures <- vapply(
     state$registry,
     function(td) sprintf("  - %s: %s", tool_name(td), tool_description(td)),
     character(1)
   )
   runners <- c("measure", "metrics", "calculation")[
-    c(length(measures) > 0, n_metrics > 0, length(state$calculations) > 0)
+    c(
+      length(measures) > 0,
+      n_metrics > 0 || n_unread > 0,
+      length(calculations) > 0 || n_unread > 0
+    )
   ]
   # Includes dictionary and semantic model context, not just a context layer.
   has_context <- !is.null(state$context_layer)
@@ -392,10 +412,16 @@ commons_overview <- function(state) {
     if (n_metrics) {
       sprintf("Governed metrics: %d. Find them with `$search()`.", n_metrics)
     },
-    if (length(state$calculations)) {
+    if (length(calculations)) {
       sprintf(
         "Exact trusted queries: %d. Find them with `$search()`.",
-        length(state$calculations)
+        length(calculations)
+      )
+    },
+    if (n_unread) {
+      sprintf(
+        "Semantic models not read yet: %d. Find them with `$search()`.",
+        n_unread
       )
     },
     if (state$has_context_layer) "Business context is available.",
@@ -433,7 +459,7 @@ commons_overview <- function(state) {
         "which didn't."
       ),
       collapse = " "
-    ))
+    ), width = 80)
   )
 }
 

@@ -396,7 +396,7 @@
     ]
   },
   "metric_origin": {
-    "description": "Which pool a metric name belongs to when data-dict metric definitions and native semantic metrics share a source. A definition answers to `name` or `table::name`. A name both pools answer to is ambiguous, and must be qualified. When the source lists models it has not read, a refused name also names them, at most ten with a count of the rest, since only a `MODEL::metric` name reaches their metrics; a name that matches nothing then says no metrics are known yet rather than that none are defined. A case's `unread` replaces the unread labels, which are otherwise the `stubs`, and `empty` leaves out the definitions and the read models. A label is shown as written, whatever characters it holds. An error's `omits` lists text the message must not contain.",
+    "description": "Which pool a metric name belongs to when data-dict metric definitions and native semantic metrics share a source. A definition answers to `name` or `table::name`. A name both pools answer to is ambiguous, and must be qualified. When the source lists models it has not read, a refused name also names them, at most ten with a count of the rest, since only a `MODEL::metric` name reaches their metrics; a name that matches nothing then says no metrics are known yet rather than that none are defined. A case's `unread` replaces the unread labels, which are otherwise the `stubs`, and `empty` leaves out the definitions and the read models. A label is shown as written, whatever characters it holds. An error's `omits` lists text the message must not contain. A case with `methods` set phrases the message for the commons object, whose methods R writes as `$name()` and Python as `.name()`.",
     "cases": [
       {
         "name": "net_revenue",
@@ -513,6 +513,35 @@
             "ANALYTICS.PUBLIC.{stop('markup')}\\x"
           ]
         }
+      },
+      {
+        "name": "nothing",
+        "methods": true,
+        "unread": [
+          "ANALYTICS.PUBLIC.M01",
+          "ANALYTICS.PUBLIC.M02",
+          "ANALYTICS.PUBLIC.M03",
+          "ANALYTICS.PUBLIC.M04",
+          "ANALYTICS.PUBLIC.M05",
+          "ANALYTICS.PUBLIC.M06",
+          "ANALYTICS.PUBLIC.M07",
+          "ANALYTICS.PUBLIC.M08",
+          "ANALYTICS.PUBLIC.M09",
+          "ANALYTICS.PUBLIC.M10",
+          "ANALYTICS.PUBLIC.M11",
+          "ANALYTICS.PUBLIC.M12"
+        ],
+        "expected": {
+          "error": "missing",
+          "mentions": [
+            "and 2 more that `$search()` finds",
+            "`$describe()`"
+          ],
+          "omits": [
+            "search_pool",
+            "describe_table"
+          ]
+        }
       }
     ]
   },
@@ -571,7 +600,33 @@
         "text": "### REVENUE::order_total --- trusted query\nHow many orders were placed?\nArguments: none.\nSource: `warehouse`.\nRun with `call_calculation`."
       }
     ],
-    "empty": "The semantic layer is empty."
+    "empty": "The semantic layer is empty.",
+    "methods_description": "The same search as the commons object's `search()` method returns it, naming the object's methods where the cases above name tools. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
+    "methods_cases": [
+      {
+        "query": "revenue",
+        "source_names": [],
+        "text": "### REVENUE::orders.region --- native dimension on semantic model `REVENUE`\nSales region.\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nUse as a `$metrics()` dimension: REVENUE::orders.region.\n\n### active_only --- native dimension on semantic model `REVENUE`\n\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nUse as a `$metrics()` dimension: active_only.\nMay be applied as a `$metrics()` filter: active_only.\n\n### REVENUE::orders.revenue --- native metric on semantic model `REVENUE`\nBooked revenue.\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nQuery with `$metrics(\"REVENUE::orders.revenue\")`.\n\n### order_count --- native metric on semantic model `REVENUE`\n\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nQuery with `$metrics(\"order_count\")`.\n\n### amount --- native fact on semantic model `REVENUE`\n\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nMay be applied as a `$metrics()` filter: amount."
+      },
+      {
+        "query": "region",
+        "source_names": [
+          "warehouse",
+          "archive"
+        ],
+        "text": "### REVENUE::orders.region --- native dimension on semantic model `REVENUE`\nSales region.\nsources: warehouse\n`$metrics()` arguments: `FY` (integer, optional; default: 2024): Fiscal year., `REGION_CODE` (string, required), `INCLUDE_TEST` (logical, optional; default: TRUE).\nUse as a `$metrics()` dimension: REVENUE::orders.region.\n\n### FINANCE::ledger.region --- native dimension on semantic model `FINANCE`\n\nsources: warehouse\nUse as a `$metrics()` dimension: FINANCE::ledger.region.\n\n### REVENUE::revenue_by_region --- trusted query\nWhat is booked revenue in each region?\nArguments: none.\nSource: `warehouse`.\nRun with `$calculation(\"REVENUE::revenue_by_region\")`.\n\n### FINANCE::revenue_by_region --- trusted query\nLedger revenue by region.\nArguments: none.\nSource: `warehouse`.\nRun with `$calculation(\"FINANCE::revenue_by_region\")`."
+      },
+      {
+        "query": "ledger finance",
+        "source_names": [],
+        "text": "### ANALYTICS.PUBLIC.LEDGER_MODEL --- Snowflake semantic view\nLedger semantics for finance.\nInspect with `$describe()` to find its public members and verified queries.\n\n### FINANCE::revenue_by_region --- trusted query\nLedger revenue by region.\nArguments: none.\nRun with `$calculation(\"FINANCE::revenue_by_region\")`.\n\n### FINANCE::ledger.region --- native dimension on semantic model `FINANCE`\n\nUse as a `$metrics()` dimension: FINANCE::ledger.region.\n\n### FINANCE::ledger.revenue --- native metric on semantic model `FINANCE`\n\nQuery with `$metrics(\"FINANCE::ledger.revenue\")`."
+      },
+      {
+        "query": "nothing like it",
+        "source_names": [],
+        "text": "Nothing in the semantic layer matches \"nothing like it\"."
+      }
+    ]
   },
   "call_metrics": {
     "description": "Calls over native metrics that are refused before any SQL runs, on the source holding these models and definitions. A call draws its metrics from data-dict definitions or from one native semantic model, never both and never two models, resolves its dimensions within that model, and binds `arguments` only to that model's declared parameters. `arguments` is the JSON text the model writes. Each pinned phrase must appear in the error.",
@@ -872,6 +927,79 @@
             "REVENUE::order_total"
           ]
         }
+      }
+    ]
+  },
+  "overview": {
+    "description": "What printing a commons object built over these models shows. A case's `models` and `stubs` say whether the source has the read models and the unread stubs above, and `named` whether it is passed under the name `warehouse` or on its own. `lines` is every line except the method signatures, which each language writes in its own syntax; `methods` names the methods listed, in order. R writes a method as `$name()` and Python as `.name()`; the text here uses R's form.",
+    "cases": [
+      {
+        "name": "a named source with read models and unread stubs",
+        "named": true,
+        "models": true,
+        "stubs": true,
+        "lines": [
+          "<commons>",
+          "Sources: warehouse. Tables: sales.",
+          "Governed metrics: 3. Find them with `$search()`.",
+          "Exact trusted queries: 3. Find them with `$search()`.",
+          "Semantic models not read yet: 2. Find them with `$search()`.",
+          "Methods:",
+          "This object provides access to trusted code and context. Before writing your",
+          "own analysis code or SQL, look for existing code with `$search()` and run it",
+          "with `$metrics()` or `$calculation()`. When none fits, check `$context(\"your",
+          "query\")` for guidance on the approach. Say in your answer which numbers came",
+          "from trusted calculations and which didn't."
+        ],
+        "methods": [
+          "search",
+          "metrics",
+          "calculation",
+          "context",
+          "describe",
+          "run_sql"
+        ]
+      },
+      {
+        "name": "a named source whose models are all unread",
+        "named": true,
+        "models": false,
+        "stubs": true,
+        "lines": [
+          "<commons>",
+          "Sources: warehouse. Tables: sales.",
+          "Semantic models not read yet: 2. Find them with `$search()`.",
+          "Methods:",
+          "This object provides access to trusted code and context. Before writing your",
+          "own analysis code or SQL, look for existing code with `$search()` and run it",
+          "with `$metrics()` or `$calculation()`. Say in your answer which numbers came",
+          "from trusted calculations and which didn't."
+        ],
+        "methods": [
+          "search",
+          "metrics",
+          "calculation",
+          "describe",
+          "run_sql"
+        ]
+      },
+      {
+        "name": "one unnamed source with no models",
+        "named": false,
+        "models": false,
+        "stubs": false,
+        "lines": [
+          "<commons>",
+          "Sources: 1 unnamed. Tables: sales.",
+          "Methods:",
+          "This object provides access to trusted code and context. Say in your answer",
+          "which numbers came from trusted calculations and which didn't."
+        ],
+        "methods": [
+          "search",
+          "describe",
+          "run_sql"
+        ]
       }
     ]
   }
