@@ -773,6 +773,8 @@ The agent does not decide the provenance outcome. `commons` derives it from the 
 | Semantic layer | Measures in `.py` files, [`definitions`](#definitions) in `data-dict.yaml`, and [Snowflake semantic views or Databricks metric views](#warehouse-semantic-layers) | Provides trusted calculations. |
 | Context layer | Markdown files and descriptive fields in [`data-dict.yaml`](#data-dictionaries) | Informs custom SQL and guides interpretation. |
 
+A `commons.Commons` object collects your [data sources](#data-sources), these two layers, and any instructions into one object, called *the commons*. An agent answers questions from the commons, and your own code can call the same trusted calculations without a model. [Constructing the agent](#constructing-the-agent) shows how to build one.
+
 ### Semantic layer
 
 The most direct way to add a trusted calculation is a **measure**. A measure is a Python function decorated with `@commons.measure`. The decorator needs a description, from its `description` argument or from the docstring of the function. When measures exist, the agent searches for a measure that matches the question. If it finds one, it calls that measure, with arguments if the measure takes any.
@@ -981,7 +983,7 @@ A `commons` agent is easiest to maintain when each piece has its own file:
 
 ## Constructing the agent
 
-Building an agent takes two steps. First, use `commons.Commons()` to collect one or more data sources, plus any semantic and context layers, into a single object. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to `commons.Agent()`.
+Building an agent takes two steps. First, use `commons.Commons()` to collect one or more data sources, plus any semantic and context layers, into the commons. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to `commons.Agent()`.
 
 ```python
 import chatlas

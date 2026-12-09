@@ -406,6 +406,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+<p>A <a href="../reference/Commons.html#commons.Commons" class="gdls-link gdls-code">commons.Commons</a> object collects your <a href="#data-sources">data sources</a>, these two layers, and any instructions into one object, called <em>the commons</em>. An agent answers questions from the commons, and your own code can call the same trusted calculations without a model. <a href="#constructing-the-agent">Constructing the agent</a> shows how to build one.</p>
 <section id="semantic-layer" class="level2">
 <h2 class="anchored" data-anchor-id="semantic-layer">Semantic layer</h2>
 <p>The most direct way to add a trusted calculation is a <strong>measure</strong>. A measure is a Python function decorated with <code>@commons.measure</code>. The decorator needs a description, from its <code>description</code> argument or from the docstring of the function. When measures exist, the agent searches for a measure that matches the question. If it finds one, it calls that measure, with arguments if the measure takes any.</p>
@@ -624,7 +625,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="constructing-the-agent" class="level1">
 <h1>Constructing the agent</h1>
-<p>Building an agent takes two steps. First, use <a href="../reference/Commons.html#commons.Commons" class="gdls-link gdls-code">commons.Commons()</a> to collect one or more data sources, plus any semantic and context layers, into a single object. You can also optionally append information to the agent’s system prompt using the <code>instructions</code> argument. Then pass that object and a <code>chatlas.Chat</code> to <a href="../reference/Agent.html#commons.Agent" class="gdls-link gdls-code">commons.Agent()</a>.</p>
+<p>Building an agent takes two steps. First, use <a href="../reference/Commons.html#commons.Commons" class="gdls-link gdls-code">commons.Commons()</a> to collect one or more data sources, plus any semantic and context layers, into the commons. You can also optionally append information to the agent’s system prompt using the <code>instructions</code> argument. Then pass that object and a <code>chatlas.Chat</code> to <a href="../reference/Agent.html#commons.Agent" class="gdls-link gdls-code">commons.Agent()</a>.</p>
 <div class="sourceCode" id="cb14"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> chatlas</span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> commons</span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a></span>
