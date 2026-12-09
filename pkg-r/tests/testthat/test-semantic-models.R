@@ -645,12 +645,15 @@ test_that("context finds a model read after the commons is built, as the shared 
 })
 
 test_that("the commons object and its agent share one context layer until a model is read", {
+  withr::local_options(commons.allow_unsafe_fallback = TRUE)
   spec <- semantic_models_spec()
   source <- fixture_semantic_source(spec$models$values)
-  state <- commons_state_of(commons(data_sources = list(warehouse = source)))
+  built <- commons(data_sources = list(warehouse = source))
+  chat <- agent(test_client(), commons = built)
+  layer <- object_private(chat)$context_layer
 
-  expect_false(is.null(state$context_layer))
-  expect_identical(commons_context_layer(state), state$context_layer)
+  expect_false(is.null(layer))
+  expect_identical(commons_context_layer(commons_state_of(built)), layer)
 })
 
 test_that("refused native metric calls match the shared fixture", {
