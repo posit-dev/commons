@@ -347,13 +347,13 @@
         "name": "run_sql beside governed definitions",
         "shape": "definitions_visible",
         "tool": "run_sql",
-        "text": "Run a read-only SELECT query against a data source. Governed definitions can be written as {{name}} tokens anywhere in the SQL (or {{table::name}} when qualification is needed); each expands to its compiled SQL before the query runs."
+        "text": "Run a read-only SELECT query against a data source. Trusted definitions can be written as {{name}} tokens anywhere in the SQL (or {{table::name}} when qualification is needed); each expands to its compiled SQL before the query runs."
       },
       {
         "name": "run_sql beside both",
         "shape": "measures_and_definitions",
         "tool": "run_sql",
-        "text": "Run a read-only SELECT query against a data source. Use this when no registered measure answers the question. Governed definitions can be written as {{name}} tokens anywhere in the SQL (or {{table::name}} when qualification is needed); each expands to its compiled SQL before the query runs."
+        "text": "Run a read-only SELECT query against a data source. Use this when no registered measure answers the question. Trusted definitions can be written as {{name}} tokens anywhere in the SQL (or {{table::name}} when qualification is needed); each expands to its compiled SQL before the query runs."
       },
       {
         "name": "search_pool over measures alone",
@@ -365,13 +365,13 @@
         "name": "search_pool over definitions alone",
         "shape": "definitions_overflowing",
         "tool": "search_pool",
-        "text": "Search the semantic layer's trusted calculations: governed definitions (apply as {{name}} tokens in run_sql). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
+        "text": "Search the semantic layer's trusted calculations: trusted definitions (apply as {{name}} tokens in run_sql). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
       },
       {
         "name": "search_pool over both",
         "shape": "measures_and_definitions",
         "tool": "search_pool",
-        "text": "Search the semantic layer's trusted calculations: measures (run with call_measure) and governed definitions (apply as {{name}} tokens in run_sql). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
+        "text": "Search the semantic layer's trusted calculations: measures (run with call_measure) and trusted definitions (apply as {{name}} tokens in run_sql). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
       },
       {
         "name": "call_measure",
@@ -383,13 +383,13 @@
         "name": "call_metrics with no pool to search",
         "shape": "definitions_visible",
         "tool": "call_metrics",
-        "text": "Compute trusted calculations from governed metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt; the query is compiled and run for you."
+        "text": "Compute trusted metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt; the query is compiled and run for you."
       },
       {
         "name": "call_metrics beside a searchable pool",
         "shape": "measures_and_definitions",
         "tool": "call_metrics",
-        "text": "Compute trusted calculations from governed metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt or search_pool; the query is compiled and run for you."
+        "text": "Compute trusted metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt or search_pool; the query is compiled and run for you."
       },
       {
         "name": "search_catalog",
@@ -413,19 +413,19 @@
         "name": "search_pool over every kind",
         "shape": "measures_and_semantic_stubs",
         "tool": "search_pool",
-        "text": "Search the semantic layer's trusted calculations and models: measures (run with call_measure) and governed definitions (apply as {{name}} tokens in run_sql) and native semantic-model metrics (run with call_metrics) and semantic models (inspect with describe_table). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
+        "text": "Search the semantic layer's trusted calculations and models: measures (run with call_measure) and trusted definitions (apply as {{name}} tokens in run_sql) and native semantic-model metrics (run with call_metrics) and semantic models (inspect with describe_table). For every data question, use this before any other data tool, even if a table looks easy to query directly. Use the exact names it returns."
       },
       {
         "name": "call_metrics beside native semantic metrics",
         "shape": "native_metrics",
         "tool": "call_metrics",
-        "text": "Compute trusted calculations from governed metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt or search_pool; the query is compiled and run for you."
+        "text": "Compute trusted metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt or search_pool; the query is compiled and run for you."
       },
       {
         "name": "call_metrics beside a semantic model left as a stub",
         "shape": "semantic_stubs",
         "tool": "call_metrics",
-        "text": "Compute trusted calculations from governed metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt, search_pool, or describe_table; the query is compiled and run for you."
+        "text": "Compute trusted metrics, optionally grouped and filtered. Metric, grouping, and filter names come from the system prompt, search_pool, or describe_table; the query is compiled and run for you."
       },
       {
         "name": "describe_table beside a semantic model",

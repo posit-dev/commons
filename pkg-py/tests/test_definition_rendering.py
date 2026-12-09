@@ -22,7 +22,7 @@ RECORDS = SPEC["records"]["values"]
 # The fixture names why a query must be refused; the wording is this package's.
 REFUSAL = {
     "table_not_in_query": "does not appear in this query",
-    "unknown_token": "No governed definition matches",
+    "unknown_token": "No trusted definition matches",
     "ambiguous_token": "is ambiguous here",
 }
 

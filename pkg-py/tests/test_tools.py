@@ -309,7 +309,7 @@ def test_the_pool_names_the_kinds_it_holds(plain: DataSource) -> None:
 
     assert tool_description(find(tools, "search_pool")).startswith(
         "Search the semantic layer's trusted calculations: measures (run with "
-        "call_measure) and governed definitions (apply as {{name}} tokens in "
+        "call_measure) and trusted definitions (apply as {{name}} tokens in "
         "run_sql)."
     )
 
@@ -533,7 +533,7 @@ def test_run_sql_expands_a_governed_token_and_reports_it(plain: DataSource) -> N
     )
 
     assert "| 1700 |" in body
-    assert "Applied governed definitions:" in body
+    assert "Applied trusted definitions:" in body
 
 
 def test_a_result_is_reachable_as_a_handle(plain: DataSource) -> None:

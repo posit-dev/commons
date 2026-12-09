@@ -21,7 +21,7 @@ test_that("call_metrics compiles metrics x dimensions x filters x where", {
     "Revenue over big EMEA orders.",
     fixed = TRUE
   )
-  expect_match(res@value, "Applied governed definitions", fixed = TRUE)
+  expect_match(res@value, "Applied trusted definitions", fixed = TRUE)
   expect_match(res@value, "Translation notes", fixed = TRUE)
 })
 
@@ -110,7 +110,7 @@ test_that("names arriving in token braces are accepted", {
 test_that("call_metrics validates names with actionable errors", {
   query <- metrics_caller()
 
-  expect_error(query(metrics = "nope"), "No governed metric is named")
+  expect_error(query(metrics = "nope"), "No trusted metric is named")
   expect_error(query(metrics = "region_band"), "is a derived, not a metric")
   expect_error(
     query(metrics = "big_revenue", dimensions = "nope"),
@@ -224,7 +224,7 @@ test_that("the pool tools follow the agent's composition", {
   ))
   expect_match(
     definitions_agent$get_system_prompt(),
-    "the complete set of governed definitions"
+    "the complete set of trusted definitions"
   )
   expect_match(
     definitions_agent$get_system_prompt(),

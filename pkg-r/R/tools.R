@@ -127,9 +127,9 @@ tool_search_pool <- function(private) {
     if (length(private$registry) > 0) "measures (run with call_measure)",
     if (nrow(registry_defs(private$definitions)) > 0) {
       if (trusted_only) {
-        "governed definitions (compute with call_metrics)"
+        "trusted definitions (compute with call_metrics)"
       } else {
-        "governed definitions (apply as {{name}} tokens in run_sql)"
+        "trusted definitions (apply as {{name}} tokens in run_sql)"
       }
     },
     if (nrow(registry_semantic_members(private$semantic_models)) > 0) {
@@ -222,7 +222,7 @@ tool_call_metrics <- function(private) {
     },
     sprintf(
       paste(
-        "Compute trusted calculations from governed metrics, optionally",
+        "Compute trusted metrics, optionally",
         "grouped and filtered. Metric, grouping, and filter names come from",
         "%s; the query is compiled and run for you."
       ),
@@ -253,7 +253,7 @@ tool_call_metrics <- function(private) {
       ),
       filters = ellmer::type_array(
         ellmer::type_string(),
-        "Governed filter names to apply.",
+        "Trusted filter names to apply.",
         required = FALSE
       ),
       where = ellmer::type_array(
@@ -496,7 +496,7 @@ run_sql_description <- function(definitions, measures = list()) {
     },
     if (!is.null(definitions) && nrow(registry_defs(definitions)) > 0) {
       paste0(
-        "Governed definitions can be written as {{name}} tokens anywhere ",
+        "Trusted definitions can be written as {{name}} tokens anywhere ",
         "in the SQL (or {{table::name}} when qualification is needed); ",
         "each expands to its compiled SQL before the query runs."
       )

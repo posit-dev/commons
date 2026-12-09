@@ -288,12 +288,12 @@ definition_table_in_query <- function(table, sql) {
 abort_unknown_token <- function(token, defs, call) {
   available <- sprintf("{{%s}} (%s)", defs$name, defs$table)
   detail <- if (nrow(defs) == 0) {
-    "This source has no governed definitions."
+    "This source has no trusted definitions."
   } else {
     "Available definitions: {.code {available}}."
   }
   cli::cli_abort(
-    c("No governed definition matches {.code {{{{{token}}}}}}.", i = detail),
+    c("No trusted definition matches {.code {{{{{token}}}}}}.", i = detail),
     call = call
   )
 }
@@ -366,12 +366,12 @@ definitions_entry_text <- function(definitions, trusted_only = FALSE) {
   paste0(
     if (trusted_only) {
       paste0(
-        "Governed definitions (compute metrics with call_metrics; pass ",
+        "Trusted definitions (compute metrics with call_metrics; pass ",
         "filters and derived definitions as its filters or dimensions):\n\n"
       )
     } else {
       paste0(
-        "Governed definitions (write as `{{name}}` tokens in SQL; use ",
+        "Trusted definitions (write as `{{name}}` tokens in SQL; use ",
         "`{{table::name}}` to qualify):\n\n"
       )
     },
@@ -390,7 +390,7 @@ definition_context_chunks <- function(dictionary) {
   unlist(lapply(names(dictionary$tables), function(table) {
     definitions <- dictionary$tables[[table]]$definitions
     sprintf(
-      "Governed definition `{{%s}}` on table `%s` %s",
+      "Trusted definition `{{%s}}` on table `%s` %s",
       names(definitions),
       table,
       definition_gist(definitions)
@@ -458,7 +458,7 @@ applied_definitions_text <- function(applied) {
     },
     character(1)
   )
-  paste0("Applied governed definitions:\n\n", paste(lines, collapse = "\n"))
+  paste0("Applied trusted definitions:\n\n", paste(lines, collapse = "\n"))
 }
 
 # Fields are absent as NULL in dictionary lists and NA in registry rows.

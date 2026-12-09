@@ -656,9 +656,9 @@ def metric_origin(
     elif unread:
         listed = "No metrics are known until a listed semantic model is read."
     else:
-        listed = "No governed metrics are defined."
+        listed = "No trusted metrics are defined."
     raise ValueError(
-        f"No governed metric is named {name!r}. {listed}{_unread_text(unread)}"
+        f"No trusted metric is named {name!r}. {listed}{_unread_text(unread)}"
     )
 
 

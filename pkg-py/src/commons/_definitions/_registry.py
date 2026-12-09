@@ -193,11 +193,11 @@ def _resolve_qualified(
 
 def _abort_unknown(token: str, records: list[ExportRecord]) -> None:
     if not records:
-        detail = "This source has no governed definitions."
+        detail = "This source has no trusted definitions."
     else:
         available = ", ".join(f"{{{{{r.name}}}}} ({r.table})" for r in records)
         detail = f"Available definitions: {available}."
-    raise ValueError(f"No governed definition matches {{{{{token}}}}}. {detail}")
+    raise ValueError(f"No trusted definition matches {{{{{token}}}}}. {detail}")
 
 
 # ---- rendering -----------------------------------------------------------
@@ -279,7 +279,7 @@ def entry_text(records: list[ExportRecord]) -> str | None:
     if not records:
         return None
     header = (
-        "Governed definitions (write as `{{name}}` tokens in SQL; use "
+        "Trusted definitions (write as `{{name}}` tokens in SQL; use "
         "`{{table::name}}` to qualify):\n\n"
     )
     lines = [f"- `{{{{{record.name}}}}}` {_gist(record)}" for record in records]
@@ -289,7 +289,7 @@ def entry_text(records: list[ExportRecord]) -> str | None:
 def context_chunks(records: list[ExportRecord]) -> list[str]:
     """One retrievable chunk per definition."""
     return [
-        f"Governed definition `{{{{{record.name}}}}}` on table `{record.table}` "
+        f"Trusted definition `{{{{{record.name}}}}}` on table `{record.table}` "
         f"{_gist(record)}"
         for record in records
     ]
@@ -308,4 +308,4 @@ def applied_text(applied: list[ExportRecord]) -> str | None:
         if record.notes:
             line += f"\n  Translation notes: {' '.join(record.notes)}"
         lines.append(line)
-    return "Applied governed definitions:\n\n" + "\n".join(lines)
+    return "Applied trusted definitions:\n\n" + "\n".join(lines)

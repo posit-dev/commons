@@ -400,9 +400,9 @@ def test_a_tables_entry_lists_its_governed_definitions(retail: DataDictionary) -
     text = retail.entry_text("sales")
 
     assert text is not None
-    assert "Governed definitions" in text
-    assert text.index("Documented columns:") < text.index("Governed definitions")
-    assert text.index("Governed definitions") < text.index("Relationships:")
+    assert "Trusted definitions" in text
+    assert text.index("Documented columns:") < text.index("Trusted definitions")
+    assert text.index("Trusted definitions") < text.index("Relationships:")
 
 
 def test_context_chunks_include_governed_definitions(retail: DataDictionary) -> None:
@@ -430,7 +430,7 @@ def test_context_chunks_include_governed_definitions(retail: DataDictionary) -> 
 
     chunks = retail.context_chunks()
 
-    assert any(chunk.startswith("Governed definition `{{net_revenue}}`") for chunk in chunks)
+    assert any(chunk.startswith("Trusted definition `{{net_revenue}}`") for chunk in chunks)
 
 
 # ---- columns merged with a live schema -----------------------------------

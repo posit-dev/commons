@@ -498,7 +498,7 @@ def _resolve_name(name: str, defs: Sequence[ExportRecord], kind: str) -> ExportR
             f"{{{{{record.table}::{record.name}}}}}" for record in matched
         )
         raise ValueError(
-            f"Governed {kind} name {name!r} is ambiguous. Qualify it as {qualified}."
+            f"Trusted {kind} name {name!r} is ambiguous. Qualify it as {qualified}."
         )
     if named:
         raise ValueError(
@@ -507,7 +507,7 @@ def _resolve_name(name: str, defs: Sequence[ExportRecord], kind: str) -> ExportR
         )
     available = [record.name for record in defs if record.kind == kind]
     raise ValueError(
-        f"No governed {kind} is named {name!r}. "
+        f"No trusted {kind} is named {name!r}. "
         f"Available {kind}s: {', '.join(available)}."
     )
 
@@ -553,7 +553,7 @@ def _dimension_sql(
         for record in defs
         if record.kind in ("derived", "filter") and not record.mixed_grain
     ]
-    detail = f" Governed row definitions: {', '.join(groupable)}." if groupable else ""
+    detail = f" Trusted row definitions: {', '.join(groupable)}." if groupable else ""
     raise ValueError(
         f"No dimension or documented column is named {name!r}. "
         f"Documented columns: {', '.join(columns)}.{detail}"
