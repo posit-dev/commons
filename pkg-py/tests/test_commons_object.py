@@ -1,8 +1,10 @@
 """The Commons object, used from code without a model.
 
 A person or a script runs the same measures, governed metrics, and queries an
-agent would, and gets the same rows back. These tests run each method over a
-real DuckDB source, so a method that drifts from the agent's tools fails here.
+agent would, and gets the rows back as an Arrow table. These tests run each
+method over a real DuckDB or SQLite source, or over a fake warehouse where the
+method needs a warehouse's semantic models. The text the methods return is
+pinned for both packages by the shared fixtures in tests/shared/.
 """
 
 from __future__ import annotations
@@ -13,12 +15,14 @@ from typing import Annotated, Any
 import pandas as pd
 import pyarrow as pa
 import pytest
+import sqlalchemy
 from chatlas import ContentToolResult
 from pydantic import Field
 
 from commons import (
     Agent,
     Commons,
+    DataSource,
     context_layer,
     data_source,
     measure,
@@ -26,6 +30,7 @@ from commons import (
 )
 
 from ._provider import scripted_chat
+from ._warehouse import FakeWarehouse
 
 DICTIONARY = """
 name: retail sales
@@ -88,7 +93,7 @@ def test_measure_runs_the_measure(sales_commons: Commons) -> None:
 def test_measure_names_the_measures_when_one_is_missing(
     sales_commons: Commons,
 ) -> None:
-    with pytest.raises(ValueError, match="Measures: region_revenue"):
+    with pytest.raises(ValueError, match="Registered measures: region_revenue"):
         sales_commons.measure("nope")
 
 
@@ -106,12 +111,69 @@ def test_metrics_returns_a_table(sales_commons: Commons) -> None:
     assert totals == {"EMEA": 800.0, "Americas": 900.0}
 
 
-def test_metrics_reads_where_as_a_string_or_triples(sales_commons: Commons) -> None:
-    from_string = sales_commons.metrics("total_revenue", where="region = 'EMEA'")
-    from_triple = sales_commons.metrics("total_revenue", where=("region", "=", "EMEA"))
+@pytest.mark.parametrize(
+    "where",
+    [
+        "region = 'EMEA'",
+        ("region", "=", "EMEA"),
+        [("region", "=", "EMEA"), ("revenue", ">", 0)],
+        {"column": "region", "op": "=", "value": "EMEA"},
+        [{"column": "region", "op": "=", "value": "EMEA"}, ["revenue", ">", "0"]],
+    ],
+    ids=["string", "triple", "triples", "mapping", "mapping-and-list"],
+)
+def test_metrics_reads_where_in_each_shape(sales_commons: Commons, where: Any) -> None:
+    result = sales_commons.metrics("total_revenue", where=where)
 
-    assert from_string.to_pylist() == [{"total_revenue": 800.0}]
-    assert from_triple.to_pylist() == from_string.to_pylist()
+    assert result.to_pylist() == [{"total_revenue": 800.0}]
+
+
+@pytest.mark.parametrize("where", [("region", "="), 3, ["region = 'EMEA'"]])
+def test_metrics_refuses_where_in_another_shape(
+    sales_commons: Commons, where: Any
+) -> None:
+    with pytest.raises(ValueError, match="`where` must be simple conditions"):
+        sales_commons.metrics("total_revenue", where=where)
+
+
+def test_a_quoted_where_value_is_compared_as_text(tmp_path: Path) -> None:
+    """`'001'` matches the text 001 only, where a bare 001 would read as 1."""
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(
+        """
+name: codes
+tables:
+  - name: items
+    columns:
+      - name: code
+        type: string
+      - name: n
+        type: number(quantity)
+    definitions:
+      - name: total
+        expr: SUM(n)
+""",
+        encoding="utf-8",
+    )
+    items = pd.DataFrame({"code": ["001", "1", "01"], "n": [1, 10, 100]})
+    built = Commons(data_sources=data_source(items=items, dictionary=dictionary))
+
+    result = built.metrics("total", where="code = '001'")
+
+    assert result.to_pylist() == [{"total": 1}]
+
+
+def test_metrics_takes_one_name_or_a_list(sales_commons: Commons) -> None:
+    one = sales_commons.metrics("total_revenue", dimensions="region", filters="emea")
+    listed = sales_commons.metrics(
+        ["total_revenue"], dimensions=["region"], filters=["emea"]
+    )
+
+    assert (
+        one.to_pylist()
+        == listed.to_pylist()
+        == [{"region": "EMEA", "total_revenue": 800.0}]
+    )
 
 
 def test_run_sql_expands_definitions(sales_commons: Commons) -> None:
@@ -120,9 +182,13 @@ def test_run_sql_expands_definitions(sales_commons: Commons) -> None:
     assert result.to_pylist() == [{"r": 800.0}]
 
 
-def test_run_sql_refuses_a_write(sales_commons: Commons) -> None:
-    with pytest.raises(ValueError, match="DELETE"):
+def test_run_sql_refuses_a_write_before_querying(sales_commons: Commons) -> None:
+    with pytest.raises(ValueError, match="DELETE") as raised:
         sales_commons.run_sql("DELETE FROM sales")
+
+    # Refused by run_sql's own check, so the message is about run_sql's query
+    # and the source is never asked to run it.
+    assert "query" not in [entry.name for entry in raised.traceback]
 
 
 def test_search_names_the_object_methods(sales_commons: Commons) -> None:
@@ -139,8 +205,11 @@ def test_context_and_describe_return_text(sales_commons: Commons) -> None:
 def test_printing_lists_contents_and_methods(sales_commons: Commons) -> None:
     overview = repr(sales_commons)
 
-    for expected in ("region_revenue", "Governed metrics: 1", "sales_db", "run_sql("):
+    for expected in ("region_revenue", "Governed metrics: 1", "sales_db"):
         assert expected in overview
+    # Shown only because the object has measures and context to search.
+    assert ".measure(name, arguments=None)" in overview
+    assert ".context(query)" in overview
 
 
 def test_an_agent_answers_over_a_commons(sales_commons: Commons) -> None:
@@ -159,9 +228,31 @@ def test_the_old_call_still_builds_an_agent_with_a_warning() -> None:
     assert [warning.filename for warning in caught] == [__file__]
 
 
+def test_the_old_call_by_keyword_builds_an_agent_with_its_options() -> None:
+    with pytest.warns(FutureWarning, match="deprecated in commons 0.2.0") as caught:
+        agent: Any = Commons(
+            client=scripted_chat(),
+            data_sources=data_source(sales=sales()),
+            instructions="Prefer fiscal years.",
+            network="none",
+        )
+
+    assert isinstance(agent, Agent)
+    assert "Prefer fiscal years." in (agent.system_prompt or "")
+    assert [warning.filename for warning in caught] == [__file__]
+
+
+def test_the_old_call_without_data_sources_says_so() -> None:
+    with (
+        pytest.warns(FutureWarning),
+        pytest.raises(TypeError, match="missing its data_sources"),
+    ):
+        Commons(scripted_chat())
+
+
 def test_commons_takes_keyword_arguments_only() -> None:
-    with pytest.raises(TypeError):
-        Commons(data_source(sales=sales()))  # type: ignore[misc]
+    with pytest.raises(TypeError, match=r"Commons\(data_sources=...\)"):
+        Commons(data_source(sales=sales()))  # type: ignore[call-overload]
 
 
 def test_an_empty_result_keeps_its_columns(sales_commons: Commons) -> None:
@@ -171,17 +262,28 @@ def test_an_empty_result_keeps_its_columns(sales_commons: Commons) -> None:
     assert result.column_names == ["region", "revenue"]
 
 
-def test_a_measure_that_reports_an_error_raises() -> None:
-    @measure(description="A measure that fails.")
-    def broken() -> ContentToolResult:
-        return ContentToolResult(value=None, error=ValueError("warehouse is down"))
+def test_a_measure_returns_what_it_returns() -> None:
+    """A measure that builds its own tool result hands it back whole."""
+    frame = sales()
 
-    failing = Commons(
-        data_sources=data_source(sales=sales()), semantic_layer=semantic_layer(broken)
+    @measure(description="Revenue with the rows behind it.")
+    def with_rows() -> ContentToolResult:
+        return ContentToolResult(value="1700", extra={"data": frame})
+
+    built = Commons(
+        data_sources=data_source(sales=sales()),
+        semantic_layer=semantic_layer(with_rows),
     )
 
-    with pytest.raises(RuntimeError, match="warehouse is down"):
-        failing.measure("broken")
+    result = built.measure("with_rows")
+
+    assert isinstance(result, ContentToolResult)
+    assert result.value == "1700"
+    assert result.extra is not None and result.extra["data"] is frame
+
+
+def test_measure_arguments_can_be_json(sales_commons: Commons) -> None:
+    assert sales_commons.measure("region_revenue", '{"region": "EMEA"}') == 800.0
 
 
 def test_instructions_are_read_when_the_commons_is_built(tmp_path: Path) -> None:
@@ -195,10 +297,38 @@ def test_instructions_are_read_when_the_commons_is_built(tmp_path: Path) -> None
     assert "Prefer fiscal-year comparisons." in (agent.system_prompt or "")
 
 
-def test_an_empty_result_keeps_a_repeated_column(sales_commons: Commons) -> None:
-    result = sales_commons.run_sql("SELECT 1 AS x, 2 AS x FROM sales WHERE 1 = 0")
+@pytest.mark.parametrize("where", ["1 = 0", "1 = 1"], ids=["empty", "rows"])
+def test_a_result_keeps_a_repeated_column(sales_commons: Commons, where: str) -> None:
+    result = sales_commons.run_sql(f"SELECT 1 AS x, 2 AS x FROM sales WHERE {where}")
 
     assert result.column_names == ["x", "x"]
+    assert [result.column(i).to_pylist() for i in (0, 1)] == (
+        [[], []] if where == "1 = 0" else [[1] * 3, [2] * 3]
+    )
+
+
+def test_a_value_arrow_cannot_type_becomes_text(sales_commons: Commons) -> None:
+    result = sales_commons.run_sql(
+        "SELECT 170141183460469231731687303715884105727::HUGEINT AS big"
+    )
+
+    assert result.column("big").to_pylist() == [
+        "170141183460469231731687303715884105727"
+    ]
+
+
+def test_a_sqlalchemy_result_keeps_its_columns(tmp_path: Path) -> None:
+    engine = sqlalchemy.create_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
+    with engine.begin() as connection:
+        connection.execute(sqlalchemy.text("CREATE TABLE sales (region TEXT, n INT)"))
+        connection.execute(sqlalchemy.text("INSERT INTO sales VALUES ('EMEA', 1)"))
+    built = Commons(data_sources=data_source(engine, tables=["sales"]))
+
+    empty = built.run_sql("SELECT region, n FROM sales WHERE 1 = 0")
+    mixed = built.run_sql("SELECT n AS v FROM sales UNION ALL SELECT 'x'")
+
+    assert empty.column_names == ["region", "n"]
+    assert mixed.column("v").to_pylist() == ["1", "x"]
 
 
 def test_the_overview_counts_only_models_not_read_yet() -> None:
@@ -219,3 +349,63 @@ def test_the_overview_counts_only_models_not_read_yet() -> None:
     )
 
     assert "Semantic models not read yet: 1." in repr(built)
+
+
+def test_two_agents_share_one_commons(sales_commons: Commons) -> None:
+    """Agents over one object keep their own conversation state."""
+    first = Agent(scripted_chat(), commons=sales_commons)
+    second = Agent(scripted_chat(), commons=sales_commons)
+
+    assert first.commons is second.commons is sales_commons
+    assert first._handles is not second._handles
+    assert first._first_touch is not second._first_touch
+    assert first.system_prompt == second.system_prompt
+
+
+REVENUE_MODEL = """name: revenue
+tables:
+  - name: orders
+    base_table: {database: ANALYTICS, schema: PUBLIC, table: ORDERS}
+    dimensions:
+      - name: region
+    metrics:
+      - name: revenue
+        description: Booked revenue.
+verified_queries:
+  - name: all_orders
+    question: Which orders are there?
+    sql: SELECT * FROM "ANALYTICS"."PUBLIC"."ORDERS"
+"""
+
+
+def warehouse_commons() -> tuple[Commons, FakeWarehouse]:
+    warehouse = FakeWarehouse(semantic_views={"REVENUE_MODEL": REVENUE_MODEL})
+    source = DataSource._from_warehouse(
+        warehouse, ["ANALYTICS.PUBLIC.REVENUE_MODEL"], None, None
+    )
+    return Commons(data_sources=source), warehouse
+
+
+def test_metrics_runs_a_warehouse_semantic_metric_with_where() -> None:
+    built, warehouse = warehouse_commons()
+
+    result = built.metrics("revenue", dimensions="region", where="region = 'EMEA'")
+
+    assert result.to_pylist() == [{"revenue": 1200.0}]
+    assert 'WHERE ("orders"."region" = \'EMEA\')' in warehouse.queries[-1]
+
+
+def test_calculation_runs_a_verified_query() -> None:
+    built, warehouse = warehouse_commons()
+
+    result = built.calculation("all_orders")
+
+    assert isinstance(result, pa.Table)
+    assert warehouse.queries[-1] == 'SELECT * FROM "ANALYTICS"."PUBLIC"."ORDERS"'
+
+
+def test_calculation_names_the_queries_when_one_is_missing() -> None:
+    built, _ = warehouse_commons()
+
+    with pytest.raises(ValueError, match="all_orders"):
+        built.calculation("nope")

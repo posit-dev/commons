@@ -9,7 +9,7 @@ are DuckDB-specific and gain nothing from it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 import duckdb
@@ -18,17 +18,31 @@ import sqlalchemy
 from ._duckdb import quote_identifier
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from ._data_source import TableId
 
 __all__ = ["Backend", "DuckDBBackend", "EngineBackend", "Rows"]
 
 
 class Rows(list[dict[str, Any]]):
-    """Result rows that keep the result's column names, even with no rows."""
+    """Result rows as dicts, which also keep the result as the backend gave it.
 
-    def __init__(self, rows: Iterable[dict[str, Any]], columns: Iterable[str]):
-        super().__init__(rows)
+    `columns` and `values` keep every column, a repeated name included, even
+    when there are no rows. `table` is the result as an Arrow table, for a
+    backend that returns one.
+    """
+
+    def __init__(
+        self,
+        columns: Iterable[str],
+        values: Iterable[Sequence[Any]],
+        table: pa.Table | None = None,
+    ):
         self.columns = list(columns)
+        self.values = [tuple(row) for row in values]
+        self.table = table
+        super().__init__(dict(zip(self.columns, row)) for row in self.values)
 
 
 class Backend(Protocol):
@@ -79,7 +93,7 @@ class DuckDBBackend:
         if cursor.description is None:
             return []
         columns = [column[0] for column in cursor.description]
-        return Rows((dict(zip(columns, row)) for row in cursor.fetchall()), columns)
+        return Rows(columns, cursor.fetchall())
 
     def list_tables(self) -> list[str]:
         rows = self._con.execute(
@@ -165,8 +179,9 @@ def _databricks_rows(
             cursor.execute(sql)
         if cursor.description is None:
             return []
-        columns = [column[0] for column in cursor.description]
-        return Rows(cursor.fetchall_arrow().to_pylist(), columns)
+        table = cursor.fetchall_arrow()
+        values = zip(*(column.to_pylist() for column in table.columns))
+        return Rows(table.column_names, values, table)
     finally:
         cursor.close()
 
@@ -190,7 +205,7 @@ class EngineBackend:
             )
             if not result.returns_rows:
                 return []
-            return Rows((dict(row) for row in result.mappings()), result.keys())
+            return Rows(result.keys(), result.all())
 
     def list_tables(self) -> list[str]:
         return list(sqlalchemy.inspect(self._engine).get_table_names())

@@ -11,12 +11,12 @@ import re
 import textwrap
 import warnings
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 import pyarrow as pa
-from chatlas import Chat, ContentToolResult
+from chatlas import Chat
 
-from ._backends import DuckDBBackend, EngineBackend
+from ._backends import DuckDBBackend, EngineBackend, Rows
 from ._context_layer import ContextLayer, augment_context_layer
 from ._data_source import DataSource
 from ._definitions import Registry, build_registry
@@ -60,7 +60,7 @@ class Commons:
     The methods:
 
     * `search(query)` searches trusted calculations.
-    * `measure(name, arguments)` runs a measure and returns its value.
+    * `measure(name, arguments)` runs a measure and returns what it returns.
     * `metrics(metrics, dimensions, filters, where, arguments, source)`
       computes governed metrics. `where` takes simple conditions on
       documented columns, either as a string like
@@ -80,8 +80,9 @@ class Commons:
     security boundary: code running in the same process can reach the
     connections behind the object. Connect with a read-only role.
 
-    Construction raises a TypeError if an entry of `data_sources` is not a
-    `DataSource` or a layer is not the layer its argument claims; a
+    Construction raises a TypeError if an argument is given by position, an
+    entry of `data_sources` is not a `DataSource`, or a layer is not the
+    layer its argument claims; a
     ValueError if `data_sources` names no source or a measure asks for an
     injection no named source can fill; and a FileNotFoundError if
     `instructions` names a file that does not exist.
@@ -90,9 +91,34 @@ class Commons:
     form still returns an agent, with a `FutureWarning`; use `Agent` instead.
     """
 
+    # The overloads type the keyword form as a `Commons`. The deprecated
+    # forms, which take a client, are typed `Any`: a checker that reads an
+    # `Agent` return here goes on to check the arguments against
+    # `Agent.__init__`, and reports a working call as an error.
+    @overload
+    def __new__(
+        cls,
+        *,
+        data_sources: DataSource | Mapping[str, DataSource],
+        semantic_layer: SemanticLayer | None = None,
+        context_layer: ContextLayer | None = None,
+        instructions: str | None = None,
+    ) -> Commons: ...
+
+    @overload
+    def __new__(cls, client: Chat, /, *args: Any, **kwargs: Any) -> Any: ...
+
+    @overload
+    def __new__(cls, *, client: Chat, **kwargs: Any) -> Any: ...
+
     def __new__(cls, *args: Any, **kwargs: Any) -> Any:
         if _is_legacy_call(args, kwargs):
             return _legacy_agent(*args, **kwargs)
+        if args:
+            raise TypeError(
+                "Commons() takes its arguments by name, as in "
+                "Commons(data_sources=...)."
+            )
         return super().__new__(cls)
 
     def __init__(
@@ -170,49 +196,72 @@ class Commons:
             methods=True,
         )
 
-    def measure(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
-        """Run a measure and return its value."""
-        record = self._measures.get(name)
-        if record is None:
-            available = (
-                f"Measures: {', '.join(self._measures)}."
-                if self._measures
-                else "There are no measures."
-            )
-            raise ValueError(f"No measure named {name!r}. {available}")
-        args = record.validate_args(dict(arguments or {}))
-        injected = self._injections.get(name, {})
-        for argument in injected:
-            source = self._sources.get(argument)
-            if source is not None:
-                source.ensure_loaded()
-        value = record.func(**args, **injected)
-        if not isinstance(value, ContentToolResult):
-            return value
-        if value.error is not None:
-            raise RuntimeError(
-                f"Measure {name!r} reported an error: {value.error}"
-            ) from (value.error if isinstance(value.error, BaseException) else None)
-        return value.value
+    def measure(
+        self, name: str, arguments: Mapping[str, Any] | str | None = None
+    ) -> Any:
+        """Run a measure and return what it returns.
+
+        `arguments` is a mapping of argument name to value, or the same as a
+        JSON object. A measure that asks for a source's connection receives
+        it without being given it here. The value is returned as the measure
+        returned it, including a `ContentToolResult` a measure builds for its
+        own display.
+
+        Raises a ValueError if no measure has this name or an argument does
+        not fit the measure's schema.
+        """
+        from ._tools import run_measure
+
+        _, _, value = run_measure(
+            self._measures, self._injections, self._sources, name, arguments
+        )
+        return value
 
     def metrics(
         self,
         metrics: str | Sequence[str],
-        dimensions: Sequence[str] | None = None,
-        filters: Sequence[str] | None = None,
+        dimensions: str | Sequence[str] | None = None,
+        filters: str | Sequence[str] | None = None,
         where: Any = None,
         arguments: Mapping[str, Any] | None = None,
         source: str | None = None,
     ) -> pa.Table:
-        """Compute governed metrics, optionally grouped and filtered."""
+        """Compute governed metrics, optionally grouped and filtered.
+
+        `metrics` names one metric or several, all from one table or one
+        semantic model. Find them with `search()`. A metric on a semantic
+        model not read yet is named `MODEL::metric`.
+
+        `dimensions` names the columns or dimensions to group by, and
+        `filters` names governed filter definitions to apply. Each takes a
+        name or a list of names.
+
+        `where` adds simple conditions on documented columns: a string such
+        as `"region = 'EMEA' AND revenue > 0"`, one `(column, op, value)`
+        triple, a list of triples, or mappings with `column`, `op`, and
+        `value` keys. The operators are `=`, `!=`, `<`, `<=`, `>`, and `>=`,
+        and a string may also write `!=` as `<>`. Conditions are joined by
+        AND. In a string, a value in single quotes is compared as text and a
+        bare number as a number.
+
+        `arguments` sets the parameters of a warehouse semantic model's
+        metrics, and only those metrics take any. `source` names the data
+        source, and is needed only when there are several.
+
+        Returns a `pyarrow.Table` with a column per dimension and metric.
+        Raises a ValueError for a name that is not a governed metric,
+        dimension, or filter; for a `where` that is not one of the shapes
+        above or names an undocumented column; for `arguments` on metrics
+        that take none; and for a missing or unknown `source`.
+        """
         label, resolved = self._source(source)
         run = run_metrics(
             self._definitions,
             resolved,
             label,
-            [metrics] if isinstance(metrics, str) else list(metrics),
-            None if dimensions is None else list(dimensions),
-            None if filters is None else list(filters),
+            _names(metrics),
+            None if dimensions is None else _names(dimensions),
+            None if filters is None else _names(filters),
             parse_where(where),
             arguments,
             methods=True,
@@ -225,13 +274,26 @@ class Commons:
         arguments: Mapping[str, Any] | None = None,
         source: str | None = None,
     ) -> pa.Table:
-        """Run an exact trusted query."""
+        """Run an exact trusted query, a warehouse model's verified query.
+
+        `name` is the query's name, or `MODEL::name` when several models have
+        one by that name. Verified queries take no `arguments`. `source`
+        names the data source, and is needed only when there are several.
+
+        Returns a `pyarrow.Table`. Raises a ValueError for an unknown or
+        ambiguous name, for any argument, and for a missing or unknown
+        `source`.
+        """
         label, _ = self._source(source)
         rows, _, _ = run_calculation(self._sources, label, name, arguments)
         return _as_table(rows)
 
     def context(self, query: str) -> str:
-        """Search trusted context."""
+        """Search trusted context: the context layer and each source's prose.
+
+        Returns the best-matching passages as text, or a sentence saying that
+        none matched or that there is no context to search.
+        """
         layer = self._context_layer
         if layer is None:
             return "No context layer is configured."
@@ -239,14 +301,28 @@ class Commons:
         return "\n\n---\n\n".join(hits) if hits else f'No context found for "{query}".'
 
     def describe(self, table: str, source: str | None = None) -> str:
-        """Describe a table or semantic model."""
+        """Describe a table or semantic model, as text.
+
+        `source` names the data source, and is needed only when there are
+        several. Raises a ValueError for a missing or unknown `source`.
+        """
         from ._tools import FirstTouch, describe_table_text
 
         label, resolved = self._source(source)
         return describe_table_text(resolved, label, table, FirstTouch())
 
     def run_sql(self, query: str, source: str | None = None) -> pa.Table:
-        """Run a read-only query, with governed definitions expanded."""
+        """Run a read-only query, with governed definitions expanded.
+
+        A `{{name}}` token, or `{{table::name}}` when the name is on several
+        tables, expands to the definition's compiled SQL before the query
+        runs. `source` names the data source, and is needed only when there
+        are several.
+
+        Returns a `pyarrow.Table`. Raises a ValueError for a query that
+        writes, for more than one statement, for an unknown token, and for a
+        missing or unknown `source`.
+        """
         from ._definitions import expand_tokens
 
         label, resolved = self._source(source)
@@ -278,9 +354,6 @@ def _is_legacy_call(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> bool:
     return "client" in kwargs or (bool(args) and isinstance(args[0], Chat))
 
 
-_LEGACY_LAYERS = ("data_sources", "semantic_layer", "context_layer")
-
-
 def _legacy_agent(
     client: Chat,
     data_sources: DataSource | Mapping[str, DataSource] | None = None,
@@ -310,13 +383,37 @@ def _legacy_agent(
     return Agent(client, commons=commons, **agent_options)
 
 
+def _names(value: str | Sequence[str]) -> list[str]:
+    return [value] if isinstance(value, str) else list(value)
+
+
 def _as_table(rows: list[dict[str, Any]]) -> pa.Table:
-    """Rows as an Arrow table, keeping the result's columns when it has no rows."""
-    if rows:
-        return pa.Table.from_pylist(rows)
-    columns = getattr(rows, "columns", [])
+    """Rows as an Arrow table, with every column the result has.
+
+    A warehouse that returns Arrow itself keeps its own table and types.
+    Otherwise each column is typed from its values, and a column whose values
+    share no Arrow type, such as text mixed with numbers, becomes text. A
+    result with no rows has no values to type its columns by, so they are
+    null-typed.
+    """
+    if isinstance(rows, Rows):
+        if rows.table is not None:
+            return rows.table
+        columns, values = rows.columns, rows.values
+    else:
+        columns = list(rows[0]) if rows else []
+        values = [tuple(row.values()) for row in rows]
     # From arrays, so a repeated column name keeps both columns.
-    return pa.Table.from_arrays([pa.array([], pa.null()) for _ in columns], columns)
+    return pa.Table.from_arrays(
+        [_column([row[i] for row in values]) for i in range(len(columns))], columns
+    )
+
+
+def _column(values: list[Any]) -> pa.Array:
+    try:
+        return pa.array(values) if values else pa.array([], pa.null())
+    except (pa.ArrowException, TypeError, ValueError, OverflowError):
+        return pa.array([None if value is None else str(value) for value in values])
 
 
 # ---- where ----------------------------------------------------------------

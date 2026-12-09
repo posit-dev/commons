@@ -366,25 +366,9 @@ def _search_pool(context: ToolContext, semantic: SemanticRegistry) -> Tool:
 
 def _call_measure(context: ToolContext) -> Tool:
     def call_measure(name: str, arguments: str = "{}") -> ContentToolResult:
-        record = context.measures.get(name)
-        if record is None:
-            available = (
-                f"Registered measures: {', '.join(context.measures)}."
-                if context.measures
-                else "No measures are registered."
-            )
-            raise ValueError(f"No measure named {name!r}. {available}")
-        args = record.validate_args(_parse_json_arguments(arguments))
-        injected = context.injections.get(name, {})
-        # A measure takes a source's connection by the source's own name, and
-        # a board source has to have read its pins before that connection can
-        # answer: the measure holds the connection, not the DataSource, so
-        # the read-on-demand that query() does never fires for it.
-        for argument in injected:
-            source = context.sources.get(argument)
-            if source is not None:
-                source.ensure_loaded()
-        value = record.func(**args, **injected)
+        record, args, value = run_measure(
+            context.measures, context.injections, context.sources, name, arguments
+        )
         # A measure that built its own tool result — a plot, a displayable
         # table — has already said how it should look; commons only fills in
         # what it alone knows.
@@ -518,6 +502,35 @@ def _framed_html(args: Mapping[str, Any], html: Any, record: Measure) -> Any:
     return measure_display_with_custom_html(
         args, html, title=record.title, description=record.description
     )
+
+
+def run_measure(
+    measures: Mapping[str, Measure],
+    injections: Mapping[str, Mapping[str, Any]],
+    sources: Mapping[str, DataSource],
+    name: str,
+    arguments: Any,
+) -> tuple[Measure, dict[str, Any], Any]:
+    """Run a measure; return it, its validated arguments, and what it returned."""
+    record = measures.get(name)
+    if record is None:
+        available = (
+            f"Registered measures: {', '.join(measures)}."
+            if measures
+            else "No measures are registered."
+        )
+        raise ValueError(f"No measure named {name!r}. {available}")
+    args = record.validate_args(_parse_json_arguments(arguments))
+    injected = injections.get(name, {})
+    # A measure takes a source's connection by the source's own name, and
+    # a board source has to have read its pins before that connection can
+    # answer: the measure holds the connection, not the DataSource, so
+    # the read-on-demand that query() does never fires for it.
+    for argument in injected:
+        source = sources.get(argument)
+        if source is not None:
+            source.ensure_loaded()
+    return record, args, record.func(**args, **injected)
 
 
 def _parse_json_arguments(arguments: Any) -> dict[str, Any]:
