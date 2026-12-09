@@ -229,6 +229,7 @@ test_that("$metrics() accepts `where` as a string or unnamed triples", {
 test_that("`where` strings parse as the shared fixture says", {
   fixture <- shared_fixture("where-strings")
   expect_gt(length(fixture$parse), 0)
+  expect_gt(length(fixture$invalid), 0)
   for (case in fixture$parse) {
     expect_equal(as_where_triples(case$where), case$triples, info = case$name)
   }

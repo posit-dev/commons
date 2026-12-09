@@ -21,19 +21,28 @@ from ._shared import load_shared_fixture
 FIXTURE = load_shared_fixture("where-strings")
 
 
-@pytest.mark.parametrize("case", FIXTURE["parse"], ids=lambda case: case["name"])
+def cases(*keys: str) -> list[dict[str, Any]]:
+    # An empty section would collect zero cases and the runner would pass.
+    found = FIXTURE
+    for key in keys:
+        found = found[key]
+    assert found, keys
+    return found
+
+
+@pytest.mark.parametrize("case", cases("parse"), ids=lambda case: case["name"])
 def test_a_where_string_parses_to_triples(case: dict[str, Any]) -> None:
     assert parse_where(case["where"]) == case["triples"]
 
 
-@pytest.mark.parametrize("case", FIXTURE["invalid"], ids=lambda case: case["name"])
+@pytest.mark.parametrize("case", cases("invalid"), ids=lambda case: case["name"])
 def test_a_malformed_where_string_is_refused(case: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="`where` must be simple conditions"):
         parse_where(case["where"])
 
 
 @pytest.mark.parametrize(
-    "case", FIXTURE["metrics"]["cases"], ids=lambda case: case["name"]
+    "case", cases("metrics", "cases"), ids=lambda case: case["name"]
 )
 def test_a_where_string_filters_the_metrics_it_runs(
     case: dict[str, Any], tmp_path: Path

@@ -24,9 +24,9 @@ from ._shared import load_shared_fixture, method_form
 SPEC = load_shared_fixture("semantic-models")
 
 
-def cases(section: str) -> list[dict[str, Any]]:
+def cases(section: str, key: str = "cases") -> list[dict[str, Any]]:
     # An empty section would collect zero cases and the runner would pass.
-    found = SPEC[section]["cases"]
+    found = SPEC[section][key]
     assert found, section
     return found
 
@@ -120,7 +120,7 @@ def test_pool_text(case: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    "case", SPEC["pool_text"]["methods_cases"], ids=lambda c: c["query"]
+    "case", cases("pool_text", "methods_cases"), ids=lambda c: c["query"]
 )
 def test_pool_text_names_the_object_methods(case: dict[str, Any]) -> None:
     """The commons object's `search()` says how to run each hit as a method.
