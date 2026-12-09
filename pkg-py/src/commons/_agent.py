@@ -240,7 +240,7 @@ class Agent(Chat[Any, Any]):
 
     def __deepcopy__(self, memo: dict[int, Any]) -> NoReturn:
         # chatlas Chat objects can be deep-copied to fork a conversation,
-        # Because a Commons agent may have database connections (which can't be copied)
+        # Because an Agent may have database connections (which can't be copied)
         # we explicitly forbid deep copying with a clear error.
         raise NotImplementedError(
             "A commons agent cannot be copied: it holds database connections "
@@ -299,7 +299,7 @@ class Agent(Chat[Any, Any]):
         directly and needs the attachment content, the mode, and the controller its
         stop button cancels through.
 
-        The Commons agent does not accept `data_model`. If you pass it, this
+        An Agent does not accept `data_model`. If you pass it, this
         method raises NotImplementedError. In chatlas, using `data_model` means
         the chunks are JSON that the caller parses as one document. Commons adds
         provenance markers and citations to the stream that are not compatible with
@@ -404,7 +404,7 @@ class Agent(Chat[Any, Any]):
             await asyncio.sleep(STOP_POLL_INTERVAL)
         self._python.stop_calls()
 
-    # ---- chatlas.Chat entry points a Commons agent does not support ----------------
+    # ---- chatlas.Chat entry points an Agent does not support ----------------------
 
     def chat_async(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise NotImplementedError(_unrouted("chat_async"))

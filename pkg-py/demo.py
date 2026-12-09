@@ -243,7 +243,7 @@ QUESTIONS = [
 ]
 
 
-def tools_run(canopy: commons.Commons) -> list[str]:
+def tools_run(canopy: commons.Agent) -> list[str]:
     """Which tools the conversation has run, in order."""
     return [
         content.name
@@ -253,7 +253,7 @@ def tools_run(canopy: commons.Commons) -> list[str]:
     ]
 
 
-async def ask(canopy: commons.Commons, question: str) -> None:
+async def ask(canopy: commons.Agent, question: str) -> None:
     """Stream one answer, with a line naming each tool as it runs.
 
     `content="all"` is the mode a chat UI drives an agent through. Asking for

@@ -6,7 +6,7 @@ idiom.
 
 The agent registers the async version of the tool, which waits for the session
 without blocking the caller's event loop. Because chatlas refuses a synchronous
-`chat()` while any async tool is registered, `Commons.chat()` dynamically swaps the
+`chat()` while any async tool is registered, `Agent.chat()` dynamically swaps the
 sync version for the length of the call if required.
 """
 
