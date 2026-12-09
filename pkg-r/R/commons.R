@@ -345,21 +345,17 @@ commons_state_of <- function(x) object_private(x)$state
 
 commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   semantic_state <- semantic_layer_state(semantic_layer)
-  augmented <- augment_context_layer(context_layer, data_sources)
-  # Seeded with the layer the agent also reads, so the two share one index
-  # until a semantic model is read.
+  # The object and each agent built from it read this one cache, so they
+  # share one index while the same semantic models are read.
   context_cache <- new.env(parent = emptyenv())
-  context_cache$layer <- augmented
+  context_cache$layer <- augment_context_layer(context_layer, data_sources)
   context_cache$loaded <- read_model_names(data_sources)
   list(
     sources = data_sources,
-    context_layer = augmented,
     own_context_layer = context_layer,
     context_cache = context_cache,
     has_context_layer = !is.null(context_layer),
     definitions = definitions_registry(data_sources),
-    semantic_models = semantic_models_registry(data_sources),
-    calculations = calculations_registry(data_sources),
     registry = semantic_state$measures,
     fn_sources = semantic_state$fn_sources,
     measure_provenance = semantic_state$measure_provenance,
@@ -402,7 +398,7 @@ commons_overview <- function(state) {
   calculations <- calculations_registry(state$sources)
   n_metrics <- sum(registry_defs(state$definitions)$kind == "metric") +
     sum(registry_semantic_members(semantic_models)$kind == "metric")
-  # A model not read yet may hold metrics and trusted queries.
+  # A model not read yet may define metrics and trusted queries.
   n_unread <- sum(vapply(
     state$sources,
     function(source) {

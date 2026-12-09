@@ -596,7 +596,7 @@ test_that("the commons overview matches the shared fixture", {
     built <- commons(
       data_sources = if (isTRUE(case$named)) list(warehouse = source) else source
     )
-    # Run once before the models arrive, so anything cached is stale after.
+    # Run once before the models are added, so anything cached is stale after.
     for (query in case$then$search) built$search(query$query)
     if (after) {
       read <- data_source_state(fixture_semantic_source(models))
@@ -653,16 +653,32 @@ test_that("context searches what the shared fixture's sources offer", {
   }
 })
 
-test_that("the commons object and its agent share one context layer until a model is read", {
+test_that("an agent sees the models read before it is built, through the commons object's layer", {
   withr::local_options(commons.allow_unsafe_fallback = TRUE)
   spec <- semantic_models_spec()
-  source <- fixture_semantic_source(spec$models$values)
+  source <- fixture_semantic_source(list(), stubs = spec$models$stubs)
   built <- commons(data_sources = list(warehouse = source))
-  chat <- agent(test_client(), commons = built)
-  layer <- object_private(chat)$context_layer
+  first <- agent(test_client(), commons = built)
+  expect_identical(
+    object_private(first)$context_layer,
+    commons_context_layer(commons_state_of(built))
+  )
+
+  read <- data_source_state(fixture_semantic_source(spec$models$values))
+  state <- data_source_state(source)
+  state$semantic_models <- c(state$semantic_models, read$semantic_models)
+  state$calculations <- c(state$calculations, read$calculations)
+  second <- agent(test_client(), commons = built)
+  layer <- object_private(second)$context_layer
 
   expect_false(is.null(layer))
-  expect_identical(commons_context_layer(commons_state_of(built)), layer)
+  expect_identical(layer, commons_context_layer(commons_state_of(built)))
+  expect_identical(
+    object_private(second)$semantic_models,
+    semantic_models_registry(list(warehouse = source))
+  )
+  expect_gt(nrow(object_private(second)$semantic_models$members), 0)
+  expect_gt(length(object_private(second)$calculations), 0)
 })
 
 test_that("refused native metric calls match the shared fixture", {

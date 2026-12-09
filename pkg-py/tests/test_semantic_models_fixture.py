@@ -160,7 +160,7 @@ def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
     )
     built = Commons(data_sources={"warehouse": source} if case["named"] else source)
     then = case.get("then", {})
-    # Run once before the models arrive, so anything cached is stale after.
+    # Run once before the models are added, so anything cached is stale after.
     for query in then.get("search", []):
         built.search(query["query"])
     for query in then.get("context", []):
@@ -184,6 +184,27 @@ def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
 def assert_mentions(text: str, mentions: list[str]) -> None:
     for mention in mentions:
         assert method_form(mention) in text, (mention, text)
+
+
+def test_an_agent_sees_the_models_read_before_it_is_built() -> None:
+    """An agent built after a model is read searches that model's context.
+
+    Agents and the commons object read one source, so an agent must not
+    start from the context the object had when it was built.
+    """
+    from commons import Agent, Commons
+
+    from ._provider import scripted_chat
+
+    source = fixture_source([], stubs=SPEC["models"]["stubs"])
+    built = Commons(data_sources={"warehouse": source})
+    source.semantic_models.update(
+        fixture_source(SPEC["models"]["values"]).semantic_models
+    )
+    agent = Agent(scripted_chat(), commons=built)
+
+    assert agent._context_layer is not None
+    assert agent._context_layer is built._context_layer
 
 
 def test_pool_text_for_an_empty_pool() -> None:
