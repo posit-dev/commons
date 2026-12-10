@@ -38,19 +38,19 @@ Methods for the Commons class
 Search trusted calculations, and say how to run each one found.
 
 [Commons.measure()](Commons.measure.md#commons.Commons.measure)  
-Run a measure and return its value.
+Run a measure and return what it returns.
 
 [Commons.metrics()](Commons.metrics.md#commons.Commons.metrics)  
 Compute governed metrics, optionally grouped and filtered.
 
 [Commons.calculation()](Commons.calculation.md#commons.Commons.calculation)  
-Run an exact trusted query.
+Run an exact trusted query, a warehouse model's verified query.
 
 [Commons.context()](Commons.context.md#commons.Commons.context)  
-Search trusted context.
+Search trusted context: the context layer and each source's prose.
 
 [Commons.describe()](Commons.describe.md#commons.Commons.describe)  
-Describe a table or semantic model.
+Describe a table or semantic model, as text.
 
 [Commons.run_sql()](Commons.run_sql.md#commons.Commons.run_sql)  
 Run a read-only query, with governed definitions expanded.
