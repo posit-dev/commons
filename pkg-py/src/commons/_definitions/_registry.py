@@ -270,7 +270,7 @@ def _gist(record: ExportRecord) -> str:
     return " ".join(parts)
 
 
-def entry_text(records: list[ExportRecord]) -> str | None:
+def entry_text(records: list[ExportRecord], trusted_only: bool = False) -> str | None:
     """A table's governed definitions, delivered at first touch.
 
     Shows the compiled SQL, never the authored expression: the expression is
@@ -279,8 +279,15 @@ def entry_text(records: list[ExportRecord]) -> str | None:
     if not records:
         return None
     header = (
-        "Governed definitions (write as `{{name}}` tokens in SQL; use "
-        "`{{table::name}}` to qualify):\n\n"
+        (
+            "Governed definitions (compute metrics with call_metrics; pass "
+            "filters and derived definitions as its filters or dimensions):\n\n"
+        )
+        if trusted_only
+        else (
+            "Governed definitions (write as `{{name}}` tokens in SQL; use "
+            "`{{table::name}}` to qualify):\n\n"
+        )
     )
     lines = [f"- `{{{{{record.name}}}}}` {_gist(record)}" for record in records]
     return header + "\n".join(lines)

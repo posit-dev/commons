@@ -66,6 +66,7 @@ def system_prompt_data(
     instructions: str | None = None,
     tools: Iterable[str] = (),
     model: str | None = None,
+    trusted_only: bool = False,
 ) -> dict[str, Any]:
     """Everything the system prompt template is rendered against.
 
@@ -82,9 +83,7 @@ def system_prompt_data(
     return {
         "date": prompt_date(),
         "needs_brevity_prompting": needs_brevity_prompting(model),
-        # The shared template can drop the fallback path; this package's
-        # agents always have one.
-        "trusted_only": False,
+        "trusted_only": trusted_only,
         "has_multiple_sources": len(sources) > 1,
         "has_catalog_search": any(
             _catalog_searchable(source) for source in sources.values()

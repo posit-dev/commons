@@ -20,7 +20,7 @@ from commons._reminders import (
     RESTORED_CONVERSATION_REMINDER,
     ContentTurnReminder,
 )
-from tests._agents import new_agent
+from tests._agents import citation_request_of, new_agent
 
 from ._agents import collect, frame
 from ._provider import scripted_chat, text
@@ -416,7 +416,7 @@ async def test_one_citation_request_per_user_turn(source: Any) -> None:
         ),
         source,
     )
-    agent._citation_request.reminder = reminder
+    citation_request_of(agent).reminder = reminder
 
     first = await collect(agent, "How many orders?", content="all")
     second = await collect(agent, "And the revenue?", content="all")
@@ -434,29 +434,29 @@ async def test_one_citation_request_per_user_turn(source: Any) -> None:
 
 def test_a_user_message_added_by_hand_restarts_the_request(source: Any) -> None:
     agent = new_agent(scripted_chat(), source)
-    agent._citation_request.requested = True
+    citation_request_of(agent).requested = True
 
     agent.add_turn(UserTurn("A new question."))
 
-    assert not agent._citation_request.requested
+    assert not citation_request_of(agent).requested
 
 
 def test_an_assistant_turn_is_nobody_asking_anything(source: Any) -> None:
     agent = new_agent(scripted_chat(), source)
-    agent._citation_request.requested = True
+    citation_request_of(agent).requested = True
 
     agent.add_turn(AssistantTurn([ContentText(text="An answer.")]))
 
-    assert agent._citation_request.requested
+    assert citation_request_of(agent).requested
 
 
 def test_a_turn_of_tool_results_is_the_same_question_still_running(
     source: Any,
 ) -> None:
     agent = new_agent(scripted_chat(), source)
-    agent._citation_request.requested = True
+    citation_request_of(agent).requested = True
 
     agent.add_turn(UserTurn([ContentToolResult(value="6 rows")]))
 
-    assert agent._citation_request.requested
+    assert citation_request_of(agent).requested
     assert len(agent.get_turns()) == 1

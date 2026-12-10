@@ -110,10 +110,13 @@ def search_pool_text(
     source_names: Sequence[str] = (),
     semantic: SemanticRegistry | None = None,
     methods: bool = False,
+    trusted_only: bool = False,
 ) -> str:
     """The blocks `search_pool` shows for the best matches in the pool.
 
     `methods` names the commons object's methods instead of the agent's tools.
+    `trusted_only` points only at trusted calculations, for an agent without
+    `run_sql`.
     """
     records = registry.records
     entries = list(measures.values())
@@ -167,7 +170,9 @@ def search_pool_text(
     hits = lexical_rank(query, catalog)
     if not hits:
         nothing = f'Nothing in the semantic layer matches "{query}".'
-        return nothing if methods else f"{nothing} Consider writing a SQL query."
+        if methods or trusted_only:
+            return nothing
+        return f"{nothing} Consider writing a SQL query."
     blocks = []
     for hit in hits:
         if hit < len(entries):
@@ -178,7 +183,9 @@ def search_pool_text(
             continue
         hit -= len(entries)
         if hit < len(records):
-            blocks.append(definition_pool_text(records[hit], records, methods))
+            blocks.append(
+                definition_pool_text(records[hit], records, methods, trusted_only)
+            )
             continue
         hit -= len(records)
         if hit < len(members):
@@ -205,7 +212,10 @@ def search_pool_text(
 
 
 def definition_pool_text(
-    record: ExportRecord, records: Sequence[ExportRecord], methods: bool = False
+    record: ExportRecord,
+    records: Sequence[ExportRecord],
+    methods: bool = False,
+    trusted_only: bool = False,
 ) -> str:
     """One governed definition as the pool presents it, with how to invoke it.
 
@@ -223,7 +233,9 @@ def definition_pool_text(
         for other in records
     )
 
-    if record.mixed_grain:
+    if trusted_only:
+        invoke = trusted_usage(record, table_has_metrics, methods)
+    elif record.mixed_grain:
         invoke = (
             f"Use `{{{{{name}}}}}` only in {run_sql} with manually grain-correct "
             "query structure."
@@ -279,6 +291,20 @@ def definition_pool_text(
     return "\n".join(parts)
 
 
+def trusted_usage(record: ExportRecord, table_has_metrics: bool, methods: bool) -> str:
+    """How a trusted calculation can use a definition, when SQL is not offered."""
+    if record.mixed_grain or (record.kind != "metric" and not table_has_metrics):
+        return "No trusted calculation can use this definition."
+    call_metrics = "`.metrics()`" if methods else "call_metrics"
+    if record.kind == "metric":
+        if methods:
+            return f'Query with `.metrics("{record.name}")`.'
+        return f'Query with call_metrics (metrics = ["{record.name}"]).'
+    if record.kind == "filter":
+        return f"Use as a {call_metrics} filter or dimension."
+    return f"Use as a {call_metrics} dimension."
+
+
 # ---- the governed query ---------------------------------------------------
 
 
@@ -301,10 +327,19 @@ def call_metrics(
     filters: list[str] | None = None,
     where: list[dict[str, Any]] | None = None,
     arguments: Mapping[str, Any] | None = None,
+    trusted_only: bool = False,
 ) -> ContentToolResult:
     """`run_metrics`, as the tool result the model reads."""
     run = run_metrics(
-        registry, source, label, metrics, dimensions, filters, where, arguments
+        registry,
+        source,
+        label,
+        metrics,
+        dimensions,
+        filters,
+        where,
+        arguments,
+        trusted_only=trusted_only,
     )
     advert = handles.register_rows(run.rows) if handles is not None else None
     table = rows_to_markdown(run.rows)
@@ -344,6 +379,7 @@ def run_metrics(
     where: list[dict[str, Any]] | None = None,
     arguments: Mapping[str, Any] | None = None,
     methods: bool = False,
+    trusted_only: bool = False,
 ) -> MetricsRun:
     """Compile and run a governed query over one table's definitions.
 
@@ -382,8 +418,12 @@ def run_metrics(
     if len(tables) > 1:
         raise ValueError(
             f"Metrics in one query must share a table; these span "
-            f"{', '.join(tables)}. Query them separately and combine the "
-            "results with run_python."
+            f"{', '.join(tables)}. "
+            + (
+                "Query them separately."
+                if trusted_only
+                else "Query them separately and combine the results with run_python."
+            )
         )
     table = tables[0]
     on_table = [record for record in defs if record.table == table]
@@ -395,14 +435,17 @@ def run_metrics(
 
     dimension_names = [_strip_token_braces(name) for name in dimensions or []]
     dimension_sql = {
-        name: _dimension_sql(name, on_table, columns, dialect)
+        name: _dimension_sql(name, on_table, columns, dialect, trusted_only)
         for name in dimension_names
     }
     filter_records = _resolve_names(filters, on_table, "filter")
     _refuse_mixed_grain(
         filter_records,
         "filter",
-        "cannot be applied by call_metrics; use the definition in run_sql",
+        "cannot be applied by call_metrics, and no other trusted calculation "
+        "can apply it"
+        if trusted_only
+        else "cannot be applied by call_metrics; use the definition in run_sql",
     )
 
     conditions = [f"({record.sql})" for record in filter_records]
@@ -570,7 +613,11 @@ def _refuse_mixed_grain(
 
 
 def _dimension_sql(
-    name: str, defs: Sequence[ExportRecord], columns: list[str], dialect: str | None
+    name: str,
+    defs: Sequence[ExportRecord],
+    columns: list[str],
+    dialect: str | None,
+    trusted_only: bool = False,
 ) -> str:
     named = _candidates(name, defs)
     if named:
@@ -578,9 +625,14 @@ def _dimension_sql(
         if record.kind not in ("derived", "filter"):
             raise ValueError(f"{name!r} is a {record.kind} and can't be grouped by.")
         if record.mixed_grain:
+            alternative = (
+                ", and no other trusted calculation can group by it."
+                if trusted_only
+                else "; use it in run_sql."
+            )
             raise ValueError(
                 f"Mixed-grain definition {name!r} cannot be grouped by with "
-                "call_metrics; use it in run_sql."
+                f"call_metrics{alternative}"
             )
         return f"({record.sql})"
     if name in columns:

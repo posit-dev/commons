@@ -543,6 +543,7 @@ def test_a_result_is_reachable_as_a_handle(plain: DataSource) -> None:
     body = call(find(tools, "run_sql"), sql="SELECT 1 AS n")
 
     assert "Available to `run_python` as `r1`." in body
+    assert context.handles is not None
     assert context.handles.ids() == ["r1"]
 
 
