@@ -1218,6 +1218,9 @@ def write_conversation_bundle(
     container.attrs["data-initial-messages"] = re.sub(
         r"commons-chat-[0-9.]+/", f"{dep.name}-{dep.version}/", wire
     )
+    # A stored message's dependencies name their files without including
+    # them, so keep the page's copy of any library a message needs.
+    _drop_dependencies(page, _SHINY_PAGE_DEPENDENCIES - {d.name for d in deps})
     body.append(
         tags.style(".shiny-chat-composer { display: none; }"),
         tags.script(
@@ -1227,7 +1230,6 @@ def write_conversation_bundle(
         ),
         *deps,
     )
-    _drop_dependencies(page, _SHINY_PAGE_DEPENDENCIES)
     # Dependencies sit under lib/, where shiny serves them, so URLs built for
     # the live app (like aside icons) resolve.
     HTMLDocument(page).save_html(str(directory / "index.html"), libdir="lib")
