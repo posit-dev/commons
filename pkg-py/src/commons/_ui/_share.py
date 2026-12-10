@@ -23,7 +23,17 @@ from typing import Any
 
 import shinychat
 from chatlas.types import ContentText, ContentToolRequest
-from htmltools import HTML, HTMLDocument, Tag, TagChild, TagList, div, span, tags
+from htmltools import (
+    HTML,
+    HTMLDependency,
+    HTMLDocument,
+    Tag,
+    TagChild,
+    TagList,
+    div,
+    span,
+    tags,
+)
 from shiny import reactive, render, ui
 from shiny.session import Session, session_context
 
@@ -994,10 +1004,11 @@ class _ShareDialog:
 
 
 def share_insert_ui(session: Session, ids: ShareIds) -> None:
-    """Add the share script and the config it reads to the page.
+    """Add the share script, the config it reads, and the toolbar's Share button.
 
-    They go in the body rather than the toolbar, so documents, plots, and
-    tables can be shared even when the toolbar can't be found.
+    The script and config go in the body rather than the toolbar, so
+    documents, plots, and tables can be shared even when the toolbar can't be
+    found.
     """
     # A session that reconnects after the integration restart keeps its
     # page, so replace the UI the previous process inserted.
@@ -1216,6 +1227,7 @@ def write_conversation_bundle(
         ),
         *deps,
     )
+    _drop_dependencies(page, _SHINY_PAGE_DEPENDENCIES)
     # Dependencies sit under lib/, where shiny serves them, so URLs built for
     # the live app (like aside icons) resolve.
     HTMLDocument(page).save_html(str(directory / "index.html"), libdir="lib")
@@ -1323,6 +1335,36 @@ def _find(tag: Any, match: Callable[[Tag], bool]) -> Tag | None:
         if found is not None:
             return found
     return None
+
+
+# Shiny's own client and input widgets. With no server to connect to,
+# shiny.js covers a static copy with its "disconnected" overlay.
+_SHINY_PAGE_DEPENDENCIES = frozenset(
+    {
+        "shiny",
+        "shiny-busy-indicators",
+        "ionrangeslider",
+        "strftime",
+        "bootstrap-datepicker",
+        "selectize",
+    }
+)
+
+
+def _drop_dependencies(tag: Any, names: frozenset[str]) -> None:
+    if isinstance(tag, Tag):
+        children: Any = tag.children
+    elif isinstance(tag, TagList):
+        children = tag
+    else:
+        return
+    children[:] = [
+        child
+        for child in children
+        if not (isinstance(child, HTMLDependency) and child.name in names)
+    ]
+    for child in children:
+        _drop_dependencies(child, names)
 
 
 def _named(name: str) -> Callable[[Tag], bool]:
