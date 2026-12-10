@@ -99,3 +99,17 @@ def test_the_scanner_streams_artifacts_as_the_shared_cases_say(
         got_text, got_events = scan(chunking)
         assert got_text == expected_text, how
         assert got_events == expected_events, how
+
+
+def test_a_bare_open_tag_matched_by_case_folding_keeps_the_text_after_it() -> None:
+    """Python's case-insensitive match takes a dotless `ı` for `i`.
+
+    The bare open tag then still ends at its own `>`, so the text after the
+    element's close tag is shown rather than swallowed with the element.
+    """
+    text = "Before.\n<artıfact>body</artifact>\nAfter."
+    for how, chunking in _chunkings(text, [text]):
+        assert scan(chunking) == (
+            "Before.\n\nAfter.",
+            [{"type": "error", "id": None, "reason": "malformed"}],
+        ), how

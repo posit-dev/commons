@@ -242,7 +242,7 @@ class CitationScanner:
             elif event.action == "artifact":
                 self._mode = "artifact_header"
                 # The bare literal has already consumed the header's closing `>`.
-                if literal.lower() == ARTIFACT_OPEN_BARE:
+                if literal.endswith(">"):
                     self._buffer = ">" + self._buffer
             else:
                 self._note_line_start(literal)
