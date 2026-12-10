@@ -935,7 +935,12 @@ def artifact_select_event(
     # A version on its way has sent only the pieces that changed, so the view
     # needs all of them from its run rather than the last version's.
     if streaming is not None:
-        pieces, status, failure = streaming.html(), "writing", ""
+        pieces = streaming.html()
+        front_error = streaming.front_error
+        if front_error is None:
+            status, failure = "writing", ""
+        else:
+            status, failure = "failed", front_error
     elif (
         artifact.status != "ready"
         and artifact.run is not None
