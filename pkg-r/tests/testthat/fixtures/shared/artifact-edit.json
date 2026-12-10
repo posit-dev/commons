@@ -117,6 +117,27 @@
       }
     },
     {
+      "name": "1_000 is text, not a number with digit separators",
+      "source": "---\ntitle: 1_000\n---\nB",
+      "expected": {
+        "frontmatter": {"title": "1_000"},
+        "body": "B"
+      }
+    },
+    {
+      "name": "0b101 is text, not a binary number",
+      "source": "---\ntitle: 0b101\n---\nB",
+      "expected": {
+        "frontmatter": {"title": "0b101"},
+        "body": "B"
+      }
+    },
+    {
+      "name": "a number is not a title",
+      "source": "---\ntitle: 12\n---\nB",
+      "error": "invalid_value"
+    },
+    {
       "name": "unterminated frontmatter is rejected",
       "source": "---\ntitle: Sales\n\nBody.\n",
       "error": "unterminated_frontmatter"
