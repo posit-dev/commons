@@ -200,6 +200,14 @@ test_that("callouts keep their Markdown", {
   expect_match(html, "<strong>samples</strong>", fixed = TRUE)
 })
 
+test_that("a callout shown in a code fence stays literal", {
+  html <- markdown_fragment_html(convert_divs(
+    "```markdown\n::: {.callout-note}\nHi.\n:::\n```"
+  ))
+  expect_false(grepl("<div", html, fixed = TRUE))
+  expect_match(html, "::: {.callout-note}", fixed = TRUE)
+})
+
 test_that("adjacent cells share one code fold", {
   fold <- function(code) {
     markdown_fragment_html(paste0(
