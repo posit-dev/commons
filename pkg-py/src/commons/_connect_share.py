@@ -236,14 +236,17 @@ def share_open(
     viewer a link right away.
     """
     visitor = _visitor(token, audience)
-    user = visitor.request("GET", "user").json()
-    if user.get("user_role") == "viewer":
+    try:
+        user = visitor.request("GET", "user").json()
+        if user.get("user_role") == "viewer":
+            raise ShareError("role")
+        item = _owned_content(visitor, guid, user["guid"]) if guid else None
+        created = item is None
+        if item is None:
+            item = visitor.request("POST", "content", json={"title": title}).json()
+    except BaseException:
         visitor.close()
-        raise ShareError("role")
-    item = _owned_content(visitor, guid, user["guid"]) if guid else None
-    created = item is None
-    if item is None:
-        item = visitor.request("POST", "content", json={"title": title}).json()
+        raise
     return ShareOpened(visitor=visitor, user=user, content=item, created=created)
 
 
