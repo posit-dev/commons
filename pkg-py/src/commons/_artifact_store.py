@@ -37,7 +37,7 @@ from ._artifact_knit import (
     segment_artifact_body,
 )
 from ._artifacts import ArtifactInvalid, apply_artifact_edit, parse_artifact_document
-from ._citation_scan import CitationScanner
+from ._citation_scan import CitationScanner, is_artifact_id
 from ._citations import tool_result
 from ._execution._backend import Network
 from ._reminders import ContentTurnReminder
@@ -241,7 +241,8 @@ class ArtifactStore:
     def restore(self, values: dict[str, Any]) -> None:
         with self._lock:
             for id, entry in values.items():
-                if not isinstance(id, str) or not isinstance(entry, dict):
+                # The id names the version's directory under the root.
+                if not is_artifact_id(id) or not isinstance(entry, dict):
                     continue
                 sources = [s for s in entry.get("sources") or [] if isinstance(s, str)]
                 title = entry.get("title")
