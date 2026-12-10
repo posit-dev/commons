@@ -87,6 +87,8 @@ To turn off the lower-trust path altogether, use `commons.Agent(client, commons=
 | Semantic layer | Measures in `.py` files, [`definitions`](#definitions) in `data-dict.yaml`, and [Snowflake semantic views or Databricks metric views](#warehouse-semantic-layers) | Provides trusted calculations. |
 | Context layer | Markdown files and descriptive fields in [`data-dict.yaml`](#data-dictionaries) | Informs custom SQL and guides interpretation. |
 
+A [commons.Commons](../reference/Commons.md#commons.Commons) object collects your [data sources](#data-sources), these two layers, and any instructions into one object, called *the commons*. An agent answers questions from the commons, and your own code can call the same trusted calculations without a model. [Constructing the agent](#constructing-the-agent) shows how to build one.
+
 
 ## Semantic layer
 
@@ -306,7 +308,7 @@ A `commons` agent is easiest to maintain when each piece has its own file:
 
 # Constructing the agent
 
-Building an agent takes two steps. First, use [commons.Commons()](../reference/Commons.md#commons.Commons) to collect one or more data sources, plus any semantic and context layers, into a single object. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to [commons.Agent()](../reference/Agent.md#commons.Agent).
+Building an agent takes two steps. First, use [commons.Commons()](../reference/Commons.md#commons.Commons) to collect one or more data sources, plus any semantic and context layers, into the commons. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to [commons.Agent()](../reference/Agent.md#commons.Agent).
 
 ``` python
 import chatlas
@@ -332,7 +334,7 @@ agent = commons.Agent(
 agent.chat("How many species were observed at Oak Bluff?")
 ```
 
-You can also use a [Commons](../reference/Commons.md#commons.Commons) object from code, without a model. Print it to see what it offers. [search()](../reference/Commons.search.md#commons.Commons.search) finds measures, governed metrics, and trusted queries. [measure()](../reference/measure.md#commons.measure), [metrics()](../reference/Commons.metrics.md#commons.Commons.metrics), and [calculation()](../reference/Commons.calculation.md#commons.Commons.calculation) run them, and [run_sql()](../reference/Commons.run_sql.md#commons.Commons.run_sql) runs your own query. The query methods return a `pyarrow.Table`.
+You can also use a [Commons](../reference/Commons.md#commons.Commons) object from code, without a model. Print it to see what it offers. [search()](../reference/Commons.search.md#commons.Commons.search) finds measures, governed metrics, and trusted queries. [measure()](../reference/measure.md#commons.measure), [metrics()](../reference/Commons.metrics.md#commons.Commons.metrics), and [calculation()](../reference/Commons.calculation.md#commons.Commons.calculation) run them, and [run_sql()](../reference/Commons.run_sql.md#commons.Commons.run_sql) runs your own query. [metrics()](../reference/Commons.metrics.md#commons.Commons.metrics), [calculation()](../reference/Commons.calculation.md#commons.Commons.calculation), and [run_sql()](../reference/Commons.run_sql.md#commons.Commons.run_sql) return a `pyarrow.Table`, and [measure()](../reference/measure.md#commons.measure) returns what the measure returns.
 
 ``` python
 biodiversity_commons.search("species count")
