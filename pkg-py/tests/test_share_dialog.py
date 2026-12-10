@@ -13,6 +13,8 @@ import asyncio
 import json
 import logging
 import re
+import threading
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -147,6 +149,10 @@ async def test_an_app_that_cant_get_an_integration_shows_no_share_buttons(
 
     assert session.inserts == []
     assert "sharing is off" in caplog.text
+    # A page that sends a share anyway is ignored.
+    await session.set_inputs(chat_share_output={"id": s.output_id, "nonce": 1})
+    assert "POST content" not in connect.requests
+    assert session.modals == []
     await session.close()
 
 
@@ -353,6 +359,9 @@ async def test_a_person_removed_from_the_copy_loses_their_grant(
     await session.set_inputs(chat_share_search="olive")
     await session.set_inputs(chat_share_add={"guid": "olive", "nonce": 1})
     assert connect.viewers("copy1") == ["olive"]
+    # Someone already on the copy isn't offered again.
+    await session.set_inputs(chat_share_search="olive")
+    assert "Olive" not in (session.output("chat_share_results") or "")
 
     await session.set_inputs(chat_share_remove={"guid": "olive", "nonce": 2})
 
@@ -399,6 +408,9 @@ async def test_an_app_open_to_everyone_searches_the_whole_server(
 
     await session.set_inputs(chat_share_search="zed")
     assert "GET users" in connect.requests
+    assert "No one matches." in (session.output("chat_share_results") or "")
+    # The viewer owns the copy, so they aren't offered.
+    await session.set_inputs(chat_share_search="ada")
     assert "No one matches." in (session.output("chat_share_results") or "")
 
     await session.set_inputs(chat_share_search="b")
@@ -478,9 +490,217 @@ async def test_a_second_share_waits_for_the_copy_being_published(
         await _tick()
 
     assert "A copy is still being published." in session.modals[-1]
+    # The open dialog's update button doesn't start a second deploy either.
+    _send(session, chat_share_update=1)
+    await _tick()
     connect.unknown_polls = 0
     await session.settle()
+    assert connect.requests.count("POST content/copy1/bundles") == 1
     await session.close()
+
+
+async def test_a_first_share_closed_while_publishing_is_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A copy closed mid-deploy is deleted, and the finished deploy keeps no receipt.
+
+    Otherwise the conversation would point at content that no longer exists.
+    """
+    connect, s, session = await open_session(monkeypatch)
+    connect.unknown_polls = 1_000_000
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    await _until(lambda: "POST content/copy1/deploy" in connect.requests)
+    _send(session, chat_share_done=1)
+    await _until(lambda: "DELETE content/copy1" in connect.requests)
+    connect.unknown_polls = 0
+    await session.settle()
+
+    assert "copy1" not in connect.content
+    assert s.receipt() is None
+    await session.close()
+
+
+async def test_a_first_share_closed_as_its_copy_opens_is_not_published(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dialog closed between the copy opening and its deploy uploads nothing.
+
+    The copy is being deleted, so an upload would race the delete and could
+    leave a published copy nobody asked for.
+    """
+    from commons._ui import _share
+
+    connect, s, session = await open_session(monkeypatch)
+    shown = _share.user_principal
+
+    def close_dialog(user: dict[str, Any]) -> dict[str, Any]:
+        # The dialog shows the copy's owner once it opens.
+        _send(session, chat_share_done=1)
+        return shown(user)
+
+    monkeypatch.setattr(_share, "user_principal", close_dialog)
+    await open_output_share(session, s)
+
+    assert "DELETE content/copy1" in connect.requests
+    assert "POST content/copy1/bundles" not in connect.requests
+    assert s.receipt() is None
+    await session.close()
+
+
+async def test_a_first_share_closed_before_its_copy_exists_is_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dialog closed while the copy is being made deletes it once it exists."""
+    connect, s, session = await open_session(monkeypatch)
+    release = _delay_share_open(monkeypatch)
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    _send(session, chat_share_done=1)
+    await _until(lambda: session.conn._queue.empty())
+    await _tick()
+    release.set()
+    await session.settle()
+
+    assert "DELETE content/copy1" in connect.requests
+    assert "POST content/copy1/bundles" not in connect.requests
+    assert s.receipt() is None
+    await session.close()
+
+
+async def test_an_access_choice_made_before_the_copy_opens_is_applied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """General access chosen while the copy is still being made reaches the copy."""
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
+    release = _delay_share_open(monkeypatch)
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    _send(session, chat_share_access="app")
+    await _until(lambda: session.conn._queue.empty())
+    await _tick()
+    release.set()
+    await session.settle()
+
+    assert connect.content["copy1"]["access_type"] == "logged_in"
+    receipt = s.receipt()
+    assert receipt is not None
+    assert receipt["general"] == "app"
+    await session.close()
+
+
+async def test_a_failed_read_of_the_apps_people_offers_no_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the app's list, the search offers no one rather than the server.
+
+    Searching the whole server would offer people who can't open the app.
+    """
+    connect, s, session = await open_session(monkeypatch)
+    connect.users["grace"] = {
+        "guid": "grace",
+        "username": "grace",
+        "first_name": "Grace",
+        "last_name": "Hopper",
+        "email": "grace@example.com",
+        "user_role": "viewer",
+    }
+    connect.fail["GET content/app/permissions"] = 500
+    await open_output_share(session, s)
+
+    await session.set_inputs(chat_share_search="grace")
+    assert "GET users" not in connect.requests
+    results = session.output("chat_share_results") or ""
+    assert "No one with access to this app matches." in results
+    assert "Grace" not in results
+    await session.close()
+
+
+@pytest.mark.parametrize("step", ["add", "remove", "load people", "search"])
+async def test_a_failed_change_to_who_can_see_the_copy_says_so(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, step: str
+) -> None:
+    """Each failed call behind the people list reports the failure in the dialog."""
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
+    await open_output_share(session, s)
+    await session.set_inputs(chat_share_copy=1)
+    with caplog.at_level(logging.WARNING):
+        if step == "load people":
+            await session.set_inputs(chat_share_done=1)
+            connect.fail["GET content/copy1/permissions"] = 500
+            await open_output_share(session, s, nonce=2)
+        elif step == "search":
+            connect.fail["GET users"] = 500
+            await session.set_inputs(chat_share_search="olive")
+        else:
+            await session.set_inputs(chat_share_search="olive")
+            if step == "add":
+                connect.fail["POST content/copy1/permissions"] = 500
+            await session.set_inputs(chat_share_add={"guid": "olive", "nonce": 1})
+            if step == "remove":
+                connect.fail["DELETE content/copy1/permissions/p1"] = 500
+                await session.set_inputs(
+                    chat_share_remove={"guid": "olive", "nonce": 2}
+                )
+
+    assert "Couldn't" in (session.output("chat_share_status") or "")
+    await session.close()
+
+
+async def test_a_deploy_that_fails_after_the_dialog_closes_notifies_the_viewer(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With the dialog gone, a failed deploy is reported as a notification."""
+    connect, s, session = await open_session(monkeypatch)
+    connect.unknown_polls = 1_000_000
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    await _until(lambda: "POST content/copy1/deploy" in connect.requests)
+    # Copying the link keeps the copy when the dialog closes.
+    _send(session, chat_share_copy=1)
+    _send(session, chat_share_done=1)
+    await _until(lambda: session.conn._queue.empty())
+    await _tick()
+    connect.task_code = 1
+    connect.unknown_polls = 0
+    with caplog.at_level(logging.WARNING):
+        await session.settle()
+
+    shown = [
+        n["message"]["html"]
+        for n in session.messages("notification")
+        if n.get("type") == "show"
+    ]
+    assert any(SHARE_ERROR_MESSAGES["deploy"] in html for html in shown)
+    await session.close()
+
+
+def _send(session: ShareSession, **inputs: Any) -> None:
+    """Send inputs without waiting for the work they start."""
+    session.conn.cause_receive(json.dumps({"method": "update", "data": inputs}))
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await _tick()
+    raise AssertionError("the condition never held")
+
+
+def _delay_share_open(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Hold each copy's opening until the returned event is set."""
+    from commons._ui import _share
+
+    release = threading.Event()
+    share_open = _share.share_open
+
+    def delayed(*args: Any) -> Any:
+        assert release.wait(timeout=30)
+        return share_open(*args)
+
+    monkeypatch.setattr(_share, "share_open", delayed)
+    return release
 
 
 async def _tick() -> None:
@@ -614,8 +834,26 @@ async def test_the_chat_server_offers_sharing_on_connect(
     await session.settle()
     sent = json.dumps(session.conn.sent)
     assert 'share-input=\\"chat_artifact_share\\"' in sent
-    assert "commons-artifact-share" in sent
+    # The button stays hidden until the page finds the document can be shared.
+    button = re.search(r"<button[^>]*commons-artifact-share[^>]*>", _html(session))
+    assert button is not None
+    assert re.search(r"\shidden[\s>=]", button.group(0))
     await session.close()
+
+
+def _html(session: ShareSession) -> str:
+    """Every string the server sent, joined."""
+
+    def strings(value: Any) -> list[str]:
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            return [s for v in value.values() for s in strings(v)]
+        if isinstance(value, list):
+            return [s for v in value for s in strings(v)]
+        return []
+
+    return "".join(strings(session.conn.sent))
 
 
 def test_receipts_keep_access_choices_and_drop_abandoned_shares() -> None:
