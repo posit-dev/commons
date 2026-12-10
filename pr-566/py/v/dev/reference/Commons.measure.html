@@ -155,7 +155,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <link rel="stylesheet" href="../styles.css">
   <link rel="alternate" type="text/markdown" href="Commons.measure.md">
-  <meta name="description" content="Run a measure and return its value.">
+  <meta name="description" content="Run a measure and return what it returns.">
   <script type="application/ld+json">
 [
   {
@@ -185,12 +185,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </script>
   <meta property="og:type" content="website">
   <meta property="og:title" content="Commons.measure() – commons (0.2.0 (dev)) | commons">
-  <meta property="og:description" content="Run a measure and return its value.">
+  <meta property="og:description" content="Run a measure and return what it returns.">
   <meta property="og:url" content="https://posit-dev.github.io/commons/reference/Commons.measure.html">
   <meta property="og:site_name" content="commons">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Commons.measure() – commons (0.2.0 (dev)) | commons">
-  <meta name="twitter:description" content="Run a measure and return its value.">
+  <meta name="twitter:description" content="Run a measure and return what it returns.">
 </head>
 
 <body class="gd-ref-sidebar nav-sidebar floating nav-fixed doc-api-page quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -225,7 +225,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="82" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -663,17 +663,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <div class="doc-subject">
-<p>Run a measure and return its value.</p>
+<p>Run a measure and return what it returns.</p>
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L173-L196" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L202-L221" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Commons</span><span class="op">.</span><span class="sig-name">measure</span>(
     <span class="va">name</span>,
     <span class="va">arguments</span><span class="op">=</span><span class="cn-none">None</span>,
 )</span></code></pre></div>
+</div>
+<div class="doc-text">
+<p><code>arguments</code> is a mapping of argument name to value, or the same as a JSON object. A measure that asks for a source’s connection receives it without being given it here. The value is returned as the measure returned it, including a <code>ContentToolResult</code> a measure builds for its own display.</p>
+<p>Raises a ValueError if no measure has this name or an argument does not fit the measure’s schema.</p>
 </div>
 
 

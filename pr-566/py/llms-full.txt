@@ -26,7 +26,7 @@ of its system prompt.
 The methods:
 
 * `search(query)` searches trusted calculations.
-* `measure(name, arguments)` runs a measure and returns its value.
+* `measure(name, arguments)` runs a measure and returns what it returns.
 * `metrics(metrics, dimensions, filters, where, arguments, source)`
   computes governed metrics. `where` takes simple conditions on
   documented columns, either as a string like
@@ -46,21 +46,25 @@ frame. `run_sql()` refuses queries that write, but that check is not a
 security boundary: code running in the same process can reach the
 connections behind the object. Connect with a read-only role.
 
-Construction raises a TypeError if an entry of `data_sources` is not a
-`DataSource` or a layer is not the layer its argument claims; a
-ValueError if `data_sources` names no source or a measure asks for an
-injection no named source can fill; and a FileNotFoundError if
-`instructions` names a file that does not exist.
+Construction raises a TypeError if an argument is given by position,
+`data_sources` is neither a `DataSource` nor a mapping, an entry of
+`data_sources` is not a `DataSource`, or a layer is not the layer its
+argument claims; a ValueError if `data_sources` names no source or a
+measure asks for an injection no named source can fill; and a
+FileNotFoundError if `instructions` names a file that does not exist.
 
-Before commons 0.2.0, `Commons(client, ...)` built the agent itself. That
-form still returns an agent, with a `FutureWarning`; use `Agent` instead.
+`Commons(client, ...)`, the form before commons 0.2.0, is deprecated. It
+returns an `Agent` with a `FutureWarning`; use `Agent` instead. The agent
+it returns is not an instance of `Commons`, so an `isinstance` check
+fails, and a subclass of `Commons` called this way returns a plain
+`Agent`. mypy reports this form as an error.
 
 Agent(client: 'Chat', commons: 'Commons', *, mode: "Literal['normal', 'trusted only']" = 'normal', network: "Literal['none', 'full']" = 'none', log: 'bool' = False, share_with: 'Sequence[str] | None' = None) -> 'None'
 
 A trustworthy agent that answers questions about its data.
 
 Given a `chatlas.Chat` for the provider and model, and a `Commons` object
-holding the data sources it can query, the trusted calculations of a
+with the data sources it can query, the trusted calculations of a
 semantic layer, and the prose of a context layer, an `Agent` answers
 questions with each answer classified by how it was produced.
 
@@ -68,7 +72,7 @@ An `Agent` inherits directly from `chatlas.Chat` and relies on the
 chatlas infrastructure to set up the LLM provider and model. It
 initializes its own chat state and system prompt to ensure provenance
 and citation tracking. A system prompt set on `client` is ignored with a
-warning; use the `instructions` of `Commons` to add to commons' prompt
+warning; use the `instructions` of `Commons` to add to the agent's system prompt
 instead. For best results, enable thinking where the provider and model
 support it. The `Commons` object stays available as `agent.commons`.
 
@@ -219,29 +223,88 @@ search(self, query: 'str') -> 'str'
 
 Search trusted calculations, and say how to run each one found.
 
-measure(self, name: 'str', arguments: 'Mapping[str, Any] | None' = None) -> 'Any'
+measure(self, name: 'str', arguments: 'Mapping[str, Any] | str | None' = None) -> 'Any'
 
-Run a measure and return its value.
+Run a measure and return what it returns.
 
-metrics(self, metrics: 'str | Sequence[str]', dimensions: 'Sequence[str] | None' = None, filters: 'Sequence[str] | None' = None, where: 'Any' = None, arguments: 'Mapping[str, Any] | None' = None, source: 'str | None' = None) -> 'pa.Table'
+`arguments` is a mapping of argument name to value, or the same as a
+JSON object. A measure that asks for a source's connection receives
+it without being given it here. The value is returned as the measure
+returned it, including a `ContentToolResult` a measure builds for its
+own display.
+
+Raises a ValueError if no measure has this name or an argument does
+not fit the measure's schema.
+
+metrics(self, metrics: 'str | Sequence[str]', dimensions: 'str | Sequence[str] | None' = None, filters: 'str | Sequence[str] | None' = None, where: 'Any' = None, arguments: 'Mapping[str, Any] | None' = None, source: 'str | None' = None) -> 'pa.Table'
 
 Compute governed metrics, optionally grouped and filtered.
 
+`metrics` names one metric or several, all from one table or one
+semantic model. Find them with `search()`. A metric on a semantic
+model not read yet is named `MODEL::metric`.
+
+`dimensions` names the columns or dimensions to group by, and
+`filters` names governed filter definitions to apply. Each takes a
+name or a list of names.
+
+`where` adds simple conditions on documented columns: a string such
+as `"region = 'EMEA' AND revenue > 0"`, one `(column, op, value)`
+triple, a list of triples, or mappings with `column`, `op`, and
+`value` keys. The operators are `=`, `!=`, `<`, `<=`, `>`, and `>=`,
+and a string may also write `!=` as `<>`. Conditions are joined by
+AND. In a string, a value in single quotes is compared as text and a
+bare number as a number.
+
+`arguments` sets the parameters of a warehouse semantic model's
+metrics, and only those metrics take any. `source` names the data
+source, and is needed only when there are several.
+
+Returns a `pyarrow.Table` with a column per dimension and metric.
+Raises a ValueError for a name that is not a governed metric,
+dimension, or filter; for a `where` that is not one of the shapes
+above or names an undocumented column; for `arguments` on metrics
+that take none; and for a missing or unknown `source`.
+
 calculation(self, name: 'str', arguments: 'Mapping[str, Any] | None' = None, source: 'str | None' = None) -> 'pa.Table'
 
-Run an exact trusted query.
+Run an exact trusted query, a warehouse model's verified query.
+
+`name` is the query's name, or `MODEL::name` when several models have
+one by that name. Verified queries take no `arguments`. `source`
+names the data source, and is needed only when there are several.
+
+Returns a `pyarrow.Table`. Raises a ValueError for an unknown or
+ambiguous name, for any argument, and for a missing or unknown
+`source`.
 
 context(self, query: 'str') -> 'str'
 
-Search trusted context.
+Search trusted context: the context layer and each source's prose.
+
+Returns the best-matching passages as text, or a sentence saying that
+none matched or that there is no context to search.
 
 describe(self, table: 'str', source: 'str | None' = None) -> 'str'
 
-Describe a table or semantic model.
+Describe a table or semantic model, as text.
+
+`source` names the data source, and is needed only when there are
+several. Raises a ValueError for an unknown table, or a missing or
+unknown `source`.
 
 run_sql(self, query: 'str', source: 'str | None' = None) -> 'pa.Table'
 
 Run a read-only query, with governed definitions expanded.
+
+A `{{name}}` token, or `{{table::name}}` when the name is on several
+tables, expands to the definition's compiled SQL before the query
+runs. `source` names the data source, and is needed only when there
+are several.
+
+Returns a `pyarrow.Table`. Raises a ValueError for a query that
+writes, for more than one statement, for an unknown token, and for a
+missing or unknown `source`.
 
 
 ## Agent Methods
@@ -271,9 +334,9 @@ The signature is identical to chatlas's, so a chat UI can drive this agent
 directly and needs the attachment content, the mode, and the controller its
 stop button cancels through.
 
-The Commons agent does not accept `data_model`. If you pass it, this
+An Agent does not accept `data_model`. If you pass it, this
 method raises NotImplementedError. In chatlas, using `data_model` means
-the chunks are JSON that the caller parses as one document. Commons adds
+the chunks are JSON that the caller parses as one document. The agent adds
 provenance markers and citations to the stream that are not compatible with
 `data_model`, so it is explicitly forbidden.
 
@@ -495,7 +558,7 @@ record, or the one server registered with rsconnect-python. A deployment
 record is used only when it names `CONNECT_SERVER` or, if that is unset,
 a server registered with rsconnect-python. The key's user needs
 editor-level access to the content: they must own it or be a
-collaborator (see `share_with` on `Commons`). When Connect finds no
+collaborator (see `share_with` on `Agent`). When Connect finds no
 traces and reports that the content's or the server's tracing setting is
 off, a warning names that setting.
 
@@ -731,6 +794,8 @@ To turn off the lower-trust path altogether, use `commons.Agent(client, commons=
 | Semantic layer | Measures in `.py` files, [`definitions`](#definitions) in `data-dict.yaml`, and [Snowflake semantic views or Databricks metric views](#warehouse-semantic-layers) | Provides trusted calculations. |
 | Context layer | Markdown files and descriptive fields in [`data-dict.yaml`](#data-dictionaries) | Informs custom SQL and guides interpretation. |
 
+A `commons.Commons` object collects your [data sources](#data-sources), these two layers, and any instructions into one object, called *the commons*. An agent answers questions from the commons, and your own code can call the same trusted calculations without a model. [Constructing the agent](#constructing-the-agent) shows how to build one.
+
 ### Semantic layer
 
 The most direct way to add a trusted calculation is a **measure**. A measure is a Python function decorated with `@commons.measure`. The decorator needs a description, from its `description` argument or from the docstring of the function. When measures exist, the agent searches for a measure that matches the question. If it finds one, it calls that measure, with arguments if the measure takes any.
@@ -939,7 +1004,7 @@ A `commons` agent is easiest to maintain when each piece has its own file:
 
 ## Constructing the agent
 
-Building an agent takes two steps. First, use `commons.Commons()` to collect one or more data sources, plus any semantic and context layers, into a single object. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to `commons.Agent()`.
+Building an agent takes two steps. First, use `commons.Commons()` to collect one or more data sources, plus any semantic and context layers, into the commons. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to `commons.Agent()`.
 
 ```python
 import chatlas
@@ -965,7 +1030,7 @@ agent = commons.Agent(
 agent.chat("How many species were observed at Oak Bluff?")
 ```
 
-You can also use a `Commons` object from code, without a model. Print it to see what it offers. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, and `run_sql()` runs your own query. The query methods return a `pyarrow.Table`.
+You can also use a `Commons` object from code, without a model. Print it to see what it offers. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, and `run_sql()` runs your own query. `metrics()`, `calculation()`, and `run_sql()` return a `pyarrow.Table`, and `measure()` returns what the measure returns.
 
 ```python
 biodiversity_commons.search("species count")
