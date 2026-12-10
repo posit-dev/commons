@@ -103,7 +103,8 @@ class ConnectError(RuntimeError):
 
     ``status_code`` is ``None`` when there is no failing status: the request
     never got a response, or the response had a shape commons cannot read.
-    ``response`` is the failing response, or ``None`` when there was none.
+    ``response`` is the failing response when the error came from one; it can
+    be ``None`` otherwise, even when Connect answered.
     """
 
     def __init__(
