@@ -373,11 +373,23 @@ async def test_opening_a_document_being_rewritten_from_its_link_shows_the_rewrit
     store._streams["notes"].run.update(store._streams["notes"].source, complete=False)
 
     await reactive.flush()
+    before = len(session.messages)
     session.input[session.ns("chat_artifact_open")]._set({"artifact": "notes"})
     await reactive.flush()
     messages = await _drawer_messages(
         session, lambda m: any(x.get("type") == "select" for _, x in m)
     )
+
+    # The link shows the drawer, then the view inside it.
+    clicked = messages[before:]
+    shows = [
+        i
+        for i, m in enumerate(clicked)
+        if m.get("action", {}).get("type") == "drawer_show"
+    ]
+    selects = [i for i, m in enumerate(clicked) if m.get("type") == "select"]
+    assert shows and selects
+    assert shows[0] < selects[0]
 
     # The link opens the version being written, which is what the view
     # would otherwise go on to patch with pieces it never had.
