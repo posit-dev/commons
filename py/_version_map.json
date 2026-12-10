@@ -30,11 +30,75 @@
       "dev",
       "0.1.0"
     ],
-    "reference/CitationDecision.html": [
+    "reference/Agent.__deepcopy__.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.__deepcopy__.html": [
+    "reference/Agent.__repr__.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.add_turn.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.chat.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.chat_async.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.chat_structured.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.chat_structured_async.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.citation_corpus.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.extract_data.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.extract_data_async.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.prewarm.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.queue_restore_reminder.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.set_turns.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.stream.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.stream_async.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/Agent.to_solver.html": [
+      "dev",
+      "0.1.0"
+    ],
+    "reference/CitationDecision.html": [
       "dev",
       "0.1.0"
     ],
@@ -42,35 +106,15 @@
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.add_turn.html": [
+    "reference/Commons.calculation.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.chat.html": [
+    "reference/Commons.context.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.chat_async.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.chat_structured.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.chat_structured_async.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.citation_corpus.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.extract_data.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.extract_data_async.html": [
+    "reference/Commons.describe.html": [
       "dev",
       "0.1.0"
     ],
@@ -78,27 +122,19 @@
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.prewarm.html": [
+    "reference/Commons.measure.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.queue_restore_reminder.html": [
+    "reference/Commons.metrics.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.set_turns.html": [
+    "reference/Commons.run_sql.html": [
       "dev",
       "0.1.0"
     ],
-    "reference/Commons.stream.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.stream_async.html": [
-      "dev",
-      "0.1.0"
-    ],
-    "reference/Commons.to_solver.html": [
+    "reference/Commons.search.html": [
       "dev",
       "0.1.0"
     ],

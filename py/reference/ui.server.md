@@ -26,7 +26,7 @@ A `client` that is not a commons agent raises `TypeError`: a plain chatlas chat 
 `id: str`  
 The id of the chat element on the page.
 
-`client: Commons`  
+`client: Agent`  
 A commons agent.
 
 `**kwargs: Any`  

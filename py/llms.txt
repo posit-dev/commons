@@ -7,9 +7,10 @@
 ### API Reference
 
 #### Main functions
-> The main agent constructor, plus the building blocks for a commons agent.
+> The commons and agent constructors, plus the building blocks for a commons.
 
-- [Commons](https://posit-dev.github.io/commons/py/reference/Commons.html): A trustworthy agent that answers questions about its data
+- [Commons](https://posit-dev.github.io/commons/py/reference/Commons.html): A team's trusted calculations and context, callable without a model
+- [Agent](https://posit-dev.github.io/commons/py/reference/Agent.html): A trustworthy agent that answers questions about its data
 - [data_source](https://posit-dev.github.io/commons/py/reference/data_source.html): Create a data source from an engine, a pins board, or named frames
 - [semantic_layer](https://posit-dev.github.io/commons/py/reference/semantic_layer.html): Collect measures into a semantic layer
 - [measure](https://posit-dev.github.io/commons/py/reference/measure.html): Mark a function as a measure
@@ -19,21 +20,33 @@
 > Methods for the Commons class
 
 - [Commons.__repr__](https://posit-dev.github.io/commons/py/reference/Commons.__repr__.html)
-- [Commons.__deepcopy__](https://posit-dev.github.io/commons/py/reference/Commons.__deepcopy__.html)
-- [Commons.chat](https://posit-dev.github.io/commons/py/reference/Commons.chat.html)
-- [Commons.stream_async](https://posit-dev.github.io/commons/py/reference/Commons.stream_async.html)
-- [Commons.chat_async](https://posit-dev.github.io/commons/py/reference/Commons.chat_async.html)
-- [Commons.stream](https://posit-dev.github.io/commons/py/reference/Commons.stream.html)
-- [Commons.chat_structured](https://posit-dev.github.io/commons/py/reference/Commons.chat_structured.html)
-- [Commons.chat_structured_async](https://posit-dev.github.io/commons/py/reference/Commons.chat_structured_async.html)
-- [Commons.extract_data](https://posit-dev.github.io/commons/py/reference/Commons.extract_data.html)
-- [Commons.extract_data_async](https://posit-dev.github.io/commons/py/reference/Commons.extract_data_async.html)
-- [Commons.to_solver](https://posit-dev.github.io/commons/py/reference/Commons.to_solver.html)
-- [Commons.citation_corpus](https://posit-dev.github.io/commons/py/reference/Commons.citation_corpus.html)
-- [Commons.prewarm](https://posit-dev.github.io/commons/py/reference/Commons.prewarm.html)
-- [Commons.add_turn](https://posit-dev.github.io/commons/py/reference/Commons.add_turn.html)
-- [Commons.set_turns](https://posit-dev.github.io/commons/py/reference/Commons.set_turns.html)
-- [Commons.queue_restore_reminder](https://posit-dev.github.io/commons/py/reference/Commons.queue_restore_reminder.html)
+- [Commons.search](https://posit-dev.github.io/commons/py/reference/Commons.search.html)
+- [Commons.measure](https://posit-dev.github.io/commons/py/reference/Commons.measure.html)
+- [Commons.metrics](https://posit-dev.github.io/commons/py/reference/Commons.metrics.html)
+- [Commons.calculation](https://posit-dev.github.io/commons/py/reference/Commons.calculation.html)
+- [Commons.context](https://posit-dev.github.io/commons/py/reference/Commons.context.html)
+- [Commons.describe](https://posit-dev.github.io/commons/py/reference/Commons.describe.html)
+- [Commons.run_sql](https://posit-dev.github.io/commons/py/reference/Commons.run_sql.html)
+
+#### Agent Methods
+> Methods for the Agent class
+
+- [Agent.__repr__](https://posit-dev.github.io/commons/py/reference/Agent.__repr__.html)
+- [Agent.__deepcopy__](https://posit-dev.github.io/commons/py/reference/Agent.__deepcopy__.html)
+- [Agent.chat](https://posit-dev.github.io/commons/py/reference/Agent.chat.html)
+- [Agent.stream_async](https://posit-dev.github.io/commons/py/reference/Agent.stream_async.html)
+- [Agent.chat_async](https://posit-dev.github.io/commons/py/reference/Agent.chat_async.html)
+- [Agent.stream](https://posit-dev.github.io/commons/py/reference/Agent.stream.html)
+- [Agent.chat_structured](https://posit-dev.github.io/commons/py/reference/Agent.chat_structured.html)
+- [Agent.chat_structured_async](https://posit-dev.github.io/commons/py/reference/Agent.chat_structured_async.html)
+- [Agent.extract_data](https://posit-dev.github.io/commons/py/reference/Agent.extract_data.html)
+- [Agent.extract_data_async](https://posit-dev.github.io/commons/py/reference/Agent.extract_data_async.html)
+- [Agent.to_solver](https://posit-dev.github.io/commons/py/reference/Agent.to_solver.html)
+- [Agent.citation_corpus](https://posit-dev.github.io/commons/py/reference/Agent.citation_corpus.html)
+- [Agent.prewarm](https://posit-dev.github.io/commons/py/reference/Agent.prewarm.html)
+- [Agent.add_turn](https://posit-dev.github.io/commons/py/reference/Agent.add_turn.html)
+- [Agent.set_turns](https://posit-dev.github.io/commons/py/reference/Agent.set_turns.html)
+- [Agent.queue_restore_reminder](https://posit-dev.github.io/commons/py/reference/Agent.queue_restore_reminder.html)
 
 #### Supporting types
 > The objects the constructors return, and the values they carry.

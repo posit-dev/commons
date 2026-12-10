@@ -20,9 +20,10 @@ pip install commons
 
 ### Main functions
 
-The main agent constructor, plus the building blocks for a commons agent.
+The commons and agent constructors, plus the building blocks for a commons.
 
-- `Commons`: A trustworthy agent that answers questions about its data
+- `Commons`: A team's trusted calculations and context, callable without a model
+- `Agent`: A trustworthy agent that answers questions about its data
 - `data_source`: Create a data source from an engine, a pins board, or named frames
 - `semantic_layer`: Collect measures into a semantic layer
 - `measure`: Mark a function as a measure
@@ -33,21 +34,34 @@ The main agent constructor, plus the building blocks for a commons agent.
 Methods for the Commons class
 
 - `Commons.__repr__`
-- `Commons.__deepcopy__`
-- `Commons.chat`
-- `Commons.stream_async`
-- `Commons.chat_async`
-- `Commons.stream`
-- `Commons.chat_structured`
-- `Commons.chat_structured_async`
-- `Commons.extract_data`
-- `Commons.extract_data_async`
-- `Commons.to_solver`
-- `Commons.citation_corpus`
-- `Commons.prewarm`
-- `Commons.add_turn`
-- `Commons.set_turns`
-- `Commons.queue_restore_reminder`
+- `Commons.search`
+- `Commons.measure`
+- `Commons.metrics`
+- `Commons.calculation`
+- `Commons.context`
+- `Commons.describe`
+- `Commons.run_sql`
+
+### Agent Methods
+
+Methods for the Agent class
+
+- `Agent.__repr__`
+- `Agent.__deepcopy__`
+- `Agent.chat`
+- `Agent.stream_async`
+- `Agent.chat_async`
+- `Agent.stream`
+- `Agent.chat_structured`
+- `Agent.chat_structured_async`
+- `Agent.extract_data`
+- `Agent.extract_data_async`
+- `Agent.to_solver`
+- `Agent.citation_corpus`
+- `Agent.prewarm`
+- `Agent.add_turn`
+- `Agent.set_turns`
+- `Agent.queue_restore_reminder`
 
 ### Supporting types
 

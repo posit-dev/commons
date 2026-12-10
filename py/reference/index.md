@@ -4,10 +4,13 @@
 ## Main functions
 
 
-The main agent constructor, plus the building blocks for a commons agent.
+The commons and agent constructors, plus the building blocks for a commons.
 
 
 [Commons](Commons.md#commons.Commons)  
+A team's trusted calculations and context, callable without a model.
+
+[Agent](Agent.md#commons.Agent)  
 A trustworthy agent that answers questions about its data.
 
 [data_source()](data_source.md#commons.data_source)  
@@ -31,41 +34,71 @@ Methods for the Commons class
 
 [Commons.__repr__()](Commons.__repr__.md#commons.Commons.__repr__)  
 
-[Commons.__deepcopy__()](Commons.__deepcopy__.md#commons.Commons.__deepcopy__)  
+[Commons.search()](Commons.search.md#commons.Commons.search)  
+Search trusted calculations, and say how to run each one found.
 
-[Commons.chat()](Commons.chat.md#commons.Commons.chat)  
+[Commons.measure()](Commons.measure.md#commons.Commons.measure)  
+Run a measure and return what it returns.
+
+[Commons.metrics()](Commons.metrics.md#commons.Commons.metrics)  
+Compute governed metrics, optionally grouped and filtered.
+
+[Commons.calculation()](Commons.calculation.md#commons.Commons.calculation)  
+Run an exact trusted query, a warehouse model's verified query.
+
+[Commons.context()](Commons.context.md#commons.Commons.context)  
+Search trusted context: the context layer and each source's prose.
+
+[Commons.describe()](Commons.describe.md#commons.Commons.describe)  
+Describe a table or semantic model, as text.
+
+[Commons.run_sql()](Commons.run_sql.md#commons.Commons.run_sql)  
+Run a read-only query, with governed definitions expanded.
+
+
+## Agent Methods
+
+
+Methods for the Agent class
+
+
+[Agent.__repr__()](Agent.__repr__.md#commons.Agent.__repr__)  
+
+[Agent.__deepcopy__()](Agent.__deepcopy__.md#commons.Agent.__deepcopy__)  
+
+[Agent.chat()](Agent.chat.md#commons.Agent.chat)  
 Ask a question and wait for the whole answer.
 
-[Commons.stream_async()](Commons.stream_async.md#commons.Commons.stream_async)  
+[Agent.stream_async()](Agent.stream_async.md#commons.Agent.stream_async)  
 Ask a question and stream the answer as it arrives.
 
-[Commons.chat_async()](Commons.chat_async.md#commons.Commons.chat_async)  
+[Agent.chat_async()](Agent.chat_async.md#commons.Agent.chat_async)  
 
-[Commons.stream()](Commons.stream.md#commons.Commons.stream)  
+[Agent.stream()](Agent.stream.md#commons.Agent.stream)  
 
-[Commons.chat_structured()](Commons.chat_structured.md#commons.Commons.chat_structured)  
+[Agent.chat_structured()](Agent.chat_structured.md#commons.Agent.chat_structured)  
 
-[Commons.chat_structured_async()](Commons.chat_structured_async.md#commons.Commons.chat_structured_async)  
+[Agent.chat_structured_async()](Agent.chat_structured_async.md#commons.Agent.chat_structured_async)  
 
-[Commons.extract_data()](Commons.extract_data.md#commons.Commons.extract_data)  
+[Agent.extract_data()](Agent.extract_data.md#commons.Agent.extract_data)  
 
-[Commons.extract_data_async()](Commons.extract_data_async.md#commons.Commons.extract_data_async)  
+[Agent.extract_data_async()](Agent.extract_data_async.md#commons.Agent.extract_data_async)  
 
-[Commons.to_solver()](Commons.to_solver.md#commons.Commons.to_solver)  
+[Agent.to_solver()](Agent.to_solver.md#commons.Agent.to_solver)  
 
-[Commons.citation_corpus()](Commons.citation_corpus.md#commons.Commons.citation_corpus)  
+[Agent.citation_corpus()](Agent.citation_corpus.md#commons.Agent.citation_corpus)  
 The trusted text this agent's citations are verified against.
 
-[Commons.prewarm()](Commons.prewarm.md#commons.Commons.prewarm)  
+[Agent.prewarm()](Agent.prewarm.md#commons.Agent.prewarm)  
 Build the caches the first question would otherwise pay for.
 
-[Commons.add_turn()](Commons.add_turn.md#commons.Commons.add_turn)  
+[Agent.add_turn()](Agent.add_turn.md#commons.Agent.add_turn)  
 Add a turn, restarting the citation request if a person spoke.
 
-[Commons.set_turns()](Commons.set_turns.md#commons.Commons.set_turns)  
+[Agent.set_turns()](Agent.set_turns.md#commons.Agent.set_turns)  
 Replace the conversation, dropping any reminder queued for it.
 
-[Commons.queue_restore_reminder()](Commons.queue_restore_reminder.md#commons.Commons.queue_restore_reminder)  
+[Agent.queue_restore_reminder()](Agent.queue_restore_reminder.md#commons.Agent.queue_restore_reminder)  
 Tell the next turn that the session behind its history is gone.
 
 

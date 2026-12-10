@@ -22,7 +22,7 @@ Every session the app serves shares the one agent passed here via `client`: a se
 ## Parameters
 
 
-`client: Commons`  
+`client: Agent`  
 A commons agent.
 
 `toolbar: bool = ``True`  
