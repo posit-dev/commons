@@ -359,6 +359,45 @@ def test_a_shared_conversation_has_no_shiny_client(tmp_path: Path) -> None:
     assert initial_messages(page)[0]["segments"][0]["content"] == "Which regions?"
 
 
+def test_a_shared_conversation_keeps_the_libraries_its_messages_use(
+    tmp_path: Path,
+) -> None:
+    """A message's HTML can use a library that shiny's page also includes.
+
+    The copy leaves out shiny's client, but a message's slider still needs
+    its library, or it shows as a bare input in the copy.
+    """
+    from chatlas.types import ContentToolRequest, ContentToolResult
+    from shiny import ui
+
+    request = ContentToolRequest(id="t1", name="chart", arguments={})
+    slider = ui.input_slider("n", "N", 0, 10, 5)
+    s = share_chat()
+    s.agent.set_turns(
+        [
+            UserTurn([ContentText(text="Chart?")]),
+            AssistantTurn([request]),
+            UserTurn(
+                [
+                    ContentToolResult(
+                        value="ok", request=request, extra={"display": {"html": slider}}
+                    )
+                ]
+            ),
+            AssistantTurn([ContentText(text="Done.")]),
+        ]
+    )
+
+    write_conversation_bundle(s.agent, tmp_path, APP, "Chart")
+
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    scripts = re.findall(r'<script src="(lib/[^"]+)"', page)
+    for library in ("ionrangeslider-", "strftime-"):
+        script = next(src for src in scripts if src.startswith(f"lib/{library}"))
+        assert (tmp_path / script).is_file()
+    assert not list(tmp_path.rglob("shiny.js"))
+
+
 def test_a_shared_conversation_names_the_icons_of_the_commons_chat_it_includes(
     tmp_path: Path,
 ) -> None:
