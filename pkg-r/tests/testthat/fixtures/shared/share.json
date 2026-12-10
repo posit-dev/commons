@@ -40,6 +40,7 @@
       "cases": [
         { "name": "line breaks become spaces", "input": "Orders\nby region", "expected": "Orders by region" },
         { "name": "too short falls back", "input": "Hi", "expected": "Shared copy" },
+        { "name": "three characters is enough", "input": "Q3!", "expected": "Q3!" },
         { "name": "too long is cut", "repeat": { "text": "a", "times": 2000 }, "expected_chars": 1024 }
       ]
     },
@@ -68,6 +69,7 @@
       "max_chars": 80,
       "cases": [
         { "input": "How many orders?", "expected": "How many orders?" },
+        { "input": "Which regions had the most bird sightings this spring, and how did fall compare?", "expected": "Which regions had the most bird sightings this spring, and how did fall compare?" },
         {
           "input": "Which regions had the most bird sightings this spring, and how does that compare to fall?",
           "expected": "Which regions had the most bird sightings this spring, and how does that compar\u2026"
@@ -107,6 +109,12 @@
         "app": { "title": "R&D" },
         "date": "2026-11-09",
         "expected": "<footer class=\"commons-share-footer\">Shared November 9, 2026 from the R&amp;D agent. Results reflect the data as of that date.</footer>"
+      },
+      {
+        "name": "a link is escaped",
+        "app": { "url": "https://c.example/app/?a=1&b=2" },
+        "date": "2026-11-09",
+        "expected": "<footer class=\"commons-share-footer\">Shared November 9, 2026 from a <a href=\"https://c.example/app/?a=1&amp;b=2\" target=\"_blank\" rel=\"noopener\">data agent</a>. Results reflect the data as of that date.</footer>"
       }
     ]
   },
