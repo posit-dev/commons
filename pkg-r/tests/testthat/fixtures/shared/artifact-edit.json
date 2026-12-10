@@ -101,6 +101,22 @@
       }
     },
     {
+      "name": "yes is text, not a boolean",
+      "source": "---\ntitle: yes\n---\nB",
+      "expected": {
+        "frontmatter": {"title": "yes"},
+        "body": "B"
+      }
+    },
+    {
+      "name": "a time like 10:30 is text, not a base 60 number",
+      "source": "---\ntitle: 10:30\n---\nB",
+      "expected": {
+        "frontmatter": {"title": "10:30"},
+        "body": "B"
+      }
+    },
+    {
       "name": "unterminated frontmatter is rejected",
       "source": "---\ntitle: Sales\n\nBody.\n",
       "error": "unterminated_frontmatter"
@@ -151,7 +167,8 @@
     "undecided": ["", "\n", "-", "--", "---", "---\ntitle: A"],
     "decided": [
       {"source": "# Sales", "complete": false, "yaml": "", "body": "# Sales"},
-      {"source": "---\ntitle: A\n---\nB", "complete": true, "yaml": "title: A", "body": "B"}
+      {"source": "---\ntitle: A\n---\nB", "complete": true, "yaml": "title: A", "body": "B"},
+      {"source": "---\r\ntitle: A\r\n---\r\nB", "complete": true, "yaml": "title: A", "body": "B"}
     ]
   }
 }
