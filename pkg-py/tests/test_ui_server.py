@@ -8,6 +8,7 @@ are registered, and what each one does when it runs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -252,3 +253,113 @@ def test_opening_a_document_being_rewritten_shows_the_rewrite() -> None:
     assert any("Rewritten text." in p["html"] for p in event["pieces"])
     assert not any("Old text." in p["html"] for p in event["pieces"])
     rewrite.cancel()
+
+
+class _LiveSession(_RecordingSession):
+    """A recording session whose reactive effects run, as a served page's do.
+
+    shiny sets up no effects in a stub session, so a link that opens a
+    document would never reach the server.
+    """
+
+    def is_stub_session(self) -> bool:  # type: ignore[override]
+        return False
+
+    def _increment_busy_count(self) -> None:
+        pass
+
+    def _decrement_busy_count(self) -> None:
+        pass
+
+
+async def _drawer_messages(
+    session: _RecordingSession, until: Callable[[list[Any]], bool]
+) -> list[dict[str, Any]]:
+    """The messages sent to the page once ``until`` holds for them."""
+    import asyncio
+
+    for _ in range(200):
+        if until(session.messages):
+            break
+        await asyncio.sleep(0.01)
+    return [m for _, m in session.messages]
+
+
+def _drawer_actions(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m["action"] for m in messages if "action" in m]
+
+
+async def test_a_new_document_shows_the_drawer_with_its_view() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "open", "id": "notes", "title": "Notes"})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 2)
+
+    # The drawer opens on the view, which the document's events then fill.
+    (show,) = _drawer_actions(messages)
+    assert show["type"] == "drawer_show"
+    assert show["title"] == "Notes"
+    assert show["content"].startswith('<commons-artifact-view view="chat">')
+    assert messages[-1]["type"] == "open"
+
+
+async def test_a_new_conversation_hides_the_drawer() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "open", "id": "notes", "title": "Notes"})
+    store.listener({"type": "reset"})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 4)
+
+    # The documents it showed belong to the conversation that was cleared.
+    assert [a["type"] for a in _drawer_actions(messages)] == [
+        "drawer_show",
+        "drawer_hide",
+    ]
+
+
+async def test_opening_a_document_being_rewritten_from_its_link_shows_the_rewrite() -> (
+    None
+):
+    from shiny import reactive
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _LiveSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+    scan = store.scan_handler()
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n"})
+    store._streams["notes"].run.update(store._streams["notes"].source, complete=False)
+
+    await reactive.flush()
+    session.input[session.ns("chat_artifact_open")]._set({"artifact": "notes"})
+    await reactive.flush()
+    messages = await _drawer_messages(
+        session, lambda m: any(x.get("type") == "select" for _, x in m)
+    )
+
+    # The link opens the version being written, which is what the view
+    # would otherwise go on to patch with pieces it never had.
+    (select,) = [m for m in messages if m.get("type") == "select"]
+    shown = "".join(p["html"] for p in select["pieces"])
+    assert select["status"] == "writing"
+    assert "Bye." in shown
+    assert "Hello." not in shown
+    store.close()
