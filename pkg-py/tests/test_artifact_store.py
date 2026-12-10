@@ -314,8 +314,7 @@ def test_a_version_that_cannot_be_written_says_so() -> None:
     assert status["status"] == "ready"
     assert "could not be saved to disk" in status["error"]
     # Opening the document again keeps the notice.
-    pytest.importorskip("shinychat", reason="commons[shiny] is not installed")
-    from commons._ui._server import artifact_select_event
+    from commons._artifact_store import artifact_select_event
 
     artifact = store.get("notes")
     assert artifact is not None
@@ -418,6 +417,35 @@ def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> Non
     store.close()
 
 
+def test_a_second_opening_of_a_rewrite_still_gives_the_view_back_to_the_version() -> (
+    None
+):
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+    artifact = store.artifacts["notes"]
+    version_run = artifact.run
+    scan = store.scan_handler()
+
+    # The tag opens twice before it drops, so the second stream replaces the
+    # first rather than the version.
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n"})
+    store._streams["notes"].run.update(store._streams["notes"].source, complete=False)
+    events.clear()
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+
+    shown = restored_text(events)
+    assert "Hello." in shown
+    assert "Bye." not in shown
+    assert artifact.run is version_run
+    store.close()
+
+
 def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
     store, events, scan = rewrite_store()
 
@@ -438,6 +466,52 @@ def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
     artifact = store.get("notes")
     assert artifact is not None
     assert "format" in artifact_failure(artifact)
+    store.close()
+
+
+def test_a_new_version_clears_why_a_rewrite_was_refused() -> None:
+    from commons._artifact_store import artifact_failure
+
+    store, events, scan = rewrite_store()
+    scan(
+        {
+            "type": "close",
+            "id": "notes",
+            "title": "Notes",
+            "body": "---\nformat: pdf\n---\n\nBye.\n",
+        }
+    )
+    events.clear()
+
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHi.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    # The refusal was about a rewrite the new version replaces.
+    artifact = store.get("notes")
+    assert artifact is not None
+    assert artifact_failure(artifact) == ""
+    statuses = [e for e in events if e["type"] == "status"]
+    assert statuses
+    assert statuses[-1].get("error") is None
+    store.close()
+
+
+def test_whoever_waits_on_a_version_hears_back_when_settling_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ArtifactStore(lambda m, a: None)
+
+    def broken(*args: Any) -> str:
+        raise RuntimeError("settling broke")
+
+    monkeypatch.setattr(store, "_settle", broken)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+
+    # A chat turn and an edit both wait on this, so it must settle.
+    outcome = committed.rendered.result(timeout=60)
+    assert outcome.write_error == "settling broke"
     store.close()
 
 
