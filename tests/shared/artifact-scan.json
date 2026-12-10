@@ -307,6 +307,19 @@
       ]
     },
     {
+      "name": "a stream that ends inside an open tag is reported",
+      "why": "A header that never closed names no artifact, so only the text before it is shown.",
+      "text": "Start.\n<artifact id=\"a\"",
+      "expected_text": "Start.\n",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "unclosed"
+        }
+      ]
+    },
+    {
       "name": "a body at the cap is accepted",
       "why": "The cap bounds what one response can stream into the drawer.",
       "pad": {
