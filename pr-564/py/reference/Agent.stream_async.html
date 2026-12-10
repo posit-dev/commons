@@ -225,7 +225,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="82" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -681,7 +681,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <div class="doc-text">
 <p>The signature is identical to chatlas’s, so a chat UI can drive this agent directly and needs the attachment content, the mode, and the controller its stop button cancels through.</p>
-<p>The Commons agent does not accept <code>data_model</code>. If you pass it, this method raises NotImplementedError. In chatlas, using <code>data_model</code> means the chunks are JSON that the caller parses as one document. Commons adds provenance markers and citations to the stream that are not compatible with <code>data_model</code>, so it is explicitly forbidden.</p>
+<p>An Agent does not accept <code>data_model</code>. If you pass it, this method raises NotImplementedError. In chatlas, using <code>data_model</code> means the chunks are JSON that the caller parses as one document. The agent adds provenance markers and citations to the stream that are not compatible with <code>data_model</code>, so it is explicitly forbidden.</p>
 </div>
 
 
