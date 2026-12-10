@@ -18,7 +18,11 @@ from chatlas import AssistantTurn, Chat, UserTurn
 from chatlas.types import ContentToolRequest, ContentToolResult
 
 from commons import Agent, Commons, data_source
-from commons._artifact_store import ArtifactStore, turns_artifact_values
+from commons._artifact_store import (
+    ARTIFACT_FOLLOWUP_LIMIT,
+    ArtifactStore,
+    turns_artifact_values,
+)
 from commons._execution._sandbox import protection_mode
 from commons._reminders import ContentTurnReminder
 
@@ -110,6 +114,7 @@ async def test_a_streamed_document_with_errors_goes_back_to_the_model(
     report = artifact.versions[-1].dir
     assert report is not None
     assert (report / "report.qmd").read_text().startswith("---\ntitle: Sales\n---")
+    assert (report / "_quarto.yml").is_file()
     assert "commons-cell-error" in (report / "report.html").read_text()
 
 
@@ -160,9 +165,37 @@ async def test_an_unclosed_document_is_reported_to_the_model(
     assert "was never closed with `</artifact>`" in reminder
 
 
-def test_chat_saves_the_documents_in_its_reply(
-    sales_commons: Commons, capsys: pytest.CaptureFixture[str]
+async def test_a_refused_document_goes_back_to_the_model(
+    sales_commons: Commons,
 ) -> None:
+    """A tag whose frontmatter is refused saves nothing, so the model must be told."""
+    refused = (
+        '<artifact id="sales" title="Sales">\n---\ntitle: Sales\n'
+        "filters: [x.lua]\n---\n\nBody.\n</artifact>"
+    )
+    client = scripted_chat([text(refused), text("Ok.")])
+    agent = Agent(client, sales_commons)
+
+    await collect(await agent.stream_async("Write a report."))
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert "The document `sales` was not saved" in reminder
+    assert store_of(agent).get("sales") is None
+
+
+async def test_streamed_fixes_stop_at_the_followup_limit(
+    sales_commons: Commons,
+) -> None:
+    """A model that never fixes its document must not loop forever."""
+    client = scripted_chat([text(BROKEN)] * (ARTIFACT_FOLLOWUP_LIMIT + 3))
+    agent = Agent(client, sales_commons)
+
+    await collect(await agent.stream_async("Write a report."))
+
+    assert len(provider_of(client).requests) == ARTIFACT_FOLLOWUP_LIMIT + 1
+
+
+def test_chat_saves_the_documents_in_its_reply(sales_commons: Commons) -> None:
     client = scripted_chat([text(CLEAN)])
     agent = Agent(client, sales_commons)
 
@@ -172,6 +205,32 @@ def test_chat_saves_the_documents_in_its_reply(
     assert artifact is not None
     assert artifact.errors == []
     assert any("<pre><code>2\n</code></pre>" in piece for piece in artifact.html)
+
+
+def test_chat_sends_a_document_with_errors_back_to_the_model(
+    sales_commons: Commons,
+) -> None:
+    """Outside a stream, errors in a document still reach the model in a hidden turn."""
+    client = scripted_chat([text(BROKEN), text("Fixed.")])
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match="ran with errors"):
+        agent.chat("Write a report.", echo="none")
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert "Version 1 of the document `sales` ran with errors" in reminder
+    assert "NameError" in reminder
+
+
+def test_chat_fixes_stop_at_the_followup_limit(sales_commons: Commons) -> None:
+    """A model that never fixes its document must not loop forever."""
+    client = scripted_chat([text(BROKEN)] * (ARTIFACT_FOLLOWUP_LIMIT + 3))
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match="ran with errors"):
+        agent.chat("Write a report.", echo="none")
+
+    assert len(provider_of(client).requests) == ARTIFACT_FOLLOWUP_LIMIT + 1
 
 
 def test_documents_are_restored_from_the_turns_that_wrote_them(
@@ -192,6 +251,21 @@ def test_documents_are_restored_from_the_turns_that_wrote_them(
     assert artifact.title == "Sales"
     store.rendered().result(timeout=60)
     assert artifact.status == "ready"
+
+
+def test_keeping_earlier_turns_drops_documents_written_later(
+    sales_commons: Commons,
+) -> None:
+    """Editing a message must not leave documents from the replies it replaced."""
+    agent = Agent(scripted_chat([text(CLEAN)]), sales_commons)
+    agent.chat("Write a report.", echo="none")
+    assert store_of(agent).get("sales") is not None
+
+    agent.set_turns(agent.get_turns()[:1])
+
+    store = store_of(agent)
+    assert store.get("sales") is None
+    assert store.ids() == []
 
 
 def test_a_saved_edit_is_replayed_when_documents_are_restored() -> None:
@@ -219,7 +293,7 @@ def test_a_saved_edit_is_replayed_when_documents_are_restored() -> None:
     ]
 
 
-def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> None:
+def test_a_version_that_cannot_be_written_says_so() -> None:
     store = ArtifactStore(lambda m, a: None)
     # A file where the document's directory should go makes every write fail.
     (store.root / "notes").write_text("in the way")
@@ -242,6 +316,34 @@ def test_a_version_that_cannot_be_written_says_so(sales_commons: Commons) -> Non
     result = store.edit("notes", "Hello", "Goodbye").result(timeout=60)
     assert str(result.value).startswith("Saved version 2 of `notes`.")
     assert "could not be written" in str(result.value)
+    store.close()
+
+
+def test_editing_a_missing_document_names_the_ones_that_exist() -> None:
+    """The model needs the real ids to retry an edit aimed at the wrong one."""
+    store = ArtifactStore(lambda m, a: None)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    with pytest.raises(ValueError, match="'notes'"):
+        store.edit("missing", "Hello", "Goodbye")
+    store.close()
+
+
+@pytest.mark.parametrize("id", ["/tmp/escape", "../escape", "a/../../b", "Sales"])
+def test_a_restored_id_that_is_not_a_document_id_is_skipped(id: str) -> None:
+    """A restored id names a directory, so one that could leave the store's root is dropped."""
+    store = ArtifactStore(lambda m, a: None)
+
+    store.restore(
+        {
+            id: {"title": "T", "sources": ["Body.\n"]},
+            "ok": {"title": "T", "sources": ["Body.\n"]},
+        }
+    )
+
+    assert list(store.pending) == ["ok"]
     store.close()
 
 
