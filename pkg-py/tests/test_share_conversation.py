@@ -305,7 +305,7 @@ async def test_a_shared_conversation_waits_for_its_restored_documents_to_render(
     assert store is not None
     source = (
         "---\ntitle: Regional notes\n---\n\n"
-        "```{python}\nimport time\ntime.sleep(0.5)\nprint('EMEA from the cell')\n```\n"
+        "```{python}\nimport time\ntime.sleep(0.5)\nprint(f'total {6 * 7}')\n```\n"
     )
     store.restore({"notes": {"title": "Regional notes", "sources": [source]}})
     session = ShareSession(s.server)
@@ -314,7 +314,8 @@ async def test_a_shared_conversation_waits_for_its_restored_documents_to_render(
     await session.set_inputs(chat_share_open=1)
 
     files = bundle_files(connect.bundles[-1])
-    assert b"EMEA from the cell" in files["documents/notes.html"]
+    # The cell's output appears nowhere in its source.
+    assert b"total 42" in files["documents/notes.html"]
     await session.close()
 
 
@@ -370,7 +371,11 @@ def test_a_shared_conversation_names_the_icons_of_the_commons_chat_it_includes(
     s.agent.set_turns(
         [
             UserTurn(
-                [ContentText(text='<img src="lib/commons-chat-0.0.1/icons/a.svg">')]
+                [
+                    ContentText(
+                        text='<img src="lib/commons-chat-0.0.1/figs/trusted-icon.svg">'
+                    )
+                ]
             ),
             AssistantTurn([ContentText(text="Two.")]),
         ]
@@ -381,7 +386,9 @@ def test_a_shared_conversation_names_the_icons_of_the_commons_chat_it_includes(
     page = (tmp_path / "index.html").read_text(encoding="utf-8")
     dep = commons_chat_dependency()
     assert "commons-chat-0.0.1/" not in page
-    assert f"{dep.name}-{dep.version}/icons/a.svg" in page
+    icon = f"{dep.name}-{dep.version}/figs/trusted-icon.svg"
+    assert icon in page
+    assert (tmp_path / "lib" / icon).is_file()
 
 
 def test_a_conversation_isnt_shared_without_shinychats_chat_container(
@@ -389,9 +396,13 @@ def test_a_conversation_isnt_shared_without_shinychats_chat_container(
 ) -> None:
     """Without the container, the copy would publish with no messages."""
     import shinychat
-    from htmltools import div
+    from htmltools import tags
 
-    monkeypatch.setattr(shinychat, "page_chat", lambda *args, **kwargs: div())
+    monkeypatch.setattr(
+        shinychat,
+        "page_chat",
+        lambda *args, **kwargs: tags.html(tags.head(), tags.body(tags.div())),
+    )
 
-    with pytest.raises(RuntimeError, match="shiny-chat-container"):
+    with pytest.raises(RuntimeError, match="`shiny-chat-container`"):
         write_conversation_bundle(share_chat().agent, tmp_path, APP, "Sales")
