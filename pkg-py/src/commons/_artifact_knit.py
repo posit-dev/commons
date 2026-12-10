@@ -363,8 +363,14 @@ def strip_navigation_tags(text: str) -> str:
     A meta refresh, a base, or a form can send a reader's browser, and the
     document's data, elsewhere, and a saved report.html has no drawer to
     strip them. Removing only the tags leaves a form's contents in place.
+    Removal repeats until nothing matches, so a tag split by another tag
+    cannot rejoin into a working one.
     """
-    return _NAVIGATION_TAGS.sub("", text)
+    while True:
+        stripped = _NAVIGATION_TAGS.sub("", text)
+        if stripped == text:
+            return text
+        text = stripped
 
 
 def convert_divs(text: str) -> str:

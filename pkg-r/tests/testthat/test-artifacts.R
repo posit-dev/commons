@@ -476,6 +476,14 @@ test_that("a saved document can't navigate or submit on its own", {
   expect_match(page, "form-action 'none'; base-uri 'none'", fixed = TRUE)
 })
 
+test_that("a navigation tag split by another can't rejoin into a working one", {
+  html <- markdown_fragment_html(
+    "<div><me<meta>ta http-equiv=\"refresh\" content=\"0;url=https://x/\"></div>\n"
+  )
+
+  expect_no_match(html, "<meta", ignore.case = TRUE)
+})
+
 test_that("embedding a figure respects the document's sandbox", {
   skip_if_no_sandbox()
   store <- orders_agent()$artifact_store()
