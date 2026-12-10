@@ -1,7 +1,7 @@
 ## Commons.describe()
 
 
-Describe a table or semantic model.
+Describe a table or semantic model, as text.
 
 
 Usage
@@ -12,3 +12,6 @@ Commons.describe(
     source=None,
 )
 ```
+
+
+`source` names the data source, and is needed only when there are several. Raises a ValueError for an unknown table, or a missing or unknown `source`.
