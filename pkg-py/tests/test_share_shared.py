@@ -70,6 +70,40 @@ def test_wrapped_outputs_follow_the_shared_fixture() -> None:
         assert f"dataset.{dataset_name(attribute)}" in script
 
 
+def test_share_controls_have_what_the_script_reads() -> None:
+    pytest.importorskip("shinychat", reason="commons[shiny] is not installed")
+    from commons._ui._share import (
+        share_config_tag,
+        share_copy_button,
+        share_people_ui,
+        share_results_ui,
+        share_status_ui,
+    )
+
+    spec = SPEC["markup"]["controls"]
+    assert spec["cases"]
+    person = {"guid": "u1", "type": "user", "name": "Ada", "detail": "ada@example.com"}
+    rendered = {
+        "config": share_config_tag("output"),
+        "pick": share_results_ui([person], "add"),
+        "remove": share_people_ui(None, [person], "remove"),
+        "update": share_status_ui({"text": "Changed.", "update": True}, "update"),
+        "copy": share_copy_button("https://connect.example.com/x/", "copy"),
+    }
+    script = share_script()
+
+    for case in spec["cases"]:
+        html = str(rendered[case["name"]])
+        tags = re.findall(
+            rf'<[a-z]+[^>]*class="[^"]*\b{case["class"]}\b[^"]*"[^>]*>', html
+        )
+        assert len(tags) == 1, case["name"]
+        assert f".{case['class']}" in script, case["name"]
+        for attribute in case["attributes"]:
+            assert f'{attribute}="' in tags[0], case["name"]
+            assert f"dataset.{dataset_name(attribute)}" in script, case["name"]
+
+
 def test_shared_titles_follow_the_shared_fixture() -> None:
     spec = SPEC["titles"]
     assert spec["connect"]["cases"]

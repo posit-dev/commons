@@ -7,13 +7,14 @@ import logging
 from typing import Any
 
 import shinychat
-from htmltools import Tag, div
+from htmltools import Tag, div, tags
 from shiny import reactive
 from shiny.session import Session, require_active_session
 
 from .._agent import Agent
 from .._artifact_store import ArtifactStore, artifact_select_event
 from .._tracing import commons_span
+from ._share import share_icon, share_server
 
 __all__ = ["check_commons_client", "server"]
 
@@ -34,6 +35,13 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     chatlas chat has none of the citation or provenance handling the chat
     surface renders.
 
+    On Posit Connect, viewers can publish a read-only copy of a document,
+    plot, or table. Shared items are published as the viewer who shares
+    them, so only viewers whose Connect account can publish content can
+    share. Items can only be shared with people who can view the app.
+    Sharing works on a default Connect installation, but administrators may
+    have turned it off.
+
     Parameters
     ----------
     id
@@ -49,9 +57,10 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
         session = require_active_session(None)
         _prewarm_on_idle(client, session)
         chat = shinychat.Chat(id, client=client, **kwargs)
+        share_input = share_server(id, client, chat, session)
         store = client._artifacts
         if store is not None:
-            _artifact_drawer(id, store, chat, session)
+            _artifact_drawer(id, store, chat, session, share_input)
 
         # shinychat owns the conversation identity; commons only needs to
         # know that a restore happened.
@@ -71,7 +80,11 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
 
 
 def _artifact_drawer(
-    id: str, store: ArtifactStore, chat: shinychat.Chat, session: Session
+    id: str,
+    store: ArtifactStore,
+    chat: shinychat.Chat,
+    session: Session,
+    share_input: str | None = None,
 ) -> None:
     """Show the agent's documents in the chat's drawer.
 
@@ -93,7 +106,9 @@ def _artifact_drawer(
         if mounted:
             await chat.drawer.show(title=title)
         else:
-            await chat.drawer.show(content=artifact_view_ui(view), title=title)
+            await chat.drawer.show(
+                content=artifact_view_ui(view, share_input), title=title
+            )
             mounted = True
 
     async def deliver(event: dict[str, Any]) -> None:
@@ -147,17 +162,32 @@ def _artifact_drawer(
         events.put_nowait(artifact_select_event(artifact, streaming))
 
 
-def artifact_view_ui(view: str) -> Tag:
-    """The drawer's document view, which `commons-artifact.js` fills."""
+def artifact_view_ui(view: str, share_input: str | None = None) -> Tag:
+    """The drawer's document view, which `commons-artifact.js` fills.
+
+    With a `share_input`, the view has a share button the script shows for a
+    finished document once the page can share.
+    """
+    share = None
+    if share_input is not None:
+        share = tags.button(
+            share_icon(),
+            "Share",
+            type="button",
+            class_="btn btn-sm btn-outline-secondary commons-artifact-share",
+            hidden=True,
+        )
     return Tag(
         "commons-artifact-view",
         div(
             div(class_="commons-artifact-status", role="status"),
+            share,
             class_="commons-artifact-actions",
         ),
         div(class_="commons-artifact-notice", role="alert"),
         div(class_="commons-artifact-body"),
         view=view,
+        share_input=share_input,
     )
 
 
