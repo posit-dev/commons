@@ -155,7 +155,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <link rel="stylesheet" href="../styles.css">
   <link rel="alternate" type="text/markdown" href="Commons.calculation.md">
-  <meta name="description" content="AI Agents for Data Analysis">
+  <meta name="description" content="Run an exact trusted query, a warehouse model’s verified query.">
   <script type="application/ld+json">
 [
   {
@@ -185,12 +185,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </script>
   <meta property="og:type" content="website">
   <meta property="og:title" content="Commons.calculation() – commons (0.2.0 (dev)) | commons">
-  <meta property="og:description" content="AI Agents for Data Analysis">
+  <meta property="og:description" content="Run an exact trusted query, a warehouse model’s verified query.">
   <meta property="og:url" content="https://posit-dev.github.io/commons/reference/Commons.calculation.html">
   <meta property="og:site_name" content="commons">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Commons.calculation() – commons (0.2.0 (dev)) | commons">
-  <meta name="twitter:description" content="AI Agents for Data Analysis">
+  <meta name="twitter:description" content="Run an exact trusted query, a warehouse model’s verified query.">
 </head>
 
 <body class="gd-ref-sidebar nav-sidebar floating nav-fixed doc-api-page quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -225,7 +225,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="82" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -663,11 +663,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <div class="doc-subject">
-<p>Run an exact trusted query.</p>
+<p>Run an exact trusted query, a warehouse model’s verified query.</p>
 </div>
 <div class="doc-usage-source">
 <p>Usage</p>
-<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L222-L231" target="_blank" rel="noopener">Source</a></p>
+<p><a href="https://github.com/posit-dev/commons/blob/main/pkg-py/src/commons/_commons.py#L274-L292" target="_blank" rel="noopener">Source</a></p>
 </div>
 <div class="doc-signature doc-Kind.FUNCTION">
 <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="sig-class">Commons</span><span class="op">.</span><span class="sig-name">calculation</span>(
@@ -675,6 +675,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <span class="va">arguments</span><span class="op">=</span><span class="cn-none">None</span>,
     <span class="va">source</span><span class="op">=</span><span class="cn-none">None</span>,
 )</span></code></pre></div>
+</div>
+<div class="doc-text">
+<p><code>name</code> is the query’s name, or <code>MODEL::name</code> when several models have one by that name. Verified queries take no <code>arguments</code>. <code>source</code> names the data source, and is needed only when there are several.</p>
+<p>Returns a <code>pyarrow.Table</code>. Raises a ValueError for an unknown or ambiguous name, for any argument, and for a missing or unknown <code>source</code>.</p>
 </div>
 
 
