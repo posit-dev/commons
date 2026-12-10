@@ -1219,8 +1219,9 @@ def write_conversation_bundle(
         r"commons-chat-[0-9.]+/", f"{dep.name}-{dep.version}/", wire
     )
     # A stored message's dependencies name their files without including
-    # them, so keep the page's copy of any library a message needs.
-    _drop_dependencies(page, _SHINY_PAGE_DEPENDENCIES - {d.name for d in deps})
+    # them, so keep the page's copy of any widget library a message needs.
+    deps = [d for d in deps if d.name not in _SHINY_CLIENT]
+    _drop_dependencies(page, _SHINY_CLIENT | (_SHINY_WIDGETS - {d.name for d in deps}))
     body.append(
         tags.style(".shiny-chat-composer { display: none; }"),
         tags.script(
@@ -1339,17 +1340,12 @@ def _find(tag: Any, match: Callable[[Tag], bool]) -> Tag | None:
     return None
 
 
-# Shiny's own client and input widgets. With no server to connect to,
-# shiny.js covers a static copy with its "disconnected" overlay.
-_SHINY_PAGE_DEPENDENCIES = frozenset(
-    {
-        "shiny",
-        "shiny-busy-indicators",
-        "ionrangeslider",
-        "strftime",
-        "bootstrap-datepicker",
-        "selectize",
-    }
+# Shiny's client. With no server to connect to, shiny.js covers a static
+# copy with its "disconnected" overlay.
+_SHINY_CLIENT = frozenset({"shiny", "shiny-busy-indicators"})
+# Shiny's input widgets, which a copy keeps only when a message uses one.
+_SHINY_WIDGETS = frozenset(
+    {"ionrangeslider", "strftime", "bootstrap-datepicker", "selectize"}
 )
 
 
