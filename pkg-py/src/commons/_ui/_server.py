@@ -35,9 +35,9 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     chatlas chat has none of the citation or provenance handling the chat
     surface renders.
 
-    On Posit Connect, viewers can publish a read-only copy of a document,
-    plot, or table. Shared items are published as the viewer who shares
-    them, so only viewers whose Connect account can publish content can
+    On Posit Connect, viewers can publish a read-only copy of a conversation,
+    document, plot, or table. Shared items are published as the viewer who
+    shares them, so only viewers whose Connect account can publish content can
     share. Items can only be shared with people who can view the app.
     Sharing works on a default Connect installation, but administrators may
     have turned it off.

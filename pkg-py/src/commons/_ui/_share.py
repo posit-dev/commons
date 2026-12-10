@@ -1,4 +1,4 @@
-"""Sharing a document, plot, or table to Posit Connect from the chat.
+"""Sharing a conversation, document, plot, or table to Posit Connect.
 
 A viewer publishes a read-only copy as themselves, so sharing is offered only
 on Connect, with a Visitor API Key integration that can publish, to viewers
@@ -14,16 +14,31 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import tempfile
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from htmltools import HTML, Tag, TagChild, TagList, div, span, tags
+import shinychat
+from chatlas.types import ContentText, ContentToolRequest
+from htmltools import (
+    HTML,
+    HTMLDependency,
+    HTMLDocument,
+    Tag,
+    TagChild,
+    TagList,
+    div,
+    span,
+    tags,
+)
 from shiny import reactive, render, ui
 from shiny.session import Session, session_context
 
+from .._artifacts import ArtifactInvalid, parse_artifact_document
+from .._citation_scan import CitationScanner
 from .._connect import ConnectClient, is_connect_runtime
 from .._connect_share import (
     ShareError,
@@ -44,16 +59,25 @@ from .._connect_share import (
     user_principal,
     visitor_role,
 )
+from .._reminders import (
+    BREVITY_TURN_REMINDER,
+    RESTORED_CONVERSATION_REMINDER,
+    ContentTurnReminder,
+)
 from .._share import (
     bundle_archive,
     share_fallback_title,
+    share_footer_html,
     share_title,
     truncate_title,
     write_document_bundle,
+    write_document_page,
     write_output_bundle,
+    write_static_manifest,
 )
 from .._share_code import share_output_find
-from ._assets import commons_share_dependency
+from ._assets import commons_chat_dependency, commons_share_dependency
+from ._theme import theme
 
 __all__ = [
     "SHINYCHAT_TOOLBAR_SELECTOR",
@@ -61,6 +85,7 @@ __all__ = [
     "ShareReceipts",
     "ShareTarget",
     "share_access_note",
+    "share_conversation_target",
     "share_copy_button",
     "share_filter_people",
     "share_fingerprint",
@@ -69,6 +94,9 @@ __all__ = [
     "share_results_ui",
     "share_server",
     "share_status_ui",
+    "shared_messages_json",
+    "shinychat_title",
+    "write_conversation_bundle",
 ]
 
 logger = logging.getLogger(__name__)
@@ -80,6 +108,8 @@ SHINYCHAT_TOOLBAR_SELECTOR = ".shiny-chat-page-toolbar-global"
 
 # Connect sends the viewer's session token with each request to the app.
 _TOKEN_HEADER = "posit-connect-user-session-token"
+
+_MOVED = "The conversation changed before this copy was published. Share it again."
 
 # How long the people search waits for typing to pause.
 _SEARCH_DELAY = 0.25
@@ -601,11 +631,21 @@ class _ShareDialog:
             self.show(
                 share, status={"text": "Publishing the latest version…", "busy": True}
             )
-            fingerprint = share_fingerprint(self.client, target)
         try:
+            store = getattr(self.client, "_artifacts", None)
+            if target.kind == "conversation" and store is not None:
+                # The copy includes every document, as rendered.
+                await asyncio.wrap_future(store.rendered())
+            fingerprint = share_fingerprint(self.client, target)
             archive = await asyncio.to_thread(
                 share_archive, self.client, target, self.app
             )
+            # The archive is read from the conversation on screen, so one the
+            # viewer left meanwhile mustn't reach this copy's link.
+            if self.moved(target):
+                async with self.locked():
+                    self.show(share, status={"text": _MOVED, "error": True})
+                return
             await asyncio.to_thread(share_deploy, visitor, content["guid"], archive)
             async with self.locked():
                 if share.abandoned:
@@ -620,6 +660,13 @@ class _ShareDialog:
                     self.fail(share, err, "Sharing")
         finally:
             self.release(share)
+
+    def moved(self, target: ShareTarget) -> bool:
+        """Whether the viewer left the conversation ``target`` shares."""
+        return (
+            target.kind == "conversation"
+            and self.receipts.conversation_id() != target.conversation
+        )
 
     def abandon(self, share: _Share) -> None:
         """Delete a first share closed before anyone could use its link."""
@@ -845,9 +892,19 @@ class _ShareDialog:
     def targets(self) -> dict[str, Callable[[Any], None]]:
         """What each input that opens the dialog does with its value."""
         return {
+            self.ids.open: self.open_conversation,
             self.ids.document: self.open_document,
             self.ids.output: self.open_output,
         }
+
+    def open_conversation(self, value: Any) -> None:
+        heading = "Share this conversation"
+        if self.streaming():
+            share_modal(heading, "Wait for the answer to finish.", self.session)
+        elif not self.client.get_turns():
+            share_modal(heading, "There's nothing to share yet.", self.session)
+        else:
+            self.offer(share_conversation_target(shinychat_title(self.chat)))
 
     def open_document(self, value: Any) -> None:
         store = getattr(self.client, "_artifacts", None)
@@ -948,10 +1005,11 @@ class _ShareDialog:
 
 
 def share_insert_ui(session: Session, ids: ShareIds) -> None:
-    """Add the share script and the config it reads to the page.
+    """Add the share script, the config it reads, and the toolbar's Share button.
 
-    They go in the body rather than the toolbar, so documents, plots, and
-    tables can be shared even when the toolbar can't be found.
+    The script and config go in the body rather than the toolbar, so
+    documents, plots, and tables can be shared even when the toolbar can't be
+    found.
     """
     # A session that reconnects after the integration restart keeps its
     # page, so replace the UI the previous process inserted.
@@ -968,6 +1026,49 @@ def share_insert_ui(session: Session, ids: ShareIds) -> None:
         immediate=True,
         session=session,
     )
+    toolbar = ui.toolbar(
+        ui.toolbar_input_button(
+            session.ns(ids.open),
+            label="Share",
+            icon=share_icon(),
+            tooltip="Share conversation",
+        )
+    )
+    toolbar.add_class("commons-share-toolbar")
+    ui.insert_ui(
+        toolbar,
+        SHINYCHAT_TOOLBAR_SELECTOR,
+        where="afterBegin",
+        immediate=True,
+        session=session,
+    )
+
+
+def share_conversation_target(title: str | None = None) -> ShareTarget:
+    return ShareTarget(
+        kind="conversation",
+        key="conversation",
+        heading="Share this conversation",
+        title=share_title(title) if title is not None else None,
+    )
+
+
+def shinychat_title(chat: Any) -> str | None:
+    """The title shinychat gave the conversation, from the model or a rename.
+
+    Reads shinychat internals until it exposes the title
+    (https://github.com/posit-dev/shinychat/issues/471). Any change to them
+    falls back to the default title.
+    """
+    try:
+        record = chat.history._controller.record
+        # Without a `title_source`, the title is a placeholder: the first
+        # message.
+        if record is None or record.title_source is None:
+            return None
+        return record.title if isinstance(record.title, str) else None
+    except Exception:  # noqa: BLE001 - the default title stands in
+        return None
 
 
 def share_document_target(artifact: Any) -> ShareTarget:
@@ -1020,10 +1121,16 @@ def share_filter_people(
 
 def share_fingerprint(client: Any, target: ShareTarget) -> str:
     """What a copy shows, to tell whether it changed since it was published."""
-    if target.kind == "document":
-        store = getattr(client, "_artifacts", None)
+    store = getattr(client, "_artifacts", None)
+    if target.kind == "conversation":
+        documents = sorted(store.ids()) if store is not None else []
+        shown: Any = [
+            shared_messages_json(client)[0],
+            [_document_html(store, id) for id in documents],
+        ]
+    elif target.kind == "document":
         artifact = store.get(target.id) if store is not None else None
-        shown: Any = (
+        shown = (
             [artifact.title, artifact.html] if artifact is not None else [None, None]
         )
     else:
@@ -1044,7 +1151,9 @@ def share_archive(client: Any, target: ShareTarget, app: Mapping[str, Any]) -> b
     """The bundle Connect deploys for ``target``, as a gzipped tar."""
     with tempfile.TemporaryDirectory(prefix="commons-share-") as name:
         directory = Path(name)
-        if target.kind == "document":
+        if target.kind == "conversation":
+            write_conversation_bundle(client, directory, app, target.title or "")
+        elif target.kind == "document":
             store = getattr(client, "_artifacts", None)
             artifact = store.get(target.id) if store is not None else None
             if artifact is None:
@@ -1060,6 +1169,162 @@ def share_archive(client: Any, target: ShareTarget, app: Mapping[str, Any]) -> b
                 app=app,
             )
         return bundle_archive(directory)
+
+
+def _document_html(store: Any, id: str) -> list[str] | None:
+    artifact = store.get(id)
+    return artifact.html if artifact is not None else None
+
+
+def write_conversation_bundle(
+    client: Any, directory: Path, app: Mapping[str, Any], title: str
+) -> None:
+    """A shared conversation: shinychat's page showing it, and its documents.
+
+    Connect serves the copy as it is, so nothing in it can reach a model or
+    take input.
+    """
+    store = getattr(client, "_artifacts", None)
+    documents: dict[str, str] = {}
+    # A trusted-only agent has no documents.
+    for id in store.ids() if store is not None else []:
+        artifact = store.get(id) if store is not None else None
+        if artifact is None:
+            continue
+        path = f"documents/{id}.html"
+        write_document_page(artifact.title, artifact.html, directory / path, app)
+        documents[id] = path
+
+    wire, deps = shared_messages_json(client)
+    page = shinychat.page_chat(
+        title,
+        id="chat",
+        theme=theme(),
+        sidebar=False,
+        drawer=False,
+        footer=HTML(share_footer_html(app)),
+    )
+    # shiny-chat-container is private to shinychat. Without it, the copy
+    # would publish with no messages, so the share fails instead.
+    container = _find(page, _named("shiny-chat-container"))
+    body = _find(page, _named("body"))
+    if container is None or body is None:
+        raise RuntimeError(
+            "Can't find shinychat's `shiny-chat-container` to write the "
+            "conversation into."
+        )
+    # Conversations saved before icons had a stable URL name the commons-chat
+    # version of the deployment that streamed them, which they may outlive.
+    dep = commons_chat_dependency()
+    container.attrs["data-initial-messages"] = re.sub(
+        r"commons-chat-[0-9.]+/", f"{dep.name}-{dep.version}/", wire
+    )
+    # A stored message's dependencies name their files without including
+    # them, so keep the page's copy of any widget library a message needs.
+    deps = [d for d in deps if d.name not in _SHINY_CLIENT]
+    _drop_dependencies(page, _SHINY_CLIENT | (_SHINY_WIDGETS - {d.name for d in deps}))
+    body.append(
+        tags.style(".shiny-chat-composer { display: none; }"),
+        tags.script(
+            HTML(json.dumps(documents).replace("</", "<\\/")),
+            type="application/json",
+            id="commons-shared-documents",
+        ),
+        *deps,
+    )
+    # Dependencies sit under lib/, where shiny serves them, so URLs built for
+    # the live app (like aside icons) resolve.
+    HTMLDocument(page).save_html(str(directory / "index.html"), libdir="lib")
+    write_static_manifest(directory)
+
+
+def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
+    """The conversation as shinychat's element reads it, and its dependencies.
+
+    Reads shinychat internals: it has no public way to serialize messages
+    for its chat element (https://github.com/posit-dev/shinychat/issues/379),
+    so this borrows the normalization its history restores with.
+    """
+    from chatlas._content import ToolInfo
+    from shinychat._chat_types import initial_message_payload
+    from shinychat._history_client import _group_chatlas_turns, normalize_turn_group
+    from shinychat._htmltools_serialization import serialize_htmltools
+
+    # A restored conversation's tool requests lost their definitions in
+    # storage, and with them the titles and icons the live chat showed.
+    tools = {tool.name: tool for tool in client.get_tools()}
+    turns: list[Any] = []
+    for turn in client.get_turns():
+        dumped = turn.model_dump(mode="json", fallback=serialize_htmltools)
+        contents = []
+        for content, raw in zip(turn.contents, dumped["contents"], strict=True):
+            # A restored reminder comes back as plain text, so its words
+            # identify it too.
+            if isinstance(content, ContentTurnReminder) or (
+                isinstance(content, ContentText) and _is_reminder(content.text)
+            ):
+                continue
+            if turn.role == "assistant" and type(content) is ContentText:
+                raw["text"] = _projected_text(client, content.text)
+                # The chat showed nothing for text that was only markup.
+                if not raw["text"].strip():
+                    continue
+            if (
+                isinstance(content, ContentToolRequest)
+                and content.tool is None
+                and content.name in tools
+            ):
+                info = ToolInfo.from_tool(tools[content.name])
+                raw["tool"] = info.model_dump(mode="json")
+            contents.append(raw)
+        if contents:
+            turns.append({**dumped, "contents": contents})
+
+    entries: list[dict[str, Any]] = []
+    deps: list[Any] = []
+    for group in _group_chatlas_turns(turns):
+        message = normalize_turn_group(group)
+        if message is None:
+            continue
+        entry, message_deps = initial_message_payload(message)
+        entries.append(entry)
+        deps.extend(message_deps)
+    return json.dumps(entries), deps
+
+
+_REMINDERS = frozenset({BREVITY_TURN_REMINDER, RESTORED_CONVERSATION_REMINDER})
+
+
+def _is_reminder(text: str) -> bool:
+    """Whether restored text is a reminder the app added, such as a document's errors."""
+    stripped = text.strip()
+    return stripped in _REMINDERS or (
+        stripped.startswith("<system-instruction>")
+        and stripped.endswith("</system-instruction>")
+    )
+
+
+def _projected_text(client: Any, text: str) -> str:
+    """The model's text as the chat showed it.
+
+    Verified citations become asides, documents become links, and other
+    reserved markup, such as an aside the model wrote itself, is dropped.
+    """
+    store = getattr(client, "_artifacts", None)
+
+    def on_artifact(event: dict[str, Any]) -> str:
+        if event.get("type") != "close" or store is None:
+            return ""
+        # The store refuses an invalid document, so the chat showed no link.
+        try:
+            parse_artifact_document(event["body"])
+        except ArtifactInvalid:
+            return ""
+        return store.link_html(event["id"]) if store.get(event["id"]) else ""
+
+    corpus = getattr(client, "_corpus", None) or []
+    scanner = CitationScanner(corpus, on_artifact=on_artifact)
+    return scanner.feed(text) + scanner.finish()
 
 
 # -- markup -----------------------------------------------------------------
@@ -1079,6 +1344,31 @@ def _find(tag: Any, match: Callable[[Tag], bool]) -> Tag | None:
         if found is not None:
             return found
     return None
+
+
+# Shiny's client. With no server to connect to, shiny.js covers a static
+# copy with its "disconnected" overlay.
+_SHINY_CLIENT = frozenset({"shiny", "shiny-busy-indicators"})
+# Shiny's input widgets, which a copy keeps only when a message uses one.
+_SHINY_WIDGETS = frozenset(
+    {"ionrangeslider", "strftime", "bootstrap-datepicker", "selectize"}
+)
+
+
+def _drop_dependencies(tag: Any, names: frozenset[str]) -> None:
+    if isinstance(tag, Tag):
+        children: Any = tag.children
+    elif isinstance(tag, TagList):
+        children = tag
+    else:
+        return
+    children[:] = [
+        child
+        for child in children
+        if not (isinstance(child, HTMLDependency) and child.name in names)
+    ]
+    for child in children:
+        _drop_dependencies(child, names)
 
 
 def _named(name: str) -> Callable[[Tag], bool]:
