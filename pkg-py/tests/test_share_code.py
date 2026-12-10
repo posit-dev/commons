@@ -325,6 +325,13 @@ def test_an_earlier_plot_of_the_data_is_not_a_change() -> None:
     )
 
 
+def test_a_change_to_a_field_named_like_a_plot_is_a_change() -> None:
+    changed = "record.hist.difference_update({3})"
+    assert found_code("record = make()", changed, "plt.plot(record.hist)") == (
+        f"record = make()\n\n{changed}\n\nplt.plot(record.hist)"
+    )
+
+
 def test_a_change_to_a_name_the_call_remade_needs_no_earlier_value() -> None:
     remade = "r1 = pd.DataFrame({'n': [1, None]})\nr1.dropna(inplace=True)"
     assert found_code("r1 = load()", remade, "r1.plot()") == (f"{remade}\n\nr1.plot()")
