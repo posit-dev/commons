@@ -398,6 +398,45 @@ def test_a_shared_conversation_keeps_the_libraries_its_messages_use(
     assert not list(tmp_path.rglob("shiny.js"))
 
 
+def test_a_shared_conversation_leaves_out_shiny_client_a_message_names(
+    tmp_path: Path,
+) -> None:
+    """A message's HTML can name shiny's client as a dependency.
+
+    The copy still leaves the client out, because with no server it covers
+    the conversation with its "disconnected" overlay.
+    """
+    from chatlas.types import ContentToolRequest, ContentToolResult
+    from shiny import ui
+
+    request = ContentToolRequest(id="t1", name="chart", arguments={})
+    fragment = ui.page_fluid(ui.p("Chart"))
+    s = share_chat()
+    s.agent.set_turns(
+        [
+            UserTurn([ContentText(text="Chart?")]),
+            AssistantTurn([request]),
+            UserTurn(
+                [
+                    ContentToolResult(
+                        value="ok",
+                        request=request,
+                        extra={"display": {"html": fragment}},
+                    )
+                ]
+            ),
+            AssistantTurn([ContentText(text="Done.")]),
+        ]
+    )
+
+    write_conversation_bundle(s.agent, tmp_path, APP, "Chart")
+
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert not list(tmp_path.rglob("shiny.js"))
+    assert not re.search(r'src="lib/shiny-[0-9]', page)
+    assert not re.search(r'src="lib/shiny-busy-indicators', page)
+
+
 def test_a_shared_conversation_names_the_icons_of_the_commons_chat_it_includes(
     tmp_path: Path,
 ) -> None:
