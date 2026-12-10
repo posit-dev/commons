@@ -200,7 +200,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
     <span class="nav-link">
-<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="81" data-forks="6"></div>
+<div id="github-widget" data-owner="posit-dev" data-repo="commons" data-stars="82" data-forks="6"></div>
     </span>
   </li>  
 </ul>
@@ -267,6 +267,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#communication-with-the-main-app-process" id="toc-communication-with-the-main-app-process" class="nav-link" data-scroll-target="#communication-with-the-main-app-process">Communication with the main app process</a></li>
   </ul></li>
   <li><a href="#permissioning-facts" id="toc-permissioning-facts" class="nav-link" data-scroll-target="#permissioning-facts">Permissioning facts</a></li>
+  <li><a href="#sharing-results" id="toc-sharing-results" class="nav-link" data-scroll-target="#sharing-results">Sharing results</a></li>
   <li><a href="#logging-conversations" id="toc-logging-conversations" class="nav-link" data-scroll-target="#logging-conversations">Logging conversations</a></li>
   </ul>
 </nav>
@@ -342,6 +343,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h1>Permissioning facts</h1>
 <p>The rows returned by SQL are not the only sensitive information available to an agent. The description and details of each data dictionary, and its glossary entries up to a size cap, go into the system prompt. The full dictionary entry for a table goes to the model when a table is first described or queried. Context documents and the rest of the dictionary prose are available to the model through search.</p>
 <p>Because of this, you should only include facts that you can share with both the application’s viewers and its model provider. If one audience must not see a fact, use separate applications with separate context, or put the facts behind viewer credentials. Asking the model to hide the fact from that audience is not a reliable means of preventing unauthorized access to the information.</p>
+</section>
+<section id="sharing-results" class="level1">
+<h1>Sharing results</h1>
+<p>On Posit Connect, viewers can publish a copy of a document, a plot, or a table as static content they own. A copy contains what the viewer saw, including the results of queries run with their credentials. Anyone the copy is shared with sees those results without needing access to the data behind them. The share dialog offers only people who can access the app.</p>
+<p>A copy can also include code. A shared document includes its Python cells. For an inline expression it shows the value, or the error if the expression failed, and that error can include values from the code. A shared plot or table includes the code that made it, with the earlier SQL and Python that commons finds that code depends on. Anyone who can open the copy can read that code.</p>
+<p>Each copy has its own access settings. A later change to the app’s access settings does not change who can open copies already shared; the owner of each copy manages its access on Connect. A change to the members of a Connect group changes access to everything shared with that group, including the app and its copies.</p>
 </section>
 <section id="logging-conversations" class="level1">
 <h1>Logging conversations</h1>

@@ -19,7 +19,7 @@ Pair this with a page built on [commons.ui.theme()](ui.theme.md#commons.ui.theme
 
 A `client` that is not a commons agent raises `TypeError`: a plain chatlas chat has none of the citation or provenance handling the chat surface renders.
 
-On Posit Connect, viewers can publish a read-only copy of a document, plot, or table. Sharing is available only when the app runs on Posit Connect. Shared items are published as the viewer who shares them, so only viewers whose Connect account can publish content can share. Items can only be shared with people who can view the app. Sharing works on a default Connect installation, but administrators may have turned it off.
+On Posit Connect, viewers can publish a read-only copy of a document, plot, or table. Shared items are published as the viewer who shares them, so only viewers whose Connect account can publish content can share. Items can only be shared with people who can view the app. Sharing works on a default Connect installation, but administrators may have turned it off.
 
 
 ## Parameters
