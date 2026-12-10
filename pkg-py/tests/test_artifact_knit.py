@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -309,16 +310,35 @@ def test_an_inline_expression_that_raises_is_an_error_in_place_of_its_value() ->
 
 @needs_worker
 def test_a_unit_whose_text_changes_runs_again() -> None:
-    """An edited expression must show its new value, not the first one's."""
+    """An edited expression must show its new value, not the first one's.
+
+    The edit comes after the first value is on the page, so the test covers
+    a unit that already ran, not only one still waiting in the queue.
+    """
+    recorder = Recorder()
     run = ArtifactRun(
         "report",
         "Report",
         resolve=lambda method, args: None,
-        notify=Recorder(),
+        notify=recorder,
         worker=quick_worker,
     )
+
+    def shown(text: str) -> bool:
+        with recorder.lock:
+            return any(
+                text in piece["html"]
+                for event in recorder.events
+                if event["type"] == "pieces"
+                for piece in event["pieces"]
+            )
+
     try:
         run.update("Value: `{python} 1`.\n", complete=False)
+        deadline = time.monotonic() + 60
+        while not shown("Value: 1.") and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert shown("Value: 1.")
         outcome = run.finish("Value: `{python} 2`.\n").result(timeout=60)
     finally:
         run.close()
