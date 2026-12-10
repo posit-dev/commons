@@ -415,7 +415,7 @@ def _changes(statement: ast.stmt) -> set[str]:
             and isinstance(node.value, ast.Call)
             and isinstance(node.value.func, ast.Attribute)
             # `df.plot.bar()` only shows `df`.
-            and not _attributes(node.value.func) & _DISPLAYS
+            and not _is_display(node.value.func)
             and not node.value.func.attr.startswith(_OUTPUTS)
         ):
             target = node.value.func.value
@@ -436,14 +436,13 @@ def _changes(statement: ast.stmt) -> set[str]:
     return names
 
 
-def _attributes(node: ast.expr) -> set[str]:
-    """The attributes along ``node``, such as ``plot`` and ``bar`` in ``df.plot.bar``."""
-    names: set[str] = set()
-    while isinstance(node, (ast.Subscript, ast.Attribute)):
-        if isinstance(node, ast.Attribute):
-            names.add(node.attr)
-        node = node.value
-    return names
+def _is_display(func: ast.expr) -> bool:
+    """Whether a call shows data, as ``df.head`` or ``df.plot.bar`` does."""
+    if not isinstance(func, ast.Attribute):
+        return False
+    if func.attr in _DISPLAYS:
+        return True
+    return isinstance(func.value, ast.Attribute) and func.value.attr == "plot"
 
 
 def _defs(statement: ast.stmt) -> set[str]:
