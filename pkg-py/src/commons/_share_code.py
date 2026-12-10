@@ -312,11 +312,12 @@ def _chunk(code: str) -> _Chunk | None:
             for node in ast.walk(statement)
             if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name)
         } - definite
+        # A change to a name the call made earlier needs no earlier code.
+        changes |= _changes(statement) - definite
         bound = _defs(statement)
         defs |= bound
         if isinstance(statement, _DEFINITE):
             definite |= bound
-        changes |= _changes(statement)
     shares_line = any(
         line in dropped
         for statement in rest
@@ -370,11 +371,12 @@ _DEFINITE = (
 )
 
 # Methods often called on their own line only to show or write out a value.
-_DISPLAYS = {"head", "tail", "info", "describe", "show", "plot"}
-_OUTPUTS = ("to_", "save")
+_DISPLAYS = {"head", "tail", "info", "describe", "show", "plot", "hist", "boxplot"}
+_OUTPUTS = ("to_", "save", "write_")
 
-# Methods that change the list, dict, or set they are called on.
+# Methods that change the object they are called on, such as a list or a buffer.
 _MUTATORS = {
+    "write",
     "append",
     "extend",
     "insert",
@@ -412,7 +414,8 @@ def _changes(statement: ast.stmt) -> set[str]:
             isinstance(node, ast.Expr)
             and isinstance(node.value, ast.Call)
             and isinstance(node.value.func, ast.Attribute)
-            and node.value.func.attr not in _DISPLAYS
+            # `df.plot.bar()` only shows `df`.
+            and not _attributes(node.value.func) & _DISPLAYS
             and not node.value.func.attr.startswith(_OUTPUTS)
         ):
             target = node.value.func.value
@@ -430,6 +433,16 @@ def _changes(statement: ast.stmt) -> set[str]:
         if isinstance(target, ast.Name):
             names.add(target.id)
         stack.extend(ast.iter_child_nodes(node))
+    return names
+
+
+def _attributes(node: ast.expr) -> set[str]:
+    """The attributes along ``node``, such as ``plot`` and ``bar`` in ``df.plot.bar``."""
+    names: set[str] = set()
+    while isinstance(node, (ast.Subscript, ast.Attribute)):
+        if isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        node = node.value
     return names
 
 
@@ -484,17 +497,16 @@ class _Handle:
 
     def code(self, library: str | None) -> str:
         code = self.call
-        if self.rows and library == "pandas":
-            code = f"{code}.to_pandas()"
-        elif self.rows and library == "polars":
-            code = f"polars.from_arrow({code})"
-        code += self.attribute
+        if not self.rows:
+            code += self.attribute
+            return code if self.cap is None else f"{code}.head({self.cap})"
+        # Rows are cut while they are still an Arrow table, before conversion.
         if self.cap is not None:
-            code += (
-                f".slice(0, {self.cap})"
-                if self.rows and library is None
-                else f".head({self.cap})"
-            )
+            code = f"{code}.slice(0, {self.cap})"
+        if library == "pandas":
+            return f"{code}.to_pandas()"
+        if library == "polars":
+            return f"polars.from_arrow({code})"
         return code
 
 
