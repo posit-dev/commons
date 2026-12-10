@@ -33,6 +33,7 @@ from ._handles import HandleStore, register
 from ._measures import Measure
 from ._provenance import Tag
 from ._rows import frame_rows, rows_to_markdown
+from ._share_markup import clean_share_title, share_wrap
 
 __all__ = ["rich_measure_result"]
 
@@ -63,9 +64,9 @@ def rich_measure_result(
         # The plot's data is what code can compute with; the figure it draws
         # would reach run_python only as text.
         data = value.data if is_frame(value.data) else None
-        return _plot_result(value.draw, data, card, handles)
+        return _plot_result(value.draw, data, card, handles, _plotnine_title(value))
     if _is_instance(value, "matplotlib.figure", "Figure"):
-        return _plot_result(lambda: value, None, card, handles)
+        return _plot_result(lambda: value, None, card, handles, _figure_title(value))
     return None
 
 
@@ -111,8 +112,27 @@ class _Card:
         return self.result(value, note, value_class)
 
 
+def _plotnine_title(plot: Any) -> str | None:
+    labels = getattr(plot, "labels", None)
+    title = labels.get("title") if isinstance(labels, Mapping) else None
+    return clean_share_title(title or getattr(labels, "title", None))
+
+
+def _figure_title(figure: Any) -> str | None:
+    """A matplotlib figure's own title, or its one plot's."""
+    title = getattr(figure, "get_suptitle", lambda: "")()
+    axes = getattr(figure, "axes", [])
+    if not title and len(axes) == 1:
+        title = axes[0].get_title()
+    return clean_share_title(title)
+
+
 def _plot_result(
-    draw: Callable[[], Any], data: Any, card: _Card, handles: HandleStore | None
+    draw: Callable[[], Any],
+    data: Any,
+    card: _Card,
+    handles: HandleStore | None,
+    title: str | None = None,
 ) -> ContentToolResult:
     advert = register(handles, data)
     figure = None
@@ -146,7 +166,8 @@ def _plot_result(
     ]
     if advert:
         value.append(ContentText(text=advert))
-    return card.result(value, image)
+    shared = share_wrap(str(image), "figure", title or card.record.title)
+    return card.result(value, HTML(shared))
 
 
 def _table_result(
@@ -171,7 +192,10 @@ def _table_result(
     if advert:
         note = f"{note} {TABLE_HANDLE_NOTE}"
     value = "\n\n".join(part for part in (note, content, advert) if part)
-    return card.result(value, HTML(html), "commons-measure-gt-table")
+    heading = getattr(getattr(table, "_heading", None), "title", None)
+    title = clean_share_title(heading) or card.record.title
+    shared = share_wrap(html, "table", title)
+    return card.result(value, HTML(shared), "commons-measure-gt-table")
 
 
 def _is_instance(value: Any, module: str, name: str) -> bool:

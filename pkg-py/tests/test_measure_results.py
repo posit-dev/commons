@@ -9,6 +9,8 @@ cover what only Python has.
 
 from __future__ import annotations
 
+import re
+from html import unescape
 from typing import Any
 
 import pandas as pd
@@ -68,6 +70,12 @@ def image_count(value: Any) -> int:
     return sum(isinstance(part, ContentImageInline) for part in value)
 
 
+def share_title(result: ContentToolResult) -> str | None:
+    html = str(result.extra[DISPLAY_EXTRA_KEY]["html"])
+    share = re.search(r'data-commons-share-title="([^"]*)"', html)
+    return None if share is None else unescape(share.group(1))
+
+
 def test_the_fixture_has_cases() -> None:
     assert SPEC["cases"]["cases"]
 
@@ -94,6 +102,16 @@ def test_rich_measure_results_follow_the_shared_fixture(case: dict[str, Any]) ->
         assert f'alt="{SPEC["alt"].format(title=case["title"])}"' in html
     if expect.get("frame_handle"):
         assert is_frame(handles.get("r1"))
+    share = re.search(
+        r'data-commons-share-kind="(\w+)"(?: data-commons-share-title="([^"]*)")?',
+        html,
+    )
+    if expect["share"] is None:
+        assert share is None
+    else:
+        assert share is not None
+        assert share.group(1) == expect["share"]["kind"]
+        assert unescape(share.group(2) or "") == expect["share"]["title"]
     assert result.extra[TAG_EXTRA_KEY] is Tag.A
     assert result.extra[DISPLAY_EXTRA_KEY]["open"] is True
 
@@ -101,13 +119,32 @@ def test_rich_measure_results_follow_the_shared_fixture(case: dict[str, Any]) ->
 def test_a_plotnine_plot_is_drawn_and_keeps_its_data() -> None:
     plotnine = pytest.importorskip("plotnine")
     data = pd.DataFrame({"x": [1, 2, 3], "y": [2, 4, 3]})
-    plot = plotnine.ggplot(data, plotnine.aes("x", "y")) + plotnine.geom_point()
+    plot = (
+        plotnine.ggplot(data, plotnine.aes("x", "y"))
+        + plotnine.geom_point()
+        + plotnine.labs(title="Revenue by month")
+    )
 
     result, handles = call_returning(plot, "Revenue plot")
 
     assert image_count(result.value) == 1
     assert "Available to `run_python` as `r1`" in model_text(result.value)
     assert handles.get("r1").equals(data)
+    assert share_title(result) == "Revenue by month"
+
+
+def test_a_figure_is_shared_under_its_overall_title() -> None:
+    """A figure's own title names it better than the measure, even over several plots."""
+    from matplotlib.figure import Figure
+
+    figure = Figure()
+    for title in ("North", "South"):
+        figure.add_subplot().set_title(title)
+    figure.suptitle("Revenue by region")
+
+    result, _ = call_returning(figure, "Revenue plot")
+
+    assert share_title(result) == "Revenue by region"
 
 
 def test_a_plotnine_plot_that_cannot_be_drawn_says_why() -> None:

@@ -19,6 +19,7 @@ from htmltools import HTML, Tag, TagChild, TagList, div, tags
 
 from ._frames import is_frame
 from ._rows import MAX_MARKDOWN_ROWS, frame_rows, render_value
+from ._share_markup import share_wrap
 
 _URL = re.compile(r"https?://", re.IGNORECASE)
 
@@ -119,7 +120,7 @@ def measure_display_html(
         div(
             tags.strong("Result"),
             div(
-                _value_html(value, from_query),
+                value_html(value, from_query, title=title),
                 class_="commons-measure-result-value",
             ),
             class_="commons-measure-result",
@@ -280,11 +281,15 @@ def query_display_markdown(sql: str, rows: list[dict[str, Any]]) -> str:
     """
     longest = max((len(run) for run in re.findall(r"`+", sql)), default=0)
     fence = "`" * max(3, longest + 1)
-    table = re.sub(r"[\r\n]+", " ", str(_value_html(rows, True)))
+    table = re.sub(r"[\r\n]+", " ", str(value_html(rows, True)))
     return f"{fence}sql\n{sql}\n{fence}\n\n{table}"
 
 
-def _value_html(value: Any, from_query: bool) -> TagChild:
+def value_html(value: Any, from_query: bool, title: str | None = None) -> TagChild:
+    """A value as the card shows it: rows as a shareable table, anything else as text.
+
+    ``title`` names a shared copy of the table.
+    """
     rows = _as_rows(value, from_query)
     if rows is None:
         return render_value(value)
@@ -294,7 +299,7 @@ def _value_html(value: Any, from_query: bool) -> TagChild:
     # Union rather than the first row's keys: a driver may omit a null column.
     columns = list(dict.fromkeys(key for row in rows for key in row))
     shown = rows[:MAX_MARKDOWN_ROWS]
-    return TagList(
+    table = TagList(
         tags.table(
             tags.thead(tags.tr(*(tags.th(column) for column in columns))),
             tags.tbody(
@@ -308,14 +313,17 @@ def _value_html(value: Any, from_query: bool) -> TagChild:
         if len(rows) > len(shown)
         else None,
     )
+    return HTML(share_wrap(str(table), "table", title))
 
 
 def _as_rows(value: Any, from_query: bool) -> list[Mapping[str, Any]] | None:
     """The rows behind a value, whether it arrived as a frame or as rows."""
-    if is_frame(value):
-        return cast("list[Mapping[str, Any]] | None", frame_rows(value))
+    # Query rows are a list with a `columns` attribute, so they are checked
+    # before frames.
     if from_query and isinstance(value, list):
         return value
+    if is_frame(value):
+        return cast("list[Mapping[str, Any]] | None", frame_rows(value))
     return None
 
 
