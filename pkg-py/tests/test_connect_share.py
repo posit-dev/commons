@@ -162,6 +162,35 @@ def test_a_failed_deploy_reports_why_in_words_a_viewer_can_act_on(
         share_deploy(opened.visitor, opened.content["guid"], archive())
 
 
+def test_a_deploy_that_never_finishes_gives_up_at_the_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deploy whose task never appears must end the share, not hang it."""
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+    connect.unknown_polls = 1_000_000
+
+    with pytest.raises(ShareError) as timed_out:
+        share_deploy(opened.visitor, opened.content["guid"], archive(), timeout=0)
+
+    assert timed_out.value.reason == "timeout"
+
+
+def test_only_an_expired_session_is_reported_as_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any other failed token exchange is a Connect error, not a stale session.
+
+    Telling the viewer to sign in again would not help when Connect itself
+    failed.
+    """
+    connect = share_connect(monkeypatch)
+    connect.fail["POST oauth/integrations/credentials"] = 500
+
+    with pytest.raises(ConnectError):
+        share_open("session-token", "publisher", "Orders")
+
+
 def test_a_share_that_fails_to_open_closes_the_viewers_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
