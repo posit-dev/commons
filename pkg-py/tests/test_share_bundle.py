@@ -46,7 +46,10 @@ def test_a_shared_plot_or_table_folds_its_code_above_the_footer(tmp_path: Path) 
     assert "<h1>Orders &lt;by&gt; region</h1>" in page
     code = page.index('class="commons-share-code"')
     assert page.index("<table>") < code < page.index('class="commons-share-footer"')
-    assert "ran to make this table:" in page
+    assert (
+        'The code <a href="https://connect.example.com/sales/" target="_blank" '
+        'rel="noopener">the data agent</a> ran to make this table:'
+    ) in page
     assert "SELECT 1 &lt; 2" in page
 
 

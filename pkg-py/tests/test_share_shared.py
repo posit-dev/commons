@@ -1,8 +1,9 @@
-"""A shared copy's markup, titles, footer, and manifest match the R package's.
+"""A shared copy's markup, titles, footer, and manifest follow the contract in
+``tests/shared/share.json``, which both packages read.
 
 The browser script ships with both packages, so a server whose markup differs
-shows no share buttons and raises no error. The cases live in
-``tests/shared/share.json``; add a case there rather than here.
+shows no share buttons and raises no error. Add a case to that file rather than
+here.
 """
 
 from __future__ import annotations
