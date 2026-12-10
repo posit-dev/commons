@@ -144,7 +144,7 @@
       { "name": "the viewer can only view", "role": "viewer", "expected": "refused", "reason": "role" },
       { "name": "the viewer's session expired", "session_expired": true, "expected": "refused", "reason": "session" }
     ]
-    },
+  },
   "audience": {
     "description": "Whom the share dialog offers when the app lists who can open it: the app's owner, each person and group the list names, and each listed group's members, each once. Order is not pinned. A person Connect cannot find is left out, so one missing person doesn't hide the rest. An app open to everyone gets no list (`null`), and the dialog searches the whole server instead. `directory` is what the Connect fake knows: users by guid with their first name, and groups with their name and members.",
     "directory": {
@@ -164,6 +164,15 @@
           ]
         },
         "expected": ["u1", "g1", "u2", "owner"]
+      },
+      {
+        "name": "an owner Connect cannot find",
+        "access": {
+          "access_type": "acl",
+          "owner_guid": "gone",
+          "principals": [{ "principal_guid": "u1", "principal_type": "user" }]
+        },
+        "expected": ["u1"]
       },
       { "name": "an app open to everyone", "access": { "access_type": "logged_in" }, "expected": null }
     ]
