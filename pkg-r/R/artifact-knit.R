@@ -553,8 +553,10 @@ substitute_inline <- function(text, matches, values) {
 # between HTML blocks separated by blank lines is still parsed.
 convert_divs <- function(text) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
-  open <- grepl("^:{3,}[ \t]*\\S", lines)
-  close <- grepl("^:{3,}[ \t]*$", lines)
+  fence_line <- grepl("^(`{3,}|~{3,})", lines)
+  in_fence <- cumsum(fence_line) %% 2L == 1L
+  open <- !in_fence & grepl("^:{3,}[ \t]*\\S", lines)
+  close <- !in_fence & grepl("^:{3,}[ \t]*$", lines)
   lines[open] <- vapply(lines[open], div_open_html, character(1))
   lines[close] <- "\n</div>\n"
   paste(lines, collapse = "\n")

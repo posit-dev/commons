@@ -416,6 +416,15 @@ def test_callouts_keep_their_markdown() -> None:
     assert "<strong>samples</strong>" in html
 
 
+def test_a_callout_shown_in_a_code_fence_stays_literal() -> None:
+    """A document that shows callout syntax as an example must display the source."""
+    html = markdown_fragment_html(
+        convert_divs("```markdown\n::: {.callout-note}\nHi.\n:::\n```")
+    )
+    assert "<div" not in html
+    assert "::: {.callout-note}" in html
+
+
 def test_adjacent_code_folds_merge_into_one() -> None:
     fold = '<details class="commons-code"><summary>Code</summary>'
     pieces = [

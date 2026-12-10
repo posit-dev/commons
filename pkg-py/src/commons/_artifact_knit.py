@@ -380,10 +380,14 @@ def convert_divs(text: str) -> str:
     """
     lines = text.split("\n")
     out = []
+    fence = False
     for line in lines:
-        if _DIV_OPEN.match(line):
+        if _FENCE.match(line):
+            fence = not fence
+            out.append(line)
+        elif not fence and _DIV_OPEN.match(line):
             out.append(_div_open_html(line))
-        elif _DIV_CLOSE.match(line):
+        elif not fence and _DIV_CLOSE.match(line):
             out.append("\n</div>\n")
         else:
             out.append(line)
