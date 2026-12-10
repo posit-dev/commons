@@ -583,9 +583,17 @@ markdown_fragment_html <- function(markdown) {
 
 # A <meta> refresh, <base>, or <form> can send a reader's browser, and the
 # document's data, elsewhere, and a saved report.html has no drawer to strip
-# them. Removing only the tags leaves a form's contents in place.
+# them. Removing only the tags leaves a form's contents in place. Removal
+# repeats until nothing matches, so a tag split by another tag cannot rejoin
+# into a working one.
 strip_navigation_tags <- function(html) {
-  gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+  repeat {
+    stripped <- gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+    if (identical(stripped, html)) {
+      return(html)
+    }
+    html <- stripped
+  }
 }
 
 # Cells with nothing between them share one fold: a piece's leading fold
