@@ -594,6 +594,9 @@ class _ShareDialog:
         visitor, content = share.visitor, share.content
         assert visitor is not None and content is not None
         async with self.locked():
+            # The dialog can close between the copy opening and this deploy.
+            if share.abandoned:
+                return
             self.busy = share
             self.show(
                 share, status={"text": "Publishing the latest version…", "busy": True}
