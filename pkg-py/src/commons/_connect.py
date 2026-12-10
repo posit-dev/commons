@@ -104,8 +104,8 @@ class ConnectError(RuntimeError):
     ``status_code`` is ``None`` when there is no failing status: the request
     never got a response, or the response had a shape commons cannot read.
     ``response`` is the failing response when commons keeps it. It can be
-    ``None`` even when Connect answered, as for a 401 or 403 that commons
-    reports in its own words.
+    ``None`` even when Connect answered, as for a 401 or 403 from a trace
+    read.
     """
 
     def __init__(
