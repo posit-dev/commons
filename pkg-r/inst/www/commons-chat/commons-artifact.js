@@ -264,7 +264,12 @@ parent.postMessage("ready", "*");
         share.hidden =
           a.status !== "ready" || !document.querySelector(".commons-share-config");
       }
-      notice.innerHTML = a.error ? `<p>${escape(a.error)}</p>` : "";
+      // Rewriting the alert makes screen readers announce it again.
+      const text = a.error ?? "";
+      if (notice.dataset.text !== text) {
+        notice.dataset.text = text;
+        notice.innerHTML = text ? `<p>${escape(text)}</p>` : "";
+      }
 
       const frame = this.frame();
       frame.title = a.title || "Document";
