@@ -1,613 +1,613 @@
 {
-  "build_time": "2026-12-08T04:21:34Z",
-  "total_seconds": 74.684,
+  "build_time": "2026-12-10T21:58:43Z",
+  "total_seconds": 72.731,
   "versions": {
     "dev": {
-      "seconds": 37.44,
+      "seconds": 36.406,
       "pages": [
         {
           "page": "user-guide/governance.qmd",
-          "seconds": 11.353,
+          "seconds": 10.88,
           "frozen": false
         },
         {
           "page": "index.qmd",
-          "seconds": 3.514,
+          "seconds": 3.14,
           "frozen": false
         },
         {
-          "page": "user-guide/get-started.qmd",
-          "seconds": 0.918,
+          "page": "reference/Agent.__repr__.qmd",
+          "seconds": 1.12,
           "frozen": false
         },
         {
           "page": "package-info.qmd",
-          "seconds": 0.917,
+          "seconds": 0.844,
+          "frozen": false
+        },
+        {
+          "page": "user-guide/get-started.qmd",
+          "seconds": 0.825,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.dialect.qmd",
+          "seconds": 0.681,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.__deepcopy__.qmd",
+          "seconds": 0.624,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat_structured_async.qmd",
+          "seconds": 0.508,
           "frozen": false
         },
         {
           "page": "reference/index.qmd",
-          "seconds": 0.434,
-          "frozen": false
-        },
-        {
-          "page": "reference/semantic_layer.qmd",
-          "seconds": 0.43,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.search.qmd",
-          "seconds": 0.426,
-          "frozen": false
-        },
-        {
-          "page": "reference/ContextLayer.qmd",
-          "seconds": 0.42,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.qmd",
-          "seconds": 0.407,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.app.qmd",
           "seconds": 0.405,
           "frozen": false
         },
         {
-          "page": "reference/DataSource.ensure_loaded.qmd",
-          "seconds": 0.404,
+          "page": "reference/DataSource.from_frames.qmd",
+          "seconds": 0.4,
           "frozen": false
         },
         {
-          "page": "reference/Commons.qmd",
-          "seconds": 0.398,
+          "page": "reference/Agent.extract_data.qmd",
+          "seconds": 0.387,
           "frozen": false
         },
         {
-          "page": "reference/trajectory_read.qmd",
-          "seconds": 0.397,
-          "frozen": false
-        },
-        {
-          "page": "reference/list_tables.qmd",
-          "seconds": 0.395,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.context.qmd",
-          "seconds": 0.394,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.from_engine.qmd",
-          "seconds": 0.383,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.citation_corpus.qmd",
+          "page": "reference/ui.theme.qmd",
           "seconds": 0.38,
           "frozen": false
         },
         {
           "page": "reference/DataSource.qmd",
-          "seconds": 0.379,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.describe.qmd",
-          "seconds": 0.373,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.dialect.qmd",
-          "seconds": 0.373,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.extract_data_async.qmd",
-          "seconds": 0.372,
-          "frozen": false
-        },
-        {
-          "page": "reference/Measure.qmd",
-          "seconds": 0.37,
-          "frozen": false
-        },
-        {
-          "page": "reference/measure.qmd",
-          "seconds": 0.37,
-          "frozen": false
-        },
-        {
-          "page": "reference/Exchange.qmd",
-          "seconds": 0.369,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.prewarm.qmd",
-          "seconds": 0.366,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.measure.qmd",
-          "seconds": 0.366,
+          "seconds": 0.371,
           "frozen": false
         },
         {
           "page": "reference/CitationDecision.qmd",
-          "seconds": 0.365,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.asset_base_url.qmd",
-          "seconds": 0.365,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.theme.qmd",
-          "seconds": 0.365,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat_async.qmd",
-          "seconds": 0.364,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.run_sql.qmd",
-          "seconds": 0.364,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.ensure_tables_loaded.qmd",
-          "seconds": 0.364,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.from_board.qmd",
-          "seconds": 0.364,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.metrics.qmd",
           "seconds": 0.363,
           "frozen": false
         },
         {
-          "page": "reference/DataSource.from_frames.qmd",
-          "seconds": 0.363,
-          "frozen": false
-        },
-        {
-          "page": "reference/data_source.qmd",
-          "seconds": 0.363,
-          "frozen": false
-        },
-        {
-          "page": "user-guide/feature-parity.qmd",
-          "seconds": 0.363,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.extract_data.qmd",
+          "page": "reference/Agent.qmd",
           "seconds": 0.362,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.calculation.qmd",
-          "seconds": 0.362,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.queue_restore_reminder.qmd",
-          "seconds": 0.36,
-          "frozen": false
-        },
-        {
-          "page": "reference/Tag.qmd",
-          "seconds": 0.36,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.server.qmd",
-          "seconds": 0.36,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.add_turn.qmd",
-          "seconds": 0.358,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat.qmd",
-          "seconds": 0.358,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.set_turns.qmd",
-          "seconds": 0.357,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat_structured_async.qmd",
-          "seconds": 0.356,
-          "frozen": false
-        },
-        {
-          "page": "reference/Injected.qmd",
-          "seconds": 0.356,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.__deepcopy__.qmd",
-          "seconds": 0.355,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.__repr__.qmd",
-          "seconds": 0.355,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.__repr__.qmd",
-          "seconds": 0.354,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.stream.qmd",
-          "seconds": 0.353,
           "frozen": false
         },
         {
           "page": "reference/DataSource.query.qmd",
+          "seconds": 0.362,
+          "frozen": false
+        },
+        {
+          "page": "reference/Measure.qmd",
+          "seconds": 0.362,
+          "frozen": false
+        },
+        {
+          "page": "reference/trajectory_read.qmd",
+          "seconds": 0.362,
+          "frozen": false
+        },
+        {
+          "page": "reference/Tag.qmd",
+          "seconds": 0.354,
+          "frozen": false
+        },
+        {
+          "page": "reference/ContextLayer.qmd",
           "seconds": 0.353,
           "frozen": false
         },
         {
-          "page": "reference/Agent.stream_async.qmd",
+          "page": "reference/data_source.qmd",
           "seconds": 0.352,
           "frozen": false
         },
         {
-          "page": "reference/SemanticLayer.qmd",
-          "seconds": 0.351,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.to_solver.qmd",
-          "seconds": 0.349,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat_structured.qmd",
+          "page": "reference/Commons.qmd",
           "seconds": 0.348,
           "frozen": false
         },
         {
-          "page": "reference/Trajectory.qmd",
-          "seconds": 0.347,
+          "page": "reference/ui.server.qmd",
+          "seconds": 0.346,
           "frozen": false
         },
         {
-          "page": "reference/ui.commons_chat_dependency.qmd",
+          "page": "reference/DataSource.from_engine.qmd",
+          "seconds": 0.345,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.calculation.qmd",
           "seconds": 0.344,
           "frozen": false
         },
         {
+          "page": "reference/ui.app.qmd",
+          "seconds": 0.344,
+          "frozen": false
+        },
+        {
+          "page": "reference/SemanticLayer.qmd",
+          "seconds": 0.343,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.to_solver.qmd",
+          "seconds": 0.342,
+          "frozen": false
+        },
+        {
+          "page": "reference/Trajectory.qmd",
+          "seconds": 0.342,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.add_turn.qmd",
+          "seconds": 0.341,
+          "frozen": false
+        },
+        {
+          "page": "reference/Exchange.qmd",
+          "seconds": 0.341,
+          "frozen": false
+        },
+        {
+          "page": "reference/semantic_layer.qmd",
+          "seconds": 0.341,
+          "frozen": false
+        },
+        {
+          "page": "reference/measure.qmd",
+          "seconds": 0.339,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.stream_async.qmd",
+          "seconds": 0.337,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.metrics.qmd",
+          "seconds": 0.337,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.context.qmd",
+          "seconds": 0.336,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.measure.qmd",
+          "seconds": 0.336,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.ensure_loaded.qmd",
+          "seconds": 0.336,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.commons_chat_dependency.qmd",
+          "seconds": 0.335,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.__repr__.qmd",
+          "seconds": 0.334,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat_structured.qmd",
+          "seconds": 0.332,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.prewarm.qmd",
+          "seconds": 0.332,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.asset_base_url.qmd",
+          "seconds": 0.332,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.citation_corpus.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.ensure_tables_loaded.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.describe.qmd",
+          "seconds": 0.33,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat_async.qmd",
+          "seconds": 0.329,
+          "frozen": false
+        },
+        {
           "page": "reference/context_layer.qmd",
-          "seconds": 0.338,
+          "seconds": 0.329,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.extract_data_async.qmd",
+          "seconds": 0.328,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.stream.qmd",
+          "seconds": 0.328,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.from_board.qmd",
+          "seconds": 0.327,
+          "frozen": false
+        },
+        {
+          "page": "reference/list_tables.qmd",
+          "seconds": 0.327,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.queue_restore_reminder.qmd",
+          "seconds": 0.326,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.set_turns.qmd",
+          "seconds": 0.326,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.run_sql.qmd",
+          "seconds": 0.326,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.search.qmd",
+          "seconds": 0.325,
+          "frozen": false
+        },
+        {
+          "page": "reference/Injected.qmd",
+          "seconds": 0.325,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat.qmd",
+          "seconds": 0.324,
           "frozen": false
         },
         {
           "page": "skills.qmd",
-          "seconds": 0.336,
+          "seconds": 0.311,
+          "frozen": false
+        },
+        {
+          "page": "user-guide/feature-parity.qmd",
+          "seconds": 0.285,
           "frozen": false
         }
       ]
     },
     "0.1.0": {
-      "seconds": 37.244,
+      "seconds": 36.325,
       "pages": [
         {
           "page": "user-guide/governance.qmd",
-          "seconds": 11.213,
+          "seconds": 10.986,
           "frozen": false
         },
         {
           "page": "index.qmd",
-          "seconds": 3.216,
-          "frozen": false
-        },
-        {
-          "page": "package-info.qmd",
-          "seconds": 1.159,
-          "frozen": false
-        },
-        {
-          "page": "user-guide/get-started.qmd",
-          "seconds": 0.917,
-          "frozen": false
-        },
-        {
-          "page": "reference/index.qmd",
-          "seconds": 0.436,
-          "frozen": false
-        },
-        {
-          "page": "reference/ContextLayer.qmd",
-          "seconds": 0.432,
-          "frozen": false
-        },
-        {
-          "page": "skills.qmd",
-          "seconds": 0.405,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.qmd",
-          "seconds": 0.403,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.qmd",
-          "seconds": 0.402,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.app.qmd",
-          "seconds": 0.402,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.ensure_loaded.qmd",
-          "seconds": 0.4,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.from_frames.qmd",
-          "seconds": 0.4,
-          "frozen": false
-        },
-        {
-          "page": "reference/list_tables.qmd",
-          "seconds": 0.395,
-          "frozen": false
-        },
-        {
-          "page": "reference/trajectory_read.qmd",
-          "seconds": 0.394,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.describe.qmd",
-          "seconds": 0.392,
-          "frozen": false
-        },
-        {
-          "page": "reference/semantic_layer.qmd",
-          "seconds": 0.391,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.qmd",
-          "seconds": 0.383,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.dialect.qmd",
-          "seconds": 0.382,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.context.qmd",
-          "seconds": 0.381,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.search.qmd",
-          "seconds": 0.381,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.citation_corpus.qmd",
-          "seconds": 0.378,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.measure.qmd",
-          "seconds": 0.378,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.ensure_tables_loaded.qmd",
-          "seconds": 0.376,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.from_engine.qmd",
-          "seconds": 0.375,
-          "frozen": false
-        },
-        {
-          "page": "reference/Measure.qmd",
-          "seconds": 0.373,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat_async.qmd",
-          "seconds": 0.372,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.queue_restore_reminder.qmd",
-          "seconds": 0.371,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.prewarm.qmd",
-          "seconds": 0.368,
-          "frozen": false
-        },
-        {
-          "page": "reference/Exchange.qmd",
-          "seconds": 0.368,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.stream_async.qmd",
-          "seconds": 0.367,
-          "frozen": false
-        },
-        {
-          "page": "reference/Trajectory.qmd",
-          "seconds": 0.367,
-          "frozen": false
-        },
-        {
-          "page": "reference/CitationDecision.qmd",
-          "seconds": 0.366,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.asset_base_url.qmd",
-          "seconds": 0.366,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.set_turns.qmd",
-          "seconds": 0.363,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.extract_data_async.qmd",
-          "seconds": 0.362,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.stream.qmd",
-          "seconds": 0.362,
-          "frozen": false
-        },
-        {
-          "page": "reference/data_source.qmd",
-          "seconds": 0.362,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.server.qmd",
-          "seconds": 0.361,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.extract_data.qmd",
-          "seconds": 0.36,
+          "seconds": 3.082,
           "frozen": false
         },
         {
           "page": "reference/Agent.__repr__.qmd",
-          "seconds": 0.359,
+          "seconds": 1.122,
           "frozen": false
         },
         {
-          "page": "reference/Commons.metrics.qmd",
-          "seconds": 0.359,
+          "page": "user-guide/get-started.qmd",
+          "seconds": 0.832,
           "frozen": false
         },
         {
-          "page": "reference/measure.qmd",
-          "seconds": 0.359,
+          "page": "package-info.qmd",
+          "seconds": 0.805,
           "frozen": false
         },
         {
-          "page": "reference/Commons.run_sql.qmd",
-          "seconds": 0.358,
-          "frozen": false
-        },
-        {
-          "page": "reference/DataSource.from_board.qmd",
-          "seconds": 0.357,
-          "frozen": false
-        },
-        {
-          "page": "reference/SemanticLayer.qmd",
-          "seconds": 0.356,
+          "page": "reference/DataSource.dialect.qmd",
+          "seconds": 0.689,
           "frozen": false
         },
         {
           "page": "reference/Agent.__deepcopy__.qmd",
-          "seconds": 0.354,
-          "frozen": false
-        },
-        {
-          "page": "reference/ui.theme.qmd",
-          "seconds": 0.354,
-          "frozen": false
-        },
-        {
-          "page": "reference/Tag.qmd",
-          "seconds": 0.353,
-          "frozen": false
-        },
-        {
-          "page": "reference/Commons.calculation.qmd",
-          "seconds": 0.352,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.chat.qmd",
-          "seconds": 0.351,
-          "frozen": false
-        },
-        {
-          "page": "reference/Agent.add_turn.qmd",
-          "seconds": 0.35,
+          "seconds": 0.623,
           "frozen": false
         },
         {
           "page": "reference/Agent.chat_structured_async.qmd",
-          "seconds": 0.35,
+          "seconds": 0.506,
           "frozen": false
         },
         {
-          "page": "reference/Commons.__repr__.qmd",
-          "seconds": 0.35,
+          "page": "reference/index.qmd",
+          "seconds": 0.405,
           "frozen": false
         },
         {
-          "page": "reference/Agent.chat_structured.qmd",
-          "seconds": 0.349,
+          "page": "reference/Agent.extract_data.qmd",
+          "seconds": 0.387,
+          "frozen": false
+        },
+        {
+          "page": "reference/Exchange.qmd",
+          "seconds": 0.374,
           "frozen": false
         },
         {
           "page": "reference/Agent.to_solver.qmd",
-          "seconds": 0.347,
+          "seconds": 0.369,
           "frozen": false
         },
         {
-          "page": "reference/Injected.qmd",
-          "seconds": 0.346,
+          "page": "reference/Agent.qmd",
+          "seconds": 0.368,
           "frozen": false
         },
         {
-          "page": "reference/ui.commons_chat_dependency.qmd",
-          "seconds": 0.344,
+          "page": "reference/DataSource.qmd",
+          "seconds": 0.365,
           "frozen": false
         },
         {
-          "page": "user-guide/feature-parity.qmd",
-          "seconds": 0.341,
+          "page": "reference/DataSource.from_frames.qmd",
+          "seconds": 0.363,
+          "frozen": false
+        },
+        {
+          "page": "reference/trajectory_read.qmd",
+          "seconds": 0.362,
           "frozen": false
         },
         {
           "page": "reference/DataSource.query.qmd",
+          "seconds": 0.357,
+          "frozen": false
+        },
+        {
+          "page": "reference/CitationDecision.qmd",
+          "seconds": 0.354,
+          "frozen": false
+        },
+        {
+          "page": "reference/Measure.qmd",
+          "seconds": 0.354,
+          "frozen": false
+        },
+        {
+          "page": "reference/ContextLayer.qmd",
+          "seconds": 0.351,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.app.qmd",
+          "seconds": 0.351,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.theme.qmd",
+          "seconds": 0.35,
+          "frozen": false
+        },
+        {
+          "page": "reference/Tag.qmd",
+          "seconds": 0.349,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.qmd",
+          "seconds": 0.348,
+          "frozen": false
+        },
+        {
+          "page": "reference/data_source.qmd",
+          "seconds": 0.348,
+          "frozen": false
+        },
+        {
+          "page": "reference/SemanticLayer.qmd",
+          "seconds": 0.344,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.calculation.qmd",
+          "seconds": 0.343,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.from_engine.qmd",
+          "seconds": 0.343,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.server.qmd",
+          "seconds": 0.342,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.metrics.qmd",
+          "seconds": 0.341,
+          "frozen": false
+        },
+        {
+          "page": "reference/semantic_layer.qmd",
           "seconds": 0.339,
           "frozen": false
         },
         {
+          "page": "reference/Commons.measure.qmd",
+          "seconds": 0.338,
+          "frozen": false
+        },
+        {
+          "page": "reference/Trajectory.qmd",
+          "seconds": 0.336,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.ensure_loaded.qmd",
+          "seconds": 0.335,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.add_turn.qmd",
+          "seconds": 0.334,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat_structured.qmd",
+          "seconds": 0.334,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.commons_chat_dependency.qmd",
+          "seconds": 0.334,
+          "frozen": false
+        },
+        {
+          "page": "reference/measure.qmd",
+          "seconds": 0.332,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.citation_corpus.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.stream_async.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.describe.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.ensure_tables_loaded.qmd",
+          "seconds": 0.331,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat.qmd",
+          "seconds": 0.33,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.chat_async.qmd",
+          "seconds": 0.329,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.set_turns.qmd",
+          "seconds": 0.328,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.__repr__.qmd",
+          "seconds": 0.328,
+          "frozen": false
+        },
+        {
           "page": "reference/context_layer.qmd",
-          "seconds": 0.337,
+          "seconds": 0.328,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.extract_data_async.qmd",
+          "seconds": 0.327,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.prewarm.qmd",
+          "seconds": 0.327,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.context.qmd",
+          "seconds": 0.327,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.run_sql.qmd",
+          "seconds": 0.326,
+          "frozen": false
+        },
+        {
+          "page": "reference/ui.asset_base_url.qmd",
+          "seconds": 0.326,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.stream.qmd",
+          "seconds": 0.324,
+          "frozen": false
+        },
+        {
+          "page": "reference/DataSource.from_board.qmd",
+          "seconds": 0.324,
+          "frozen": false
+        },
+        {
+          "page": "reference/list_tables.qmd",
+          "seconds": 0.324,
+          "frozen": false
+        },
+        {
+          "page": "reference/Agent.queue_restore_reminder.qmd",
+          "seconds": 0.322,
+          "frozen": false
+        },
+        {
+          "page": "reference/Commons.search.qmd",
+          "seconds": 0.32,
+          "frozen": false
+        },
+        {
+          "page": "reference/Injected.qmd",
+          "seconds": 0.317,
+          "frozen": false
+        },
+        {
+          "page": "skills.qmd",
+          "seconds": 0.314,
+          "frozen": false
+        },
+        {
+          "page": "user-guide/feature-parity.qmd",
+          "seconds": 0.285,
           "frozen": false
         }
       ]
