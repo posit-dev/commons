@@ -50,6 +50,8 @@ __all__ = [
     "Plot",
     "ProtocolError",
     "Ready",
+    "Reply",
+    "Request",
     "Result",
     "Segment",
     "Text",
@@ -257,7 +259,33 @@ class Error:
     output: tuple[Segment, ...] = ()
 
 
-Message = Ready | Call | Result | Error
+@dataclass(frozen=True, kw_only=True)
+class Request:
+    """Sent by the worker mid-call: asks the driver to run ``method`` on the host.
+
+    The call that sent it waits for the matching ``Reply`` before it goes
+    on. Both fields come from model-written code, so the driver treats them
+    as untrusted input to the method it names.
+    """
+
+    id: str
+    method: str
+    arguments: Any = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Reply:
+    """Sent by the driver to answer a ``Request``: a value, or an error message.
+
+    An empty ``error`` means the request succeeded and ``value`` is its answer.
+    """
+
+    id: str
+    value: Any = None
+    error: str = ""
+
+
+Message = Ready | Call | Result | Error | Request | Reply
 
 
 def encode_value(value: Any) -> dict[str, Any]:
@@ -525,7 +553,9 @@ def _from_arrow_ipc(data: bytes, library: str, max_frame_bytes: int) -> Any:
     try:
         pyarrow = importlib.import_module("pyarrow")
     except ImportError as error:
-        raise ProtocolError(f"cannot decode a frame without pyarrow: {error}") from error
+        raise ProtocolError(
+            f"cannot decode a frame without pyarrow: {error}"
+        ) from error
     # Only pandas spends a pointer on a null value. Arrow holds a null
     # column as a length and polars keeps it that way, so the cells the
     # caps below charge for are free unless the frame becomes a pandas
@@ -604,7 +634,9 @@ def _check_ipc_size(data: bytes, max_frame_bytes: int, cells: bool) -> None:
             # schema's node positions do not describe and pandas does not
             # pay for; only a record batch is charged against them.
             decoded += _ipc_batch_size(
-                metadata, header, body,
+                metadata,
+                header,
+                body,
                 nulls if kind == _RECORD_BATCH else bytearray(),
             )
             if decoded > max_frame_bytes:
@@ -630,7 +662,9 @@ def _ipc_message(metadata: bytes) -> tuple[int, int, int | None]:
     if header_type == _DICTIONARY_BATCH:  # it wraps the RecordBatch it carries
         data_at = _table_field(metadata, header, 1)
         if data_at is None:
-            raise ProtocolError("malformed value payload: dictionary batch with no data")
+            raise ProtocolError(
+                "malformed value payload: dictionary batch with no data"
+            )
         header = data_at + _u32(metadata, data_at)
     return body_length, header_type, header
 
@@ -696,9 +730,7 @@ def _tables(buf: bytes, loc: int) -> Iterator[int]:
     return (start + 4 * i + _u32(buf, start + 4 * i) for i in range(count))
 
 
-def _ipc_batch_size(
-    metadata: bytes, batch: int, body: bytes, nulls: bytearray
-) -> int:
+def _ipc_batch_size(metadata: bytes, batch: int, body: bytes, nulls: bytearray) -> int:
     """The decoded size one record batch declares, in bytes."""
     buffers_at = _table_field(metadata, batch, 2)
     compressed = _table_field(metadata, batch, 3) is not None
@@ -715,7 +747,9 @@ def _ipc_batch_size(
             offset = _i64(metadata, start + 16 * i)
             length = _i64(metadata, start + 16 * i + 8)
             if offset < 0 or length < 0 or offset + length > len(body):
-                raise ProtocolError("malformed value payload: IPC buffer outside its body")
+                raise ProtocolError(
+                    "malformed value payload: IPC buffer outside its body"
+                )
             if length == 0:
                 continue
             if not compressed:
@@ -786,7 +820,6 @@ def _vector(buf: bytes, loc: int) -> tuple[int, int]:
     """(first element, count) of the flatbuffer vector whose offset is at ``loc``."""
     start = loc + _u32(buf, loc)
     return start + 4, _u32(buf, start)
-
 
 
 def _read_int(buf: bytes, off: int, size: int, signed: bool = False) -> int:
@@ -934,8 +967,7 @@ def _message_body(message: Message) -> dict[str, Any]:
                 "id": message.id,
                 "code": message.code,
                 "handles": {
-                    name: encode_value(value)
-                    for name, value in message.handles.items()
+                    name: encode_value(value) for name, value in message.handles.items()
                 },
             }
         case Result():
@@ -952,6 +984,20 @@ def _message_body(message: Message) -> dict[str, Any]:
                 "message": message.message,
                 "traceback": message.traceback,
                 "output": [_segment_body(segment) for segment in message.output],
+            }
+        case Request():
+            return {
+                "type": "request",
+                "id": message.id,
+                "method": message.method,
+                "arguments": encode_value(message.arguments),
+            }
+        case Reply():
+            return {
+                "type": "reply",
+                "id": message.id,
+                "value": encode_value(message.value),
+                "error": message.error,
             }
         case _:
             raise ProtocolError(
@@ -971,9 +1017,7 @@ def _segment_body(segment: Segment) -> dict[str, str]:
                 "display_png": base64.b64encode(segment.display_png).decode("ascii"),
             }
         case _:
-            raise ProtocolError(
-                f"not an output segment: {type(segment).__name__}"
-            )
+            raise ProtocolError(f"not an output segment: {type(segment).__name__}")
 
 
 def _shrink_text(message: Message) -> Message:
@@ -988,6 +1032,8 @@ def _shrink_text(message: Message) -> Message:
                 traceback=_clip(message.traceback),
                 output=_clip_output(message.output),
             )
+        case Reply():
+            return replace(message, error=_clip(message.error))
         case _:
             return message
 
@@ -1050,14 +1096,15 @@ def _shrink_values(message: Message) -> Message:
     than an unsent one.
     """
     match message:
-        case Result():
+        case Result() | Reply():
             return replace(message, value=_as_opaque(message.value))
+        case Request():
+            return replace(message, arguments=_as_opaque(message.arguments))
         case Call():
             return replace(
                 message,
                 handles={
-                    name: _as_opaque(value)
-                    for name, value in message.handles.items()
+                    name: _as_opaque(value) for name, value in message.handles.items()
                 },
             )
         case _:
@@ -1078,7 +1125,9 @@ def _clip(text: str) -> str:
     return text[:_TEXT_CLIP_LIMIT] + _TRUNCATION_NOTE
 
 
-def decode_message(line: bytes | str, *, max_frame_bytes: int = FRAME_BYTES_LIMIT) -> Message:
+def decode_message(
+    line: bytes | str, *, max_frame_bytes: int = FRAME_BYTES_LIMIT
+) -> Message:
     """Read back a line written by ``encode_message``.
 
     Raises ``ProtocolError`` for anything else: not JSON, not an object, an
@@ -1128,6 +1177,26 @@ def decode_message(line: bytes | str, *, max_frame_bytes: int = FRAME_BYTES_LIMI
                 message=_required_text(body, "message", "error"),
                 traceback=_optional_text(body, "traceback", "error"),
                 output=_decode_output(body, "error"),
+            )
+        case "request":
+            _refuse_unknown_fields(
+                body, "request", {"type", "id", "method", "arguments"}
+            )
+            return Request(
+                id=_required_text(body, "id", "request"),
+                method=_required_text(body, "method", "request"),
+                arguments=decode_value(
+                    body.get("arguments"), max_frame_bytes=max_frame_bytes
+                )
+                if "arguments" in body
+                else None,
+            )
+        case "reply":
+            _refuse_unknown_fields(body, "reply", {"type", "id", "value", "error"})
+            return Reply(
+                id=_required_text(body, "id", "reply"),
+                value=_decode_result_value(body, max_frame_bytes),
+                error=_optional_text(body, "error", "reply"),
             )
         case _:
             raise ProtocolError(f"unknown message type: {kind!r}")
@@ -1212,9 +1281,7 @@ def _decode_output(body: dict[str, Any], kind: str) -> tuple[Segment, ...]:
     output = tuple(_decode_segment(item) for item in raw)
     plots = [segment for segment in output if isinstance(segment, Plot)]
     if len(plots) > PLOT_LIMIT:
-        raise ProtocolError(
-            f"malformed {kind} message: more than {PLOT_LIMIT} plots"
-        )
+        raise ProtocolError(f"malformed {kind} message: more than {PLOT_LIMIT} plots")
     if sum(len(p.png) + len(p.display_png) for p in plots) > PLOT_BYTES_LIMIT:
         raise ProtocolError(
             f"malformed {kind} message: plots exceed {PLOT_BYTES_LIMIT:,} bytes"

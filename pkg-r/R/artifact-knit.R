@@ -553,8 +553,10 @@ substitute_inline <- function(text, matches, values) {
 # between HTML blocks separated by blank lines is still parsed.
 convert_divs <- function(text) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
-  open <- grepl("^:{3,}[ \t]*\\S", lines)
-  close <- grepl("^:{3,}[ \t]*$", lines)
+  fence_line <- grepl("^(`{3,}|~{3,})", lines)
+  in_fence <- cumsum(fence_line) %% 2L == 1L
+  open <- !in_fence & grepl("^:{3,}[ \t]*\\S", lines)
+  close <- !in_fence & grepl("^:{3,}[ \t]*$", lines)
   lines[open] <- vapply(lines[open], div_open_html, character(1))
   lines[close] <- "\n</div>\n"
   paste(lines, collapse = "\n")
@@ -583,9 +585,17 @@ markdown_fragment_html <- function(markdown) {
 
 # A <meta> refresh, <base>, or <form> can send a reader's browser, and the
 # document's data, elsewhere, and a saved report.html has no drawer to strip
-# them. Removing only the tags leaves a form's contents in place.
+# them. Removing only the tags leaves a form's contents in place. Removal
+# repeats until nothing matches, so a tag split by another tag cannot rejoin
+# into a working one.
 strip_navigation_tags <- function(html) {
-  gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+  repeat {
+    stripped <- gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+    if (identical(stripped, html)) {
+      return(html)
+    }
+    html <- stripped
+  }
 }
 
 # Cells with nothing between them share one fold: a piece's leading fold
