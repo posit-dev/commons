@@ -13,6 +13,7 @@ import io
 import json
 import re
 import tarfile
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,13 +26,17 @@ from chatlas.types import ContentText
 
 from commons._artifact_store import Committed
 from commons._reminders import RESTORED_CONVERSATION_REMINDER, ContentTurnReminder
+from commons._ui._assets import commons_chat_dependency
 from commons._ui._share import (
     share_conversation_target,
     share_fingerprint,
     shinychat_title,
+    write_conversation_bundle,
 )
 from tests._share_fake import share_connect
 from tests._share_session import ShareChat, ShareSession, share_chat
+
+APP = {"url": "https://connect.example.com/app/"}
 
 
 def bundle_files(archive: bytes) -> dict[str, bytes]:
@@ -284,3 +289,109 @@ async def test_a_conversation_left_while_its_documents_render_isnt_published(
     assert status is not None
     assert "The conversation changed before this copy was published." in status
     await session.close()
+
+
+async def test_a_shared_conversation_waits_for_its_restored_documents_to_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A restored document renders only when something reads it.
+
+    Sharing before its code ran would publish the document without the
+    cell's output, which the viewer sees once the document opens.
+    """
+    connect = share_connect(monkeypatch)
+    s = share_chat()
+    store = s.agent._artifacts
+    assert store is not None
+    source = (
+        "---\ntitle: Regional notes\n---\n\n"
+        "```{python}\nimport time\ntime.sleep(0.5)\nprint('EMEA from the cell')\n```\n"
+    )
+    store.restore({"notes": {"title": "Regional notes", "sources": [source]}})
+    session = ShareSession(s.server)
+    await session.start()
+
+    await session.set_inputs(chat_share_open=1)
+
+    files = bundle_files(connect.bundles[-1])
+    assert b"EMEA from the cell" in files["documents/notes.html"]
+    await session.close()
+
+
+def test_a_reshared_conversation_offers_an_update_when_only_a_document_changed() -> (
+    None
+):
+    """The copy includes the documents, so editing one makes the copy stale."""
+    s = share_chat()
+    write_notes(s)
+    target = share_conversation_target()
+    before = share_fingerprint(s.agent, target)
+
+    store = s.agent._artifacts
+    assert store is not None
+    committed = store.commit(
+        "notes", "Regional notes", "---\ntitle: Regional notes\n---\n\nAPAC leads.\n"
+    )
+    assert isinstance(committed, Committed)
+    committed.rendered.result(timeout=60)
+
+    assert share_fingerprint(s.agent, target) != before
+
+
+def test_a_shared_conversation_has_no_shiny_client(tmp_path: Path) -> None:
+    """Connect serves the copy as static files, with no server for shiny.js.
+
+    With shiny.js on the page, every shared conversation would be covered by
+    its "disconnected" overlay.
+    """
+    s = share_chat()
+
+    write_conversation_bundle(s.agent, tmp_path, APP, "Sales by region")
+
+    libs = {p.name for p in (tmp_path / "lib").iterdir()}
+    assert not [name for name in libs if re.match(r"shiny-\d", name)]
+    assert not [name for name in libs if name.startswith("shiny-busy-indicators")]
+    assert not list(tmp_path.rglob("shiny.js"))
+    page = (tmp_path / "index.html").read_bytes()
+    assert b"shiny.js" not in page
+    assert any(name.startswith("shinychat-") for name in libs)
+    assert initial_messages(page)[0]["segments"][0]["content"] == "Which regions?"
+
+
+def test_a_shared_conversation_names_the_icons_of_the_commons_chat_it_includes(
+    tmp_path: Path,
+) -> None:
+    """A saved conversation names the icons of the version that streamed it.
+
+    The copy includes only the current version, so an older URL would show
+    a broken icon.
+    """
+    s = share_chat()
+    s.agent.set_turns(
+        [
+            UserTurn(
+                [ContentText(text='<img src="lib/commons-chat-0.0.1/icons/a.svg">')]
+            ),
+            AssistantTurn([ContentText(text="Two.")]),
+        ]
+    )
+
+    write_conversation_bundle(s.agent, tmp_path, APP, "Icons")
+
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    dep = commons_chat_dependency()
+    assert "commons-chat-0.0.1/" not in page
+    assert f"{dep.name}-{dep.version}/icons/a.svg" in page
+
+
+def test_a_conversation_isnt_shared_without_shinychats_chat_container(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without the container, the copy would publish with no messages."""
+    import shinychat
+    from htmltools import div
+
+    monkeypatch.setattr(shinychat, "page_chat", lambda *args, **kwargs: div())
+
+    with pytest.raises(RuntimeError, match="shiny-chat-container"):
+        write_conversation_bundle(share_chat().agent, tmp_path, APP, "Sales")
