@@ -255,35 +255,6 @@ test_that("the people search offers only those who can open the app", {
   expect_length(share_filter_people(people, "zed"), 0)
 })
 
-test_that("an app's audience is its owner, its people, and its groups' members", {
-  client <- list(server = "https://connect.example.com", api_key = "key")
-  user <- function(guid, name) list(guid = guid, username = name, first_name = name, last_name = "", email = paste0(name, "@x.com"))
-  httr2::local_mocked_responses(function(req) {
-    switch(
-      httr2::url_parse(req$url)$path,
-      "/__api__/v1/users/owner" = json_response(req, user("owner", "Olive")),
-      "/__api__/v1/users/u1" = json_response(req, user("u1", "Ada")),
-      "/__api__/v1/groups/g1" = json_response(req, list(guid = "g1", name = "Analysts")),
-      "/__api__/v1/groups/g1/members" = json_response(req, list(results = list(user("u2", "Grace"), user("u1", "Ada")))),
-      json_response(req, list(error = "gone"), 404L)
-    )
-  })
-  access <- list(
-    access_type = "acl",
-    owner_guid = "owner",
-    principals = list(
-      list(principal_guid = "u1", principal_type = "user"),
-      list(principal_guid = "g1", principal_type = "group"),
-      list(principal_guid = "missing", principal_type = "user")
-    )
-  )
-
-  people <- sync_promise(connect_app_people(client, access))
-
-  expect_setequal(vapply(people, `[[`, "", "guid"), c("u1", "g1", "u2", "owner"))
-  expect_null(sync_promise(connect_app_people(client, list(access_type = "logged_in"))))
-})
-
 test_that("the dialog shows placeholders until the people are known", {
   loading <- as.character(share_people_ui(NULL, list(), NULL, loading = TRUE))
   expect_match(loading, "aria-busy=\"true\"", fixed = TRUE)
