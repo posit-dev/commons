@@ -16,7 +16,7 @@ import json
 import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from chatlas import ContentToolResult, Tool
 from chatlas.types import ToolAnnotations
@@ -65,6 +65,9 @@ from ._semantic_models import (
     semantic_registry,
 )
 from ._skills import Skill, builtin_skills
+
+if TYPE_CHECKING:
+    from ._artifact_store import ArtifactStore
 
 __all__ = [
     "FirstTouch",
@@ -127,6 +130,8 @@ class ToolContext:
     # Measure name to the arguments commons supplies, from resolve_injections.
     injections: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     first_touch: FirstTouch = field(default_factory=FirstTouch)
+    # The conversation's documents; None for an agent that writes none.
+    artifacts: ArtifactStore | None = None
 
 
 # ---- registration conditions ---------------------------------------------
@@ -192,6 +197,10 @@ def build_commons_tools(context: ToolContext) -> list[Tool]:
     )
     if not context.trusted_only:
         tools.append(_run_sql(context))
+    if context.artifacts is not None:
+        from ._artifact_store import edit_artifact_tools
+
+        tools.append(edit_artifact_tools(context.artifacts)[0])
     tools.append(_load_skill([tool.name for tool in tools]))
     return tools
 

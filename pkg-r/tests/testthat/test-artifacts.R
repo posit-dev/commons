@@ -761,6 +761,17 @@ test_that("saved turns show each document tag as a link to the document", {
   expect_identical(replayed@contents[[1]]@display, contents[[1]]@display)
 })
 
+test_that("a restored id that could leave the store's root is skipped", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  entry <- list(title = "T", sources = list("Body.\n"))
+  values <- list(entry, entry, entry, entry)
+  names(values) <- c("/tmp/escape", "../escape", "Doc", "doc")
+
+  artifact_store_restore(store, values)
+
+  expect_identical(ls(store$pending), "doc")
+})
+
 test_that("a restored document renders when it's first needed", {
   values <- artifact_store_values(prose_store())
   expect_identical(values$doc$title, "Doc")

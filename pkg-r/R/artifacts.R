@@ -212,8 +212,9 @@ artifact_store_restore <- function(store, values) {
   for (id in names(values)) {
     entry <- values[[id]]
     sources <- as.character(unlist(entry$sources))
+    # The id names the version's directory under the store's root.
     if (
-      !rlang::is_string(id) ||
+      !is_artifact_id(id) ||
         !rlang::is_string(entry$title) ||
         length(sources) == 0 ||
         !is.null(store$artifacts[[id]]) ||

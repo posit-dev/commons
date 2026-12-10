@@ -734,10 +734,15 @@ def _plain(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class KnitOutcome:
-    """How a run went: each piece's HTML, and the errors to report to the model."""
+    """How a run went: each piece's HTML, and the errors to report to the model.
+
+    ``write_error`` says why the version's files could not be written, which
+    the model cannot fix, so it is kept apart from the document's errors.
+    """
 
     html: list[str]
     errors: list[str] = field(default_factory=list)
+    write_error: str = ""
 
 
 Notify = Callable[[dict[str, Any]], None]
@@ -858,6 +863,16 @@ class ArtifactRun:
         else:
             tail.add_done_callback(settle)
         return outcome
+
+    def adopt(self, units: Sequence[dict[str, Any]]) -> None:
+        """Start from an earlier run's finished units, whose code is unchanged."""
+        with self._lock:
+            self._units = [dict(unit) for unit in units]
+
+    def units(self) -> list[dict[str, Any]]:
+        """The code units and how each one ran."""
+        with self._lock:
+            return [dict(unit) for unit in self._units]
 
     def cancel(self) -> None:
         with self._lock:

@@ -139,7 +139,11 @@ fixture_tools <- function(spec, shape_name, trusted_only = FALSE) {
     citation_request = NULL,
     fn_sources = list(),
     worker = list(network = "none"),
-    trusted_only = isTRUE(trusted_only)
+    trusted_only = isTRUE(trusted_only),
+    # A trusted-only agent writes no documents, so it has no store.
+    artifacts = if (!isTRUE(trusted_only)) {
+      new_artifact_store(function(method, args) NULL)
+    }
   )
   build_commons_tools(NULL, private)
 }
