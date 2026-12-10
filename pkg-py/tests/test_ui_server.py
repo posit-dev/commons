@@ -8,6 +8,7 @@ are registered, and what each one does when it runs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -131,3 +132,270 @@ def test_extra_kwargs_are_passed_to_shinychat() -> None:
         chat = commons.ui.server("chat", agent, on_error="unhandled")
 
     assert chat.on_error == "unhandled"
+
+
+def test_a_saved_conversation_keeps_its_documents() -> None:
+    # A document is restored lazily, so the source survives a save and a
+    # restore without being rendered in between.
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    saved = {"sales": {"title": "Sales", "sources": ["# Sales"]}}
+    session = IdleSession()
+    with session_context(session):
+        chat = commons.ui.server("chat", agent)
+
+    for callback in chat.history._restore_callbacks:
+        callback({"commons_artifacts": saved})
+    values: dict[str, Any] = {}
+    for callback in chat.history._save_callbacks:
+        callback(values)
+
+    assert values["commons_artifacts"] == saved
+
+
+def test_document_links_open_the_drawer_of_their_own_chat() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = IdleSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+
+    # A link in the chat names the input that opens its document, so two
+    # chats on one page each open their own drawer.
+    assert store.link_input == session.ns("chat_artifact_open")
+    assert store.link_view == session.ns("chat")
+
+
+def test_the_drawer_view_has_a_place_for_each_part() -> None:
+    from commons._ui._server import artifact_view_ui
+
+    html = str(artifact_view_ui("chat"))
+    assert html.startswith('<commons-artifact-view view="chat">')
+    for part in ("status", "notice", "body"):
+        assert f"commons-artifact-{part}" in html
+
+
+class _RecordingSession(IdleSession):
+    """An idle session that keeps the custom messages sent to the page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[tuple[str, Any]] = []
+
+    async def send_custom_message(self, type: str, message: Any) -> None:
+        self.messages.append((type, message))
+
+
+async def test_document_events_reach_the_drawer_in_order() -> None:
+    import asyncio
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    listener = store.listener
+    assert listener is not None
+
+    # Events come from a document's own thread, so they go through the loop.
+    await asyncio.to_thread(listener, {"type": "status", "id": "a", "status": "x"})
+    await asyncio.to_thread(listener, {"type": "thumbnail", "id": "a", "src": ""})
+    for _ in range(20):
+        if len(session.messages) == 2:
+            break
+        await asyncio.sleep(0.01)
+
+    sent = [(t, m["type"], m["view"]) for t, m in session.messages]
+    assert sent == [
+        ("commons-artifact", "status", session.ns("chat")),
+        ("commons-artifact", "thumbnail", session.ns("chat")),
+    ]
+
+
+def test_opening_a_document_still_rendering_shows_the_new_version() -> None:
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    run = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    run.update("New text.", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], run=run)
+    artifact.status = "running"
+
+    event = artifact_select_event(artifact)
+
+    # The view gets every piece of the version on its way, which the old
+    # version's HTML would leave stale.
+    assert any("New text." in p["html"] for p in event["pieces"])
+    assert not any("Old text." in p["html"] for p in event["pieces"])
+    run.cancel()
+
+
+def test_opening_a_document_being_rewritten_shows_the_rewrite() -> None:
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    rewrite = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    rewrite.update("Rewritten text.", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], status="ready")
+
+    event = artifact_select_event(artifact, rewrite)
+
+    assert event["status"] == "writing"
+    assert any("Rewritten text." in p["html"] for p in event["pieces"])
+    assert not any("Old text." in p["html"] for p in event["pieces"])
+    rewrite.cancel()
+
+
+def test_opening_a_document_whose_rewrite_was_refused_shows_why() -> None:
+    """Reopening a rewrite whose frontmatter was refused keeps the failure.
+
+    The view already showed the failure; reopening it must not swap that
+    for an empty view that says it is still writing.
+    """
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    rewrite = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    rewrite.update("---\nnot: [valid\n---\n\nRewritten text.\n", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], status="ready")
+
+    event = artifact_select_event(artifact, rewrite)
+
+    assert event["status"] == "failed"
+    assert event["error"] == rewrite.front_error
+    assert "not valid YAML" in event["error"]
+    rewrite.cancel()
+
+
+class _LiveSession(_RecordingSession):
+    """A recording session whose reactive effects run, as a served page's do.
+
+    shiny sets up no effects in a stub session, so a link that opens a
+    document would never reach the server.
+    """
+
+    def is_stub_session(self) -> bool:  # type: ignore[override]
+        return False
+
+    def _increment_busy_count(self) -> None:
+        pass
+
+    def _decrement_busy_count(self) -> None:
+        pass
+
+
+async def _drawer_messages(
+    session: _RecordingSession, until: Callable[[list[Any]], bool]
+) -> list[dict[str, Any]]:
+    """The messages sent to the page once ``until`` holds for them."""
+    import asyncio
+
+    for _ in range(200):
+        if until(session.messages):
+            break
+        await asyncio.sleep(0.01)
+    return [m for _, m in session.messages]
+
+
+def _drawer_actions(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m["action"] for m in messages if "action" in m]
+
+
+async def test_a_new_document_shows_the_drawer_with_its_view() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "open", "id": "notes", "title": "Notes"})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 2)
+
+    # The drawer opens on the view, which the document's events then fill.
+    (show,) = _drawer_actions(messages)
+    assert show["type"] == "drawer_show"
+    assert show["title"] == "Notes"
+    assert show["content"].startswith('<commons-artifact-view view="chat">')
+    assert messages[-1]["type"] == "open"
+
+
+async def test_a_new_conversation_hides_the_drawer() -> None:
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "open", "id": "notes", "title": "Notes"})
+    store.listener({"type": "reset"})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 4)
+
+    # The documents it showed belong to the conversation that was cleared.
+    assert [a["type"] for a in _drawer_actions(messages)] == [
+        "drawer_show",
+        "drawer_hide",
+    ]
+
+
+async def test_opening_a_document_being_rewritten_from_its_link_shows_the_rewrite() -> (
+    None
+):
+    from shiny import reactive
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _LiveSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+    scan = store.scan_handler()
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n"})
+    store._streams["notes"].run.update(store._streams["notes"].source, complete=False)
+
+    await reactive.flush()
+    before = len(session.messages)
+    session.input[session.ns("chat_artifact_open")]._set({"artifact": "notes"})
+    await reactive.flush()
+    messages = await _drawer_messages(
+        session, lambda m: any(x.get("type") == "select" for _, x in m)
+    )
+
+    # The link shows the drawer, then the view inside it.
+    clicked = messages[before:]
+    shows = [
+        i
+        for i, m in enumerate(clicked)
+        if m.get("action", {}).get("type") == "drawer_show"
+    ]
+    selects = [i for i, m in enumerate(clicked) if m.get("type") == "select"]
+    assert shows and selects
+    assert shows[0] < selects[0]
+
+    # The link opens the version being written, which is what the view
+    # would otherwise go on to patch with pieces it never had.
+    (select,) = [m for m in messages if m.get("type") == "select"]
+    shown = "".join(p["html"] for p in select["pieces"])
+    assert select["status"] == "writing"
+    assert "Bye." in shown
+    assert "Hello." not in shown
+    store.close()
