@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
 from chatlas import AssistantTurn, UserTurn
 from chatlas.types import ContentText, ContentToolRequest, ContentToolResult
 
@@ -357,28 +358,66 @@ def test_a_decorated_function_keeps_its_decorator_beside_an_import() -> None:
     )
 
 
-def test_a_handle_keeps_the_rows_and_the_data_the_call_gave_run_python() -> None:
-    def code(name: str, text: str, html: str = "") -> str | None:
-        source = request(
-            "a", name, {"name": "m"} if name == "call_measure" else {"sql": "SELECT 1"}
-        )
-        plot = request("b", "run_python", {"code": "r1.plot()"})
-        plot_html = share_wrap("<img>", "figure")
-        turns = tool_turns(
-            (source, result(source, text, html=html)),
-            (plot, result(plot, [], html=plot_html)),
-        )
-        found = share_output_find(turns, share_id(plot_html))
-        assert found is not None
-        return found.code
+HANDLE_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "run_sql": {"sql": "SELECT 1"},
+    "call_measure": {"name": "m"},
+    "call_metrics": {"metrics": ["revenue"]},
+}
 
-    capped = "Available to `run_python` as `r1`. Only the first 10,000 rows are stored."
-    assert code("run_sql", capped) == (
+HANDLE = "Available to `run_python` as `r1`."
+CAPPED = f"{HANDLE} Only the first 10,000 rows are stored."
+
+
+def handle_code(name: str, text: str, html: str = "") -> str | None:
+    """The shared code for a plot of `r1`, which a ``name`` call made."""
+    source = request("a", name, HANDLE_ARGUMENTS[name])
+    plot = request("b", "run_python", {"code": "r1.plot()"})
+    plot_html = share_wrap("<img>", "figure")
+    turns = tool_turns(
+        (source, result(source, text, html=html)),
+        (plot, result(plot, [], html=plot_html)),
+    )
+    found = share_output_find(turns, share_id(plot_html))
+    assert found is not None
+    return found.code
+
+
+def test_a_handle_keeps_the_rows_and_the_data_the_call_gave_run_python() -> None:
+    assert handle_code("run_sql", CAPPED) == (
         "r1 = commons.run_sql(query='SELECT 1').to_pandas().head(10000)\n\nr1.plot()"
     )
     gt = '<div class="commons-measure-gt-table"></div>'
-    assert code("call_measure", "Available to `run_python` as `r1`.", gt) == (
+    assert handle_code("call_measure", HANDLE, gt) == (
         "r1 = commons.measure(name='m')._tbl_data\n\nr1.plot()"
+    )
+    plot = '<img class="commons-measure-plot">'
+    assert handle_code("call_measure", HANDLE, plot) == (
+        "r1 = commons.measure(name='m').data\n\nr1.plot()"
+    )
+    assert handle_code("call_metrics", HANDLE) == (
+        "r1 = commons.metrics(metrics=['revenue']).to_pandas()\n\nr1.plot()"
+    )
+
+
+def test_query_rows_are_built_as_the_frame_library_run_python_has(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without pandas, rows reach `run_python` as a polars frame or a pyarrow Table.
+
+    The shared code has to build the same kind of value, or a method the plot
+    code calls on it may not exist.
+    """
+    import commons._share_code
+
+    monkeypatch.setattr(commons._share_code, "_rows_library", lambda: "polars")
+    assert handle_code("run_sql", CAPPED) == (
+        "import polars\n\n"
+        "r1 = polars.from_arrow(commons.run_sql(query='SELECT 1')).head(10000)\n\n"
+        "r1.plot()"
+    )
+    monkeypatch.setattr(commons._share_code, "_rows_library", lambda: None)
+    assert handle_code("run_sql", CAPPED) == (
+        "r1 = commons.run_sql(query='SELECT 1').slice(0, 10000)\n\nr1.plot()"
     )
 
 
@@ -395,3 +434,97 @@ def test_query_rows_become_a_shareable_table() -> None:
 
     assert 'data-commons-share-kind="table"' in html
     assert "<td>2</td>" in html
+
+
+def test_a_shared_output_answers_the_question_asked_just_before_it() -> None:
+    first = request("a", "run_sql", {"sql": "SELECT 1"})
+    second = request("b", "run_sql", {"sql": "SELECT 2"})
+    first_html = share_wrap("<table></table>", "table")
+    second_html = share_wrap("<table></table>", "table")
+    turns = [
+        UserTurn([ContentText(text="Count the orders.")]),
+        AssistantTurn([first]),
+        UserTurn([result(first, "1", first_html)]),
+        AssistantTurn([ContentText(text="There is one.")]),
+        UserTurn([ContentText(text="Now count the returns.")]),
+        AssistantTurn([second]),
+        UserTurn([result(second, "2", second_html)]),
+    ]
+
+    found = share_output_find(turns, share_id(second_html))
+
+    assert found is not None
+    assert found.question == "Now count the returns."
+
+
+def test_earlier_code_that_failed_is_left_out() -> None:
+    """A step that stopped part way may not have done what later code needs."""
+    assert found_code(
+        "df = make()", "df = broken()", "df.plot()", results={1: "Error: boom"}
+    ) == ("df = make()\n\ndf.plot()")
+
+    make = request("a", "run_python", {"code": "df = make()"})
+    broken = request("b", "run_python", {"code": "df = broken()"})
+    plot = request("c", "run_python", {"code": "df.plot()"})
+    plot_html = share_wrap("<img>", "figure")
+    failed = ContentToolResult(value="", error=RuntimeError("boom"), request=broken)
+    turns = tool_turns(
+        (make, result(make, "")),
+        (broken, failed),
+        (plot, result(plot, [], html=plot_html)),
+    )
+
+    found = share_output_find(turns, share_id(plot_html))
+
+    assert found is not None
+    assert found.code == "df = make()\n\ndf.plot()"
+
+
+def test_a_change_made_while_reading_a_value_is_kept() -> None:
+    assert found_code("items = [1, 2]", "last = items.pop()", "plt.plot(items)") == (
+        "items = [1, 2]\n\nlast = items.pop()\n\nplt.plot(items)"
+    )
+
+
+def test_a_change_inside_a_function_that_is_never_called_is_left_out() -> None:
+    assert found_code(
+        "df = make()", "def clean():\n    df.dropna(inplace=True)", "df.plot()"
+    ) == ("df = make()\n\ndf.plot()")
+
+
+def test_an_id_with_pattern_characters_finds_nothing() -> None:
+    """Only a share id is looked up, even when a result's markup names another."""
+    html = (
+        '<!--commons-share:.*--><div data-commons-share=".*" '
+        'data-commons-share-kind="table"></div><!--/commons-share:.*-->'
+    )
+    req = request("a", "run_sql", {"sql": "SELECT 1"})
+    turns = tool_turns((req, result(req, "1", html)))
+
+    assert share_output_find(turns, ".*") is None
+
+
+def test_a_query_that_cannot_be_a_raw_string_is_still_written_exactly() -> None:
+    import ast
+
+    def query(sql: str) -> str:
+        html = share_wrap("<table></table>", "table")
+        req = request("a", "run_sql", {"sql": sql})
+        found = share_output_find(
+            tool_turns((req, result(req, "1", html))), share_id(html)
+        )
+        assert found is not None and found.code is not None
+        call = ast.parse(found.code).body[0]
+        assert isinstance(call, ast.Expr) and isinstance(call.value, ast.Call)
+        return ast.literal_eval(call.value.keywords[0].value)
+
+    for sql in (
+        'SELECT """x"""\nFROM t',
+        'SELECT *\nFROM t WHERE name = "x"',
+        "SELECT *\nFROM t -- ends in a backslash \\",
+    ):
+        assert query(sql) == sql
+
+
+def test_a_plot_whose_code_does_not_parse_shares_that_code_as_it_is() -> None:
+    assert found_code("df = make()", "df.plot(") == "df.plot("
