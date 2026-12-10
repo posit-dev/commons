@@ -76,7 +76,7 @@ Because of this, you should only include facts that you can share with both the 
 
 On Posit Connect, viewers can publish a copy of a document, a plot, or a table as static content they own. A copy contains what the viewer saw, including the results of queries run with their credentials. Anyone the copy is shared with sees those results without needing access to the data behind them. The share dialog offers only people who can access the app.
 
-A copy also includes code. A shared document includes its Python cells. A shared plot or table includes the code that made it, with the earlier SQL and Python that commons finds that code depends on. Anyone who can open the copy can read that code.
+A copy can also include code. A shared document includes its Python cells, and shows only the values of its inline expressions. A shared plot or table includes the code that made it, with the earlier SQL and Python that commons finds that code depends on. Anyone who can open the copy can read that code.
 
 Each copy has its own access settings. A later change to the app's access settings does not change who can open copies already shared; the owner of each copy manages its access on Connect. A change to the members of a Connect group changes access to everything shared with that group, including the app and its copies.
 
