@@ -264,10 +264,12 @@ parent.postMessage("ready", "*");
         share.hidden =
           a.status !== "ready" || !document.querySelector(".commons-share-config");
       }
-      // Rewriting the alert makes screen readers announce it again.
+      // Rewriting the alert makes screen readers announce it again, so
+      // rewrite it only when the document or its notice changes.
       const text = a.error ?? "";
-      if (notice.dataset.text !== text) {
-        notice.dataset.text = text;
+      const key = `${a.id}\n${text}`;
+      if (notice.dataset.key !== key) {
+        notice.dataset.key = key;
         notice.innerHTML = text ? `<p>${escape(text)}</p>` : "";
       }
 
