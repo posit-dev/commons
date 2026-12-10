@@ -13,6 +13,7 @@ import tarfile
 
 import pytest
 
+from commons._connect import ConnectClient, ConnectError
 from commons._connect_share import (
     ShareError,
     app_access,
@@ -159,6 +160,27 @@ def test_a_failed_deploy_reports_why_in_words_a_viewer_can_act_on(
 
     with pytest.raises(ShareError, match="couldn't deploy the copy"):
         share_deploy(opened.visitor, opened.content["guid"], archive())
+
+
+def test_a_share_that_fails_to_open_closes_the_viewers_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each failed share would otherwise leave an HTTP client open."""
+    connect = share_connect(monkeypatch)
+    connect.fail["POST content"] = 500
+    closed: list[str] = []
+    close = ConnectClient.close
+
+    def record(client: ConnectClient) -> None:
+        closed.append(client.api_key)
+        close(client)
+
+    monkeypatch.setattr(ConnectClient, "close", record)
+
+    with pytest.raises(ConnectError):
+        share_open("session-token", "publisher", "Orders")
+
+    assert "visitor-key-ada" in closed
 
 
 def test_people_search_lists_users_and_groups_together(
