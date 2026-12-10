@@ -880,6 +880,12 @@ class ArtifactRun:
         return list(self._sent)
 
     @property
+    def front_error(self) -> str | None:
+        """Why the frontmatter was refused, or None."""
+        with self._lock:
+            return self._front_error
+
+    @property
     def sending(self) -> threading.RLock:
         """Held while the run sends pieces, so a copy of them sent meanwhile stays current."""
         return self._lock

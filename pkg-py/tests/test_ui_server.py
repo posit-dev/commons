@@ -255,6 +255,30 @@ def test_opening_a_document_being_rewritten_shows_the_rewrite() -> None:
     rewrite.cancel()
 
 
+def test_opening_a_document_whose_rewrite_was_refused_shows_why() -> None:
+    """Reopening a rewrite whose frontmatter was refused keeps the failure.
+
+    The view already showed the failure; reopening it must not swap that
+    for an empty view that says it is still writing.
+    """
+    from commons._artifact_knit import ArtifactRun
+    from commons._artifact_store import Artifact
+    from commons._ui._server import artifact_select_event
+
+    rewrite = ArtifactRun(
+        "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
+    )
+    rewrite.update("---\nnot: [valid\n---\n\nRewritten text.\n", complete=False)
+    artifact = Artifact("sales", "Sales", html=["<p>Old text.</p>"], status="ready")
+
+    event = artifact_select_event(artifact, rewrite)
+
+    assert event["status"] == "failed"
+    assert event["error"] == rewrite.front_error
+    assert "not valid YAML" in event["error"]
+    rewrite.cancel()
+
+
 class _LiveSession(_RecordingSession):
     """A recording session whose reactive effects run, as a served page's do.
 
