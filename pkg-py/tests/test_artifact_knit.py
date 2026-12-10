@@ -295,6 +295,40 @@ def test_an_unchanged_cell_is_not_run_again_as_the_source_grows() -> None:
     assert outcome.errors == []
 
 
+@needs_worker
+def test_an_inline_expression_that_raises_is_an_error_in_place_of_its_value() -> None:
+    """The model learns which expression failed, and the reader sees no stale value."""
+    outcome = knit("Value: `{python} undefined_name`.\n")
+
+    assert len(outcome.errors) == 1
+    assert outcome.errors[0].startswith("Inline `{python} undefined_name`:")
+    assert "NameError" in outcome.errors[0]
+    page = "\n".join(outcome.html)
+    assert 'Value: <span class="commons-inline-error"' in page
+
+
+@needs_worker
+def test_a_unit_whose_text_changes_runs_again() -> None:
+    """An edited expression must show its new value, not the first one's."""
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda method, args: None,
+        notify=Recorder(),
+        worker=quick_worker,
+    )
+    try:
+        run.update("Value: `{python} 1`.\n", complete=False)
+        outcome = run.finish("Value: `{python} 2`.\n").result(timeout=60)
+    finally:
+        run.close()
+
+    assert outcome.errors == []
+    page = "\n".join(outcome.html)
+    assert "Value: 2." in page
+    assert "Value: 1." not in page
+
+
 def test_invalid_frontmatter_is_the_runs_only_error() -> None:
     recorder = Recorder()
     outcome = knit("---\ntitle: A\nengine: knitr\n---\n\nBody.\n", recorder=recorder)
@@ -336,11 +370,21 @@ def test_a_document_can_call_only_the_trusted_calculations_and_sql(
 def test_navigation_tags_are_removed_from_the_page() -> None:
     html = markdown_fragment_html(
         '<meta http-equiv="refresh" content="0;url=https://example.com">\n\n'
+        '<base href="https://example.com/">\n\n'
         '<form action="https://example.com"><input name="q"></form>\n'
     )
     assert "<meta" not in html
+    assert "<base" not in html
     assert "<form" not in html
     assert '<input name="q">' in html
+
+
+def test_a_navigation_tag_split_by_another_cannot_rejoin() -> None:
+    """Removing the inner tag must not leave a working outer one behind."""
+    html = markdown_fragment_html(
+        '<div><me<meta>ta http-equiv="refresh" content="0;url=https://x/"></div>\n'
+    )
+    assert "<meta" not in html.lower()
 
 
 def test_callouts_keep_their_markdown() -> None:
