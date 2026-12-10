@@ -37,6 +37,7 @@ from htmltools import (
 from shiny import reactive, render, ui
 from shiny.session import Session, session_context
 
+from .._artifacts import ArtifactInvalid, parse_artifact_document
 from .._citation_scan import CitationScanner
 from .._connect import ConnectClient, is_connect_runtime
 from .._connect_share import (
@@ -1313,6 +1314,11 @@ def _projected_text(client: Any, text: str) -> str:
 
     def on_artifact(event: dict[str, Any]) -> str:
         if event.get("type") != "close" or store is None:
+            return ""
+        # The store refuses an invalid document, so the chat showed no link.
+        try:
+            parse_artifact_document(event["body"])
+        except ArtifactInvalid:
             return ""
         return store.link_html(event["id"]) if store.get(event["id"]) else ""
 

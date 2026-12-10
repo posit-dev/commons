@@ -254,6 +254,60 @@ async def test_a_shared_conversation_shows_what_the_chat_showed(
     await session.close()
 
 
+async def test_a_shared_conversation_has_no_link_for_a_refused_rewrite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rewrite the store refused showed no link in the chat, even though an
+    earlier version of the document exists, so the shared copy shows none.
+    """
+    connect = share_connect(monkeypatch)
+    s = share_chat()
+    write_notes(s)
+    s.agent.set_turns(
+        [
+            *s.agent.get_turns(),
+            UserTurn([ContentText(text="Write the notes.")]),
+            AssistantTurn(
+                [
+                    ContentText(
+                        text="Written.\n\n"
+                        '<artifact id="notes" title="Regional notes">\n'
+                        "---\ntitle: Regional notes\n---\n\nEMEA leads.\n"
+                        "</artifact>\n"
+                    ),
+                ]
+            ),
+            UserTurn([ContentText(text="Rewrite the notes.")]),
+            AssistantTurn(
+                [
+                    # The frontmatter has no closing `---` line.
+                    ContentText(
+                        text="Rewritten.\n\n"
+                        '<artifact id="notes" title="Regional notes">\n'
+                        "---\ntitle: Regional notes\n\nEMEA leads.\n"
+                        "</artifact>\n"
+                    ),
+                ]
+            ),
+        ]
+    )
+    session = ShareSession(s.server)
+    await session.start()
+
+    await session.set_inputs(chat_share_open=1)
+
+    page = bundle_files(connect.bundles[-1])["index.html"]
+    *_, written, rewritten = (
+        json.dumps(message)
+        for message in initial_messages(page)
+        if message["role"] == "assistant"
+    )
+    assert "commons-artifact-link" in written
+    assert "Rewritten." in rewritten
+    assert "commons-artifact-link" not in rewritten
+    await session.close()
+
+
 async def test_a_conversation_left_while_its_documents_render_isnt_published(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
