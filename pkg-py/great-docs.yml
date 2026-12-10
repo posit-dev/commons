@@ -24,8 +24,8 @@ reference:
   title: API Reference
   sections:
     - title: Main functions
-      desc: The main agent constructor, plus the building blocks for a commons agent.
-      contents: [Commons, data_source, semantic_layer, measure, context_layer]
+      desc: The commons and agent constructors, plus the building blocks for a commons.
+      contents: [Commons, Agent, data_source, semantic_layer, measure, context_layer]
     - title: Supporting types
       desc: The objects the constructors return, and the values they carry.
       contents: [DataSource, SemanticLayer, ContextLayer, Measure, Injected, Tag, list_tables]

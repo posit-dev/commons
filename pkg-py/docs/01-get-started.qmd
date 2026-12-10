@@ -85,6 +85,8 @@ The agent does not decide the provenance outcome. `commons` derives it from the 
 | Semantic layer | Measures in `.py` files, [`definitions`](#definitions) in `data-dict.yaml`, and [Snowflake semantic views or Databricks metric views](#warehouse-semantic-layers) | Provides trusted calculations. |
 | Context layer | Markdown files and descriptive fields in [`data-dict.yaml`](#data-dictionaries) | Informs custom SQL and guides interpretation. |
 
+A `commons.Commons` object collects your [data sources](#data-sources), these two layers, and any instructions into one object, called *the commons*. An agent answers questions from the commons, and your own code can call the same trusted calculations without a model. [Constructing the agent](#constructing-the-agent) shows how to build one.
+
 ### Semantic layer
 
 The most direct way to add a trusted calculation is a **measure**. A measure is a Python function decorated with `@commons.measure`. The decorator needs a description, from its `description` argument or from the docstring of the function. When measures exist, the agent searches for a measure that matches the question. If it finds one, it calls that measure, with arguments if the measure takes any.
@@ -293,7 +295,7 @@ A `commons` agent is easiest to maintain when each piece has its own file:
 
 ## Constructing the agent
 
-Use `commons.Commons()` to construct an agent. Pass it a `chatlas.Chat` and one or more data sources, plus any semantic and context layers. You can also optionally append information to the `commons` agent system prompt using the `instructions` argument.
+Building an agent takes two steps. First, use `commons.Commons()` to collect one or more data sources, plus any semantic and context layers, into the commons. You can also optionally append information to the agent's system prompt using the `instructions` argument. Then pass that object and a `chatlas.Chat` to `commons.Agent()`.
 
 ```python
 import chatlas
@@ -305,22 +307,32 @@ biodiversity = commons.data_source(
     dictionary="dictionaries/biodiversity.yaml",
 )
 
-agent = commons.Commons(
-    client=chatlas.ChatAuto("anthropic/claude-sonnet-5"),
+biodiversity_commons = commons.Commons(
     data_sources={"biodiversity": biodiversity},
     semantic_layer=commons.semantic_layer("measures"),
     context_layer=commons.context_layer(files=["context/context.md"]),
     instructions="instructions.md",
 )
 
+agent = commons.Agent(
+    chatlas.ChatAuto("anthropic/claude-sonnet-5"), commons=biodiversity_commons
+)
+
 agent.chat("How many species were observed at Oak Bluff?")
+```
+
+You can also use a `Commons` object from code, without a model. Print it to see what it offers. `search()` finds measures, governed metrics, and trusted queries. `measure()`, `metrics()`, and `calculation()` run them, and `run_sql()` runs your own query. `metrics()`, `calculation()`, and `run_sql()` return a `pyarrow.Table`, and `measure()` returns what the measure returns.
+
+```python
+biodiversity_commons.search("species count")
+biodiversity_commons.metrics("species_count", dimensions=["site"], where="year = 2025")
 ```
 
 `data_sources` is one `DataSource` or a mapping of name to `DataSource`. Name the sources when a measure takes an injected connection, because commons injects by name. `semantic_layer()` accepts measures, modules, or paths to `.py` files and directories. `context_layer()` accepts a list of file paths.
 
 The agent can also write and run Python code, for example to reshape a query result or draw a matplotlib chart. The code runs in a separate, sandboxed Python process. See [Security and governance](02-governance.qmd#python-code-execution) for what the sandbox allows, how to give it network access, and what happens on a host where `commons` cannot sandbox it.
 
-Underneath, a `Commons` agent inherits from a `chatlas.Chat` object, but builds its own system prompt and tools. As such, it follows the `Chat` API and provides the `chat()` and `stream_async()` methods as ways to ask a question. The other `chatlas` entry points, such as `chat_async()`, `stream()`, and `chat_structured()`, are not supported and will raise `NotImplementedError` at this moment.
+Underneath, an `Agent` inherits from a `chatlas.Chat` object, but builds its own system prompt and tools. As such, it follows the `Chat` API and provides the `chat()` and `stream_async()` methods as ways to ask a question. The other `chatlas` entry points, such as `chat_async()`, `stream()`, and `chat_structured()`, are not supported and will raise `NotImplementedError` at this moment.
 
 ### Chat UI
 
@@ -342,16 +354,13 @@ app_ui = shinychat.page_chat("Biodiversity", id="chat", theme=commons.ui.theme()
 
 
 def app_server(input, output, session):
-    # The same construction as above; building it per session keeps each
-    # session's citation and provenance state separate.
+    # Building the agent per session keeps each session's citation and
+    # provenance state separate. The Commons object can be shared.
     commons.ui.server(
         "chat",
-        commons.Commons(
-            client=chatlas.ChatAuto("anthropic/claude-sonnet-5"),
-            data_sources={"biodiversity": biodiversity},
-            semantic_layer=commons.semantic_layer("measures"),
-            context_layer=commons.context_layer(files=["context/context.md"]),
-            instructions="instructions.md",
+        commons.Agent(
+            chatlas.ChatAuto("anthropic/claude-sonnet-5"),
+            commons=biodiversity_commons,
         ),
     )
 
@@ -361,7 +370,7 @@ app = App(app_ui, app_server)
 
 ## Logging conversations
 
-Pass `log=True` to `commons.Commons()` to record each conversation with OpenTelemetry. The agent checks the tracing setup at the time it is built. On Posit Connect, it will warn about an unsupported server and turns on Content Observability for you. In a commons deployment running somewhere other than Posit Connect, it logs only when a tracer provider is already configured, and otherwise does nothing. To use tracing, install the extra dependency group that logging needs with `pip install 'commons[tracing]'`. The recorded spans can contain whole conversations, including query results and plots, so read [Security and governance](02-governance.qmd#logging-conversations) before you turn logging on.
+Pass `log=True` to `commons.Agent()` to record each conversation with OpenTelemetry. The agent checks the tracing setup at the time it is built. On Posit Connect, it will warn about an unsupported server and turns on Content Observability for you. In a commons deployment running somewhere other than Posit Connect, it logs only when a tracer provider is already configured, and otherwise does nothing. To use tracing, install the extra dependency group that logging needs with `pip install 'commons[tracing]'`. The recorded spans can contain whole conversations, including query results and plots, so read [Security and governance](02-governance.qmd#logging-conversations) before you turn logging on.
 
 By default, commons configures no exporter, so where the telemetry spans go depends on your OpenTelemetry setup. To write them to local files, install a tracer provider with a file exporter before you build the agent:
 
@@ -383,7 +392,7 @@ trace.set_tracer_provider(provider)
 
 On Posit Connect (version 2026.09.0 or later) the server exports the spans itself, so this recipe is not needed there. An administrator must set `OpenTelemetry.Enabled` and `OpenTelemetry.AllowContentInstrumentation` to `true`. When the agent runs on Connect in a process with no active tracer provider, it turns on the content's Content Observability setting itself and warns that logging begins once the content restarts; otherwise, use the content's Settings > Monitoring > Traces panel. Once logging is live, the `share_with=["username"]` argument adds the named Connect users as collaborators on the content, so that they can read its traces. 
 
-Read the files back with `commons.trajectory_read()`, as the next section describes. It groups turns into conversations by the conversation id the application sets, as shinychat does when chat history is enabled. A turn without one reads as a conversation of its own, so to group a script's turns, set `conversation_id` on the chatlas client before you pass it to `commons.Commons()`.
+Read the files back with `commons.trajectory_read()`, as the next section describes. It groups turns into conversations by the conversation id the application sets, as shinychat does when chat history is enabled. A turn without one reads as a conversation of its own, so to group a script's turns, set `conversation_id` on the chatlas client before you pass it to `commons.Agent()`.
 
 ## Reading logged conversations
 

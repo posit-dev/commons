@@ -22,8 +22,9 @@ from chatlas import Chat
 from shiny.session import session_context
 
 import commons
-from commons._agent import Commons
+from commons._agent import Agent
 from commons._reminders import RESTORED_CONVERSATION_REMINDER, ContentTurnReminder
+from tests._agents import new_agent
 
 from ._provider import scripted_chat, text
 from ._session import IdleSession
@@ -35,8 +36,8 @@ def frame() -> pd.DataFrame:
     )
 
 
-def agent_with(client: Chat, **kwargs: Any) -> Commons:
-    return Commons(client, commons.data_source(sales=frame()), **kwargs)
+def agent_with(client: Chat, **kwargs: Any) -> Agent:
+    return new_agent(client, commons.data_source(sales=frame()), **kwargs)
 
 
 def test_the_client_has_to_be_a_commons_agent() -> None:
@@ -108,7 +109,7 @@ def test_a_failed_prewarm_is_logged_rather_than_stopping_the_app(
     pins = pytest.importorskip("pins")
     board = pins.board_folder(str(tmp_path))
     board.pin_write({"not": "a frame"}, "sales-pin", type="json")
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(), commons.data_source(board, tables={"sales": "sales-pin"})
     )
     session = IdleSession()

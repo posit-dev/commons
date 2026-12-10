@@ -437,6 +437,7 @@ test_that("where values are quoted as the shared fixture says", {
         is_databricks_connection = function(con) identical(dialect, "databricks")
       )
       triple <- list(column = "region", op = "=", value = case$value)
+      triple$quoted <- case$quoted
       expect_equal(
         compile_where_triple(triple, "region", DBI::ANSI()),
         sprintf('("region" = %s)', case$literals[[dialect]]),

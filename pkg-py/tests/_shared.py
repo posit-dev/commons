@@ -6,6 +6,7 @@ needs its fixtures inside the package, so it reads a generated copy. See
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -25,6 +26,15 @@ def load_shared_fixture(name: str) -> Any:
             f"installed wheel."
         )
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def method_form(text: str) -> str:
+    """Fixture text naming commons object methods, as this package writes them.
+
+    A shared fixture writes a method R's way, `$name()`; Python writes it
+    `.name()`.
+    """
+    return re.sub(r"`\$(\w+)\(", r"`.\1(", text)
 
 
 _SCALARS: dict[str, Any] = {

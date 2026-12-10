@@ -21,17 +21,18 @@ from chatlas import (
 from chatlas.types import ContentText
 
 from commons import data_source
-from commons._agent import Commons
+from commons._agent import Agent
 from commons._provenance import Tag, provenance_aside
+from tests._agents import new_agent
 
 from ._provider import scripted_chat, text
 
 pytest.importorskip("shinychat")
 
 
-def agent(responses: Any = ()) -> Commons:
+def agent(responses: Any = ()) -> Agent:
     source = data_source(sales=pd.DataFrame({"revenue": [500.0, 900.0]}))
-    return Commons(scripted_chat(responses), source)
+    return new_agent(scripted_chat(responses), source)
 
 
 def queried(answer: str) -> list[Any]:
@@ -48,7 +49,7 @@ def queried(answer: str) -> list[Any]:
     ]
 
 
-def answered() -> Commons:
+def answered() -> Agent:
     subject = agent()
     subject.set_turns([UserTurn("How much revenue?"), AssistantTurn("1400.")])
     return subject

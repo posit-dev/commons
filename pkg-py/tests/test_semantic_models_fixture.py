@@ -3,6 +3,7 @@
 The R suite runs the same cases from the same file. See tests/shared/README.md.
 """
 
+import re
 from dataclasses import asdict
 from typing import Any
 
@@ -18,14 +19,14 @@ from commons._semantic_models import (
 )
 
 from ._semantic_fixture import assert_fixture_error, fixture_source
-from ._shared import load_shared_fixture
+from ._shared import load_shared_fixture, method_form
 
 SPEC = load_shared_fixture("semantic-models")
 
 
-def cases(section: str) -> list[dict[str, Any]]:
+def cases(section: str, key: str = "cases") -> list[dict[str, Any]]:
     # An empty section would collect zero cases and the runner would pass.
-    found = SPEC[section]["cases"]
+    found = SPEC[section][key]
     assert found, section
     return found
 
@@ -87,13 +88,20 @@ def test_metric_origin(case: dict[str, Any]) -> None:
     if case.get("empty"):
         definitions, members = [], []
     unread = case.get("unread", [stub["label"] for stub in SPEC["models"]["stubs"]])
+    methods = case.get("methods", False)
     if "error" in case["expected"]:
         with pytest.raises(ValueError) as raised:
-            metric_origin(case["name"], definitions, members, unread)
-        assert_fixture_error(raised.value, case["expected"])
+            metric_origin(case["name"], definitions, members, unread, methods)
+        expected = case["expected"]
+        if methods:
+            expected = {
+                **expected,
+                "mentions": [method_form(text) for text in expected["mentions"]],
+            }
+        assert_fixture_error(raised.value, expected)
         return
     assert (
-        metric_origin(case["name"], definitions, members, unread)
+        metric_origin(case["name"], definitions, members, unread, methods)
         == case["expected"]["origin"]
     )
 
@@ -109,6 +117,99 @@ def test_pool_text(case: dict[str, Any]) -> None:
         {}, Registry(), case["query"], tuple(case["source_names"]), semantic=semantic
     )
     assert text == case["text"]
+
+
+@pytest.mark.parametrize(
+    "case", cases("pool_text", "methods_cases"), ids=lambda c: c["query"]
+)
+def test_pool_text_names_the_object_methods(case: dict[str, Any]) -> None:
+    """The commons object's `search()` says how to run each hit as a method.
+
+    A person or coding agent reading it calls `.metrics()` or `.calculation()`
+    on the object, where an agent's model calls a tool.
+    """
+    from commons._definitions import Registry
+    from commons._pool import search_pool_text
+
+    source = fixture_source(SPEC["models"]["values"], stubs=SPEC["models"]["stubs"])
+    semantic = semantic_registry({"warehouse": source})
+    text = search_pool_text(
+        {},
+        Registry(),
+        case["query"],
+        tuple(case["source_names"]),
+        semantic=semantic,
+        methods=True,
+    )
+    assert text == method_form(case["text"])
+
+
+@pytest.mark.parametrize("case", cases("overview"), ids=lambda c: c["name"])
+def test_the_overview_matches_the_shared_contract(case: dict[str, Any]) -> None:
+    """Printing a commons object lists what it offers and which methods apply.
+
+    A coding agent reads this overview to learn how to use the object, so
+    both packages must say the same thing about the same sources.
+    """
+    from commons import Commons
+
+    models = SPEC["models"]["values"] if case["models"] else []
+    source = fixture_source(
+        [] if case.get("models_after") else models,
+        stubs=SPEC["models"]["stubs"] if case["stubs"] else None,
+    )
+    built = Commons(data_sources={"warehouse": source} if case["named"] else source)
+    then = case.get("then", {})
+    # Run once before the models are added, so anything cached is stale after.
+    for query in then.get("search", []):
+        built.search(query["query"])
+    for query in then.get("context", []):
+        built.context(query["query"])
+    if case.get("models_after"):
+        source.semantic_models.update(fixture_source(models).semantic_models)
+    for query in then.get("search", []):
+        assert_mentions(built.search(query["query"]), query["mentions"])
+    for query in then.get("context", []):
+        assert_mentions(built.context(query["query"]), query["mentions"])
+    lines = repr(built).splitlines()
+    signature = re.compile(r"^  \.(\w+)\(")
+    assert [line for line in lines if not signature.match(line)] == [
+        method_form(line) for line in case["lines"]
+    ]
+    assert [
+        match.group(1) for line in lines if (match := signature.match(line))
+    ] == case["methods"]
+
+
+def assert_mentions(text: str, mentions: list[str]) -> None:
+    for mention in mentions:
+        assert method_form(mention) in text, (mention, text)
+
+
+def test_an_agent_sees_the_models_read_before_it_is_built() -> None:
+    """An agent built after a model is read uses the object's current context.
+
+    Agents and the commons object read one source, so an agent must not
+    start from the context the object had when it was built.
+    """
+    from commons import Agent, Commons
+
+    from ._provider import scripted_chat
+
+    source = fixture_source([], stubs=SPEC["models"]["stubs"])
+    built = Commons(data_sources={"warehouse": source})
+    source.semantic_models.update(
+        fixture_source(SPEC["models"]["values"]).semantic_models
+    )
+    agent = Agent(scripted_chat(), commons=built)
+
+    assert agent._context_layer is not None
+    assert agent._context_layer is built._context_layer
+    after = next(c for c in cases("overview") if c.get("models_after"))
+    query = after["then"]["context"][0]
+    hits = "\n".join(agent._context_layer.search(query["query"]))
+    for mention in query["mentions"]:
+        assert mention in hits
 
 
 def test_pool_text_for_an_empty_pool() -> None:

@@ -9,14 +9,14 @@ import shinychat
 from shiny import ui as shiny_ui
 from shinychat.types import HistoryOptions
 
-from .._agent import Commons
+from .._agent import Agent
 from ._server import check_commons_client, server
 from ._theme import theme
 
 __all__ = ["app"]
 
 
-def app(client: Commons, *, toolbar: bool = True, **kwargs: Any) -> shiny.App:
+def app(client: Agent, *, toolbar: bool = True, **kwargs: Any) -> shiny.App:
     """Build a complete app around a commons agent.
 
     Every session the app serves shares the one agent passed here via ``client``:

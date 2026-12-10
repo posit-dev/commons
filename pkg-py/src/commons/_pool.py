@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from chatlas import ContentToolResult
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "WHERE_OPERATORS",
+    "MetricsRun",
     "call_metrics",
     "definition_pool_text",
     "lexical_rank",
@@ -107,8 +109,12 @@ def search_pool_text(
     query: str,
     source_names: Sequence[str] = (),
     semantic: SemanticRegistry | None = None,
+    methods: bool = False,
 ) -> str:
-    """The blocks `search_pool` shows for the best matches in the pool."""
+    """The blocks `search_pool` shows for the best matches in the pool.
+
+    `methods` names the commons object's methods instead of the agent's tools.
+    """
     records = registry.records
     entries = list(measures.values())
     members = semantic.members if semantic is not None else []
@@ -160,18 +166,19 @@ def search_pool_text(
 
     hits = lexical_rank(query, catalog)
     if not hits:
-        return (
-            f'Nothing in the semantic layer matches "{query}". '
-            "Consider writing a SQL query."
-        )
+        nothing = f'Nothing in the semantic layer matches "{query}".'
+        return nothing if methods else f"{nothing} Consider writing a SQL query."
     blocks = []
     for hit in hits:
         if hit < len(entries):
-            blocks.append(measure_schema_text(entries[hit], source_names=source_names))
+            text = measure_schema_text(entries[hit], source_names=source_names)
+            if methods:
+                text += f'\nRun with `.measure("{entries[hit].name}")`.'
+            blocks.append(text)
             continue
         hit -= len(entries)
         if hit < len(records):
-            blocks.append(definition_pool_text(records[hit], records))
+            blocks.append(definition_pool_text(records[hit], records, methods))
             continue
         hit -= len(records)
         if hit < len(members):
@@ -183,26 +190,32 @@ def search_pool_text(
                     members,
                     source_names,
                     semantic.parameters.get((row.source, row.model)),
+                    methods,
                 )
             )
             continue
         hit -= len(members)
         if hit < len(stubs):
-            blocks.append(stub_pool_text(stubs[hit], source_names))
+            blocks.append(stub_pool_text(stubs[hit], source_names, methods))
             continue
         blocks.append(
-            calculation_pool_text(calculations[hit - len(stubs)], source_names)
+            calculation_pool_text(calculations[hit - len(stubs)], source_names, methods)
         )
     return "\n\n".join(blocks)
 
 
-def definition_pool_text(record: ExportRecord, records: Sequence[ExportRecord]) -> str:
+def definition_pool_text(
+    record: ExportRecord, records: Sequence[ExportRecord], methods: bool = False
+) -> str:
     """One governed definition as the pool presents it, with how to invoke it.
 
     Sibling definitions on the same table are named under a metric, because a
-    metric is what a grouped or filtered query is built around.
+    metric is what a grouped or filtered query is built around. `methods`
+    names the commons object's methods instead of the agent's tools.
     """
     name = record.name
+    run_sql = "`.run_sql()`" if methods else "run_sql"
+    call_metrics = "`.metrics()`" if methods else "call_metrics"
     table_has_metrics = any(
         other.source == record.source
         and other.table == record.table
@@ -212,22 +225,28 @@ def definition_pool_text(record: ExportRecord, records: Sequence[ExportRecord]) 
 
     if record.mixed_grain:
         invoke = (
-            f"Use `{{{{{name}}}}}` only in run_sql with manually grain-correct "
+            f"Use `{{{{{name}}}}}` only in {run_sql} with manually grain-correct "
             "query structure."
         )
     elif record.kind == "filter":
-        invoke = f"Apply in run_sql (e.g. `WHERE {{{{{name}}}}}`)"
+        invoke = f"Apply in {run_sql} (e.g. `WHERE {{{{{name}}}}}`)"
         invoke += (
-            " or as a call_metrics filter or dimension." if table_has_metrics else "."
+            f" or as a {call_metrics} filter or dimension."
+            if table_has_metrics
+            else "."
         )
     elif record.kind == "metric":
+        query = (
+            f'`.metrics("{name}")`'
+            if methods
+            else f'call_metrics (metrics = ["{name}"])'
+        )
         invoke = (
-            f'Query with call_metrics (metrics = ["{name}"]) or in run_sql as '
-            f"`SELECT {{{{{name}}}}} AS value`."
+            f"Query with {query} or in {run_sql} as `SELECT {{{{{name}}}}} AS value`."
         )
     else:
-        invoke = f"Use in run_sql SELECT or GROUP BY as `{{{{{name}}}}}`"
-        invoke += ", or as a call_metrics dimension." if table_has_metrics else "."
+        invoke = f"Use in {run_sql} SELECT or GROUP BY as `{{{{{name}}}}}`"
+        invoke += f", or as a {call_metrics} dimension." if table_has_metrics else "."
 
     heading = f"### {{{{{name}}}}} --- {record.kind} on table `{record.table}`"
     parts = [
@@ -263,6 +282,15 @@ def definition_pool_text(record: ExportRecord, records: Sequence[ExportRecord]) 
 # ---- the governed query ---------------------------------------------------
 
 
+@dataclass(frozen=True)
+class MetricsRun:
+    """What a governed query returned, and what it ran."""
+
+    rows: list[dict[str, Any]]
+    sql: str
+    applied: list[ExportRecord]
+
+
 def call_metrics(
     registry: Registry,
     source: DataSource,
@@ -274,6 +302,49 @@ def call_metrics(
     where: list[dict[str, Any]] | None = None,
     arguments: Mapping[str, Any] | None = None,
 ) -> ContentToolResult:
+    """`run_metrics`, as the tool result the model reads."""
+    run = run_metrics(
+        registry, source, label, metrics, dimensions, filters, where, arguments
+    )
+    advert = handles.register_rows(run.rows) if handles is not None else None
+    table = rows_to_markdown(run.rows)
+    body = "\n\n".join(
+        part for part in (table, applied_text(run.applied), advert) if part
+    )
+    return tool_result(
+        body,
+        tag=Tag.A,
+        title=TRUSTED_CALL.settled,
+        markdown=f"```sql\n{run.sql}\n```\n\n{table}",
+        # Only the arguments the caller gave: an omitted one is not how the
+        # query ran, unlike a measure argument explicitly set to null.
+        html=measure_display_html(
+            {
+                name: value
+                for name, value in (
+                    ("metrics", metrics),
+                    ("dimensions", dimensions),
+                    ("filters", filters),
+                )
+                if value is not None
+            },
+            run.rows,
+            from_query=True,
+        ),
+    )
+
+
+def run_metrics(
+    registry: Registry,
+    source: DataSource,
+    label: str,
+    metrics: list[str],
+    dimensions: list[str] | None = None,
+    filters: list[str] | None = None,
+    where: list[dict[str, Any]] | None = None,
+    arguments: Mapping[str, Any] | None = None,
+    methods: bool = False,
+) -> MetricsRun:
     """Compile and run a governed query over one table's definitions.
 
     The shape semantic layers converge on: metrics by dimensions with
@@ -288,7 +359,7 @@ def call_metrics(
     hydrate(source, metrics)
     members = semantic_registry({label: source}).members
     unread = [s for s in source.semantic_stubs if s not in source.semantic_models]
-    origins = {metric_origin(name, defs, members, unread) for name in metrics}
+    origins = {metric_origin(name, defs, members, unread, methods) for name in metrics}
     if len(origins) > 1:
         raise ValueError(
             "Metrics in one call must come from either data-dict definitions or "
@@ -296,7 +367,7 @@ def call_metrics(
         )
     if origins == {"semantic_model"}:
         return _semantic_metrics(
-            source, handles, members, metrics, dimensions, filters, where, arguments
+            source, members, metrics, dimensions, filters, where, arguments
         )
     if arguments:
         raise ValueError("`arguments` is supported only for native semantic metrics.")
@@ -354,7 +425,6 @@ def call_metrics(
         sql += " HAVING COUNT(*) >= 0"
 
     rows = source.query(sql)
-    advert = handles.register_rows(rows) if handles is not None else None
     applied: list[ExportRecord] = []
     for record in (
         *metric_records,
@@ -363,30 +433,7 @@ def call_metrics(
     ):
         if record not in applied:
             applied.append(record)
-    body = "\n\n".join(
-        part for part in (rows_to_markdown(rows), applied_text(applied), advert) if part
-    )
-    return tool_result(
-        body,
-        tag=Tag.A,
-        title=TRUSTED_CALL.settled,
-        markdown=f"```sql\n{sql}\n```\n\n{rows_to_markdown(rows)}",
-        # Only the arguments the caller gave: an omitted one is not how the
-        # query ran, unlike a measure argument explicitly set to null.
-        html=measure_display_html(
-            {
-                name: value
-                for name, value in (
-                    ("metrics", metrics),
-                    ("dimensions", dimensions),
-                    ("filters", filters),
-                )
-                if value is not None
-            },
-            rows,
-            from_query=True,
-        ),
-    )
+    return MetricsRun(rows, sql, applied)
 
 
 def call_calculation(
@@ -396,38 +443,48 @@ def call_calculation(
     name: str,
     arguments: Mapping[str, Any] | None = None,
 ) -> ContentToolResult:
-    """Run a verified query exactly as the warehouse model declares it.
-
-    The query runs on the source `label` names, but is looked up among every
-    source's, so a name on another source is listed when it is not found.
-    """
-    source = sources[label]
-    hydrate(source, [name])
-    calculation = resolve_calculation(calculations_registry(sources), name, label)
-    # Verified queries take no arguments, so any given is unexpected.
-    values = validate_arguments({}, dict(arguments or {}))
-    rows = source._query_trusted(calculation.sql)
+    """`run_calculation`, as the tool result the model reads."""
+    rows, sql, values = run_calculation(sources, label, name, arguments)
     advert = handles.register_rows(rows) if handles is not None else None
     body = "\n\n".join(part for part in (rows_to_markdown(rows), advert) if part)
     return tool_result(
         body,
         tag=Tag.A,
         title=TRUSTED_CALL.settled,
-        markdown=f"```sql\n{calculation.sql}\n```\n\n{rows_to_markdown(rows)}",
+        markdown=f"```sql\n{sql}\n```\n\n{rows_to_markdown(rows)}",
         html=measure_display_html(values, rows, from_query=True),
     )
 
 
+def run_calculation(
+    sources: Mapping[str, DataSource],
+    label: str,
+    name: str,
+    arguments: Mapping[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+    """Run a verified query exactly as the warehouse model declares it.
+
+    Returns its rows, its SQL, and the validated arguments. The query runs on
+    the source `label` names, but is looked up among every source's, so a
+    name on another source is listed when it is not found.
+    """
+    source = sources[label]
+    hydrate(source, [name])
+    calculation = resolve_calculation(calculations_registry(sources), name, label)
+    # Verified queries take no arguments, so any given is unexpected.
+    values = validate_arguments({}, dict(arguments or {}))
+    return source._query_trusted(calculation.sql), calculation.sql, values
+
+
 def _semantic_metrics(
     source: DataSource,
-    handles: HandleStore | None,
     members: list[MemberRow],
     metrics: list[str],
     dimensions: list[str] | None,
     filters: list[str] | None,
     where: list[dict[str, Any]] | None,
     arguments: Mapping[str, Any] | None,
-) -> ContentToolResult:
+) -> MetricsRun:
     """Run native metrics through the one semantic model they belong to."""
     metric_rows = resolve_members(metrics, members, "metric")
     models = list(dict.fromkeys(row.model for row in metric_rows))
@@ -457,27 +514,7 @@ def _semantic_metrics(
         )
     params = {f"p{index}": value for index, value in enumerate(values.values())}
     rows = source._query_compiled(sql, params or None)
-    advert = handles.register_rows(rows) if handles is not None else None
-    body = "\n\n".join(part for part in (rows_to_markdown(rows), advert) if part)
-    return tool_result(
-        body,
-        tag=Tag.A,
-        title=TRUSTED_CALL.settled,
-        markdown=f"```sql\n{sql}\n```\n\n{rows_to_markdown(rows)}",
-        html=measure_display_html(
-            {
-                name: value
-                for name, value in (
-                    ("metrics", metrics),
-                    ("dimensions", dimensions),
-                    ("filters", filters),
-                )
-                if value is not None
-            },
-            rows,
-            from_query=True,
-        ),
-    )
+    return MetricsRun(rows, sql, [])
 
 
 def _resolve_names(
@@ -583,7 +620,7 @@ def _where_condition(triple: Any, columns: list[str], dialect: str | None) -> st
     # is a literal the dialect quotes for itself.
     literal = (
         values["value"]
-        if _NUMERIC.match(values["value"])
+        if not triple.get("quoted") and _NUMERIC.match(values["value"])
         else _quote_string(values["value"], dialect)
     )
     return f"({_quote_name(values['column'], dialect)} {values['op']} {literal})"

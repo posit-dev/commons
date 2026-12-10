@@ -271,8 +271,10 @@ TheCommons <- R6::R6Class(
         s$definitions,
         query,
         if (length(s$sources) > 1) names(s$sources) else character(),
-        semantic_models = s$semantic_models,
-        calculations = s$calculations,
+        # From the sources as they are now: a model read since construction
+        # is searchable too.
+        semantic_models = semantic_models_registry(s$sources),
+        calculations = calculations_registry(s$sources),
         methods = TRUE
       ))
     },
@@ -309,8 +311,11 @@ TheCommons <- R6::R6Class(
     },
 
     context = function(query) {
-      result <- search_context_tool(private$state$context_layer, query)
-      commons_text(tool_result_text(result))
+      layer <- commons_context_layer(private$state)
+      if (is.null(layer)) {
+        return(commons_text("No context layer is configured."))
+      }
+      commons_text(tool_result_text(search_context_tool(layer, query)))
     },
 
     describe = function(table, source = NULL) {
@@ -340,13 +345,17 @@ commons_state_of <- function(x) object_private(x)$state
 
 commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   semantic_state <- semantic_layer_state(semantic_layer)
+  # An agent built from the object takes its layer from this cache, so the
+  # two share one index until another semantic model is read.
+  context_cache <- new.env(parent = emptyenv())
+  context_cache$layer <- augment_context_layer(context_layer, data_sources)
+  context_cache$loaded <- read_model_names(data_sources)
   list(
     sources = data_sources,
-    context_layer = augment_context_layer(context_layer, data_sources),
+    own_context_layer = context_layer,
+    context_cache = context_cache,
     has_context_layer = !is.null(context_layer),
     definitions = definitions_registry(data_sources),
-    semantic_models = semantic_models_registry(data_sources),
-    calculations = calculations_registry(data_sources),
     registry = semantic_state$measures,
     fn_sources = semantic_state$fn_sources,
     measure_provenance = semantic_state$measure_provenance,
@@ -359,23 +368,62 @@ commons_state <- function(data_sources, semantic_layer, context_layer, call) {
   )
 }
 
+read_model_names <- function(sources) {
+  lapply(sources, function(source) {
+    names(data_source_state(source)$semantic_models)
+  })
+}
+
+# The context layer with each source's prose, as the sources are now. A
+# warehouse's semantic models can be read after construction, and each adds
+# retrieval text, so the layer is rebuilt when that set changes.
+commons_context_layer <- function(state) {
+  loaded <- read_model_names(state$sources)
+  cache <- state$context_cache
+  if (!identical(cache$loaded, loaded)) {
+    cache$layer <- augment_context_layer(state$own_context_layer, state$sources)
+    cache$loaded <- loaded
+  }
+  cache$layer
+}
+
 commons_overview <- function(state) {
   tables <- unlist(lapply(state$sources, function(source) {
     tables <- data_source_state(source)$tables
     if (is.character(tables)) tables else names(tables)
   }))
-  n_metrics <- nrow(registry_defs(state$definitions)) +
-    nrow(registry_semantic_members(state$semantic_models))
+  # Counted from the sources as they are now: a warehouse's semantic models
+  # load after construction.
+  semantic_models <- semantic_models_registry(state$sources)
+  calculations <- calculations_registry(state$sources)
+  n_metrics <- sum(registry_defs(state$definitions)$kind == "metric") +
+    sum(registry_semantic_members(semantic_models)$kind == "metric")
+  # A model not read yet may define metrics and trusted queries.
+  n_unread <- sum(vapply(
+    state$sources,
+    function(source) {
+      source_state <- data_source_state(source)
+      length(setdiff(
+        names(source_state$semantic_stubs),
+        names(source_state$semantic_models)
+      ))
+    },
+    integer(1)
+  ))
   measures <- vapply(
     state$registry,
     function(td) sprintf("  - %s: %s", tool_name(td), tool_description(td)),
     character(1)
   )
   runners <- c("measure", "metrics", "calculation")[
-    c(length(measures) > 0, n_metrics > 0, length(state$calculations) > 0)
+    c(
+      length(measures) > 0,
+      n_metrics > 0 || n_unread > 0,
+      length(calculations) > 0 || n_unread > 0
+    )
   ]
   # Includes dictionary and semantic model context, not just a context layer.
-  has_context <- !is.null(state$context_layer)
+  has_context <- !is.null(commons_context_layer(state))
   run_with <- cli::ansi_collapse(
     sprintf("`$%s()`", runners),
     sep2 = " or ",
@@ -392,10 +440,16 @@ commons_overview <- function(state) {
     if (n_metrics) {
       sprintf("Governed metrics: %d. Find them with `$search()`.", n_metrics)
     },
-    if (length(state$calculations)) {
+    if (length(calculations)) {
       sprintf(
         "Exact trusted queries: %d. Find them with `$search()`.",
-        length(state$calculations)
+        length(calculations)
+      )
+    },
+    if (n_unread) {
+      sprintf(
+        "Semantic models not read yet: %d. Find them with `$search()`.",
+        n_unread
       )
     },
     if (state$has_context_layer) "Business context is available.",
@@ -433,7 +487,7 @@ commons_overview <- function(state) {
         "which didn't."
       ),
       collapse = " "
-    ))
+    ), width = 80)
   )
 }
 

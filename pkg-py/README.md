@@ -40,15 +40,20 @@ def region_revenue(
     return float(total)
 
 
-agent = commons.Commons(
-    client=chatlas.ChatAuto("anthropic/claude-sonnet-5"),
+sales_commons = commons.Commons(
     data_sources={"warehouse": commons.data_source(sales=sales)},
     semantic_layer=commons.semantic_layer(region_revenue),
     context_layer=commons.context_layer(files=["reporting-policy.md"]),
 )
 
+agent = commons.Agent(
+    chatlas.ChatAuto("anthropic/claude-sonnet-5"), commons=sales_commons
+)
+
 agent.chat("What is EMEA revenue?")
 ```
+
+A `Commons` object is usable without a model, too. `sales_commons.measure("region_revenue", {"region": "EMEA"})` runs the measure directly, and printing the object lists what it offers.
 
 `region_revenue` is trusted code, so an answer that runs it is tagged `Tag.A` and displays the Trusted marker. A question no measure covers sends the agent to `run_sql` or the context layer instead, and the answer comes back cited or untrusted depending on whether it quotes something the context layer can verify.
 

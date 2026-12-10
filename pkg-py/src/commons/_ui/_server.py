@@ -8,7 +8,7 @@ from typing import Any
 import shinychat
 from shiny.session import Session, require_active_session
 
-from .._agent import Commons
+from .._agent import Agent
 from .._tracing import commons_span
 
 __all__ = ["check_commons_client", "server"]
@@ -16,7 +16,7 @@ __all__ = ["check_commons_client", "server"]
 logger = logging.getLogger(__name__)
 
 
-def server(id: str, client: Commons, **kwargs: Any) -> shinychat.Chat:
+def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     """Wire a commons agent to the chat element `id` on the page.
 
     Pair this with a page built on `commons.ui.theme()`, so the chat assets
@@ -52,16 +52,16 @@ def server(id: str, client: Commons, **kwargs: Any) -> shinychat.Chat:
     return chat
 
 
-def check_commons_client(client: Commons) -> None:
+def check_commons_client(client: Agent) -> None:
     """Raise `TypeError` unless `client` is a commons agent."""
-    if not isinstance(client, Commons):
+    if not isinstance(client, Agent):
         raise TypeError(
-            "client must be a commons agent, e.g. from commons.Commons(), "
+            "client must be a commons Agent, e.g. from commons.Agent(), "
             f"not {type(client).__name__}."
         )
 
 
-def _prewarm_on_idle(client: Commons, session: Session) -> None:
+def _prewarm_on_idle(client: Agent, session: Session) -> None:
     """Warm the agent's caches once the app has served its first page."""
 
     def prewarm() -> None:

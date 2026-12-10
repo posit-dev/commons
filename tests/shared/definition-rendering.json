@@ -310,5 +310,32 @@
         "overflows": true
       }
     ]
+  },
+  "pool_text": {
+    "description": "What a search of the semantic layer shows for these definitions. With `methods` false it names the agent's tools; with `methods` true it names the commons object's methods, which R writes as `$name()` and Python as `.name()`. The text here uses R's form.",
+    "cases": [
+      {
+        "name": "tools",
+        "records": [
+          "sales_total",
+          "sales_emea",
+          "returns_other"
+        ],
+        "query": "total emea other",
+        "methods": false,
+        "text": "### {{total}} --- metric on table `sales`\nRevenue over all order lines.\nSelected SQL(duckdb): `(sum(revenue))`.\nQuery with call_metrics (metrics = [\"total\"]) or in run_sql as `SELECT {{total}} AS value`.\nFilters and derived definitions on this table: {{emea}} (filter).\n\n### {{emea}} --- filter on table `sales`\nEMEA rows only. Matches the dictionary enum exactly.\nSelected SQL(duckdb): `(\"region\" = 'EMEA')`.\nTranslation notes: Case-sensitive comparison.\nApply in run_sql (e.g. `WHERE {{emea}}`) or as a call_metrics filter or dimension.\n\n### {{other}} --- metric on table `returns`\n\nSelected SQL(duckdb): `(count(*))`.\nQuery with call_metrics (metrics = [\"other\"]) or in run_sql as `SELECT {{other}} AS value`."
+      },
+      {
+        "name": "methods",
+        "records": [
+          "sales_total",
+          "sales_emea",
+          "returns_other"
+        ],
+        "query": "total emea other",
+        "methods": true,
+        "text": "### {{total}} --- metric on table `sales`\nRevenue over all order lines.\nSelected SQL(duckdb): `(sum(revenue))`.\nQuery with `$metrics(\"total\")` or in `$run_sql()` as `SELECT {{total}} AS value`.\nFilters and derived definitions on this table: {{emea}} (filter).\n\n### {{emea}} --- filter on table `sales`\nEMEA rows only. Matches the dictionary enum exactly.\nSelected SQL(duckdb): `(\"region\" = 'EMEA')`.\nTranslation notes: Case-sensitive comparison.\nApply in `$run_sql()` (e.g. `WHERE {{emea}}`) or as a `$metrics()` filter or dimension.\n\n### {{other}} --- metric on table `returns`\n\nSelected SQL(duckdb): `(count(*))`.\nQuery with `$metrics(\"other\")` or in `$run_sql()` as `SELECT {{other}} AS value`."
+      }
+    ]
   }
 }
