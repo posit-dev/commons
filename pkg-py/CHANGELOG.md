@@ -7,7 +7,7 @@ All notable changes to the Python package. Each release has a section. Changes t
 ### Breaking changes
 
 - `commons.Commons()` now builds a commons object, and the new `commons.Agent()` builds the chat agent over it: `Agent(client, commons=Commons(data_sources=...))`. The old call, `Commons(client, ...)`, still returns an agent but shows a `FutureWarning`. That agent is not a `Commons`, so an `isinstance` check fails, and mypy reports the old call as an error. Move `network`, `log`, and `share_with` to `Agent()` ([posit-dev/commons#459](https://github.com/posit-dev/commons/issues/459)).
-- On Posit Connect, `trajectory_read()` now raises an error when the server is older than Connect 2026.09.0.
+- On Posit Connect, `trajectory_read()` now raises an error when the server reports a version older than Connect 2026.09.0.
 
 ### New features
 
@@ -18,7 +18,7 @@ All notable changes to the Python package. Each release has a section. Changes t
 
 ### Bug fixes
 
-- On Posit Connect, `trajectory_read(n=...)` now stops reading when it has the `n` latest conversations. It no longer downloads the whole trace history ([posit-dev/commons#546](https://github.com/posit-dev/commons/issues/546)).
+- On Posit Connect, `trajectory_read(n=...)` can stop reading early, once it has the `n` latest conversations ([posit-dev/commons#546](https://github.com/posit-dev/commons/issues/546)).
 - `trajectory_read()` no longer reads the spans that a model provider's SDK records for each request as extra, empty conversations.
 - The provenance marker now shows when an answer ends with a table or a code block. After a list, it shows below the list ([posit-dev/commons#331](https://github.com/posit-dev/commons/issues/331)).
 - The `run_sql` and `search_context` tool cards no longer show the citation request, which is text for the model. The `run_sql` card shows its query as a highlighted code block.
