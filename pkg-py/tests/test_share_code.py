@@ -310,6 +310,26 @@ def test_a_method_that_writes_out_its_object_is_not_a_change() -> None:
     )
 
 
+def test_a_frame_written_to_a_file_is_not_a_change() -> None:
+    assert found_code("df = make()", "df.write_csv('e.csv')", "df.plot()") == (
+        "df = make()\n\ndf.plot()"
+    )
+
+
+def test_an_earlier_plot_of_the_data_is_not_a_change() -> None:
+    assert found_code("df = make()", "df.plot.bar()", "df.plot.hist()") == (
+        "df = make()\n\ndf.plot.hist()"
+    )
+    assert found_code("df = make()", "df.hist()", "df.plot()") == (
+        "df = make()\n\ndf.plot()"
+    )
+
+
+def test_a_change_to_a_name_the_call_remade_needs_no_earlier_value() -> None:
+    remade = "r1 = pd.DataFrame({'n': [1, None]})\nr1.dropna(inplace=True)"
+    assert found_code("r1 = load()", remade, "r1.plot()") == (f"{remade}\n\nr1.plot()")
+
+
 def test_a_function_redefined_in_a_branch_is_kept() -> None:
     code = found_code(
         "def values():\n    return [1]",
@@ -328,6 +348,15 @@ def test_a_write_to_a_buffer_is_a_change() -> None:
             "buffer = io.StringIO()", "buffer.write('1,2')", "plt.plot(read(buffer))"
         )
         == "buffer = io.StringIO()\n\nbuffer.write('1,2')\n\nplt.plot(read(buffer))"
+    )
+
+
+def test_a_write_whose_result_is_kept_is_a_change() -> None:
+    code = found_code(
+        "buffer = io.StringIO()", "n = buffer.write('1,2')", "plt.plot(read(buffer))"
+    )
+    assert code == (
+        "buffer = io.StringIO()\n\nn = buffer.write('1,2')\n\nplt.plot(read(buffer))"
     )
 
 
@@ -384,7 +413,8 @@ def handle_code(name: str, text: str, html: str = "") -> str | None:
 
 def test_a_handle_keeps_the_rows_and_the_data_the_call_gave_run_python() -> None:
     assert handle_code("run_sql", CAPPED) == (
-        "r1 = commons.run_sql(query='SELECT 1').to_pandas().head(10000)\n\nr1.plot()"
+        "r1 = commons.run_sql(query='SELECT 1').slice(0, 10000).to_pandas()\n\n"
+        "r1.plot()"
     )
     gt = '<div class="commons-measure-gt-table"></div>'
     assert handle_code("call_measure", HANDLE, gt) == (
@@ -412,7 +442,7 @@ def test_query_rows_are_built_as_the_frame_library_run_python_has(
     monkeypatch.setattr(commons._share_code, "_rows_library", lambda: "polars")
     assert handle_code("run_sql", CAPPED) == (
         "import polars\n\n"
-        "r1 = polars.from_arrow(commons.run_sql(query='SELECT 1')).head(10000)\n\n"
+        "r1 = polars.from_arrow(commons.run_sql(query='SELECT 1').slice(0, 10000))\n\n"
         "r1.plot()"
     )
     monkeypatch.setattr(commons._share_code, "_rows_library", lambda: None)
