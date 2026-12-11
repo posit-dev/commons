@@ -11,9 +11,10 @@ Agent(
     client,
     commons,
     *,
+    mode="normal",
     network="none",
     log=False,
-    share_with=None,
+    share_with=None
 )
 ```
 
@@ -26,6 +27,8 @@ An [Agent](Agent.md#commons.Agent) inherits directly from `chatlas.Chat` and rel
 
 The agent can run Python code that its model writes. The code runs in a separate, sandboxed Python process, which starts the first time the model runs code. `network` sets whether that process can reach the network: `"none"` (the default) or `"full"`. The sandbox works on Linux and macOS. For local development on another system, set the `COMMONS_ALLOW_UNSAFE_FALLBACK` environment variable to run the code with limited checks instead. Warning! These checks are not intended to be a security boundary.
 
+`mode` is `"normal"` (the default) or `"trusted only"`. A trusted-only agent has no [run_sql](Commons.run_sql.md#commons.Commons.run_sql) or `run_python` tools: it answers only with trusted calculations, informs the user if there is no trusted calculation to answer the question, and shows no provenance markers. It does not start a Python process, so it needs no sandbox, and it cannot be combined with `network="full"`. It needs at least one measure, governed metric, or warehouse semantic model.
+
 `log` requests trajectory capture with OpenTelemetry (default `False`). It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns without it. On Posit Connect, the agent warns when the server cannot record trajectories, and turns on the content's Content Observability setting when the process is not yet traced. Connect must be \>= 2026.09.0, with `OpenTelemetry.Enabled` and `OpenTelemetry.AllowContentInstrumentation` set to `true` by a server administrator. Elsewhere, the agent records only when a tracer provider is already installed. Logging also records the authenticated Shiny session user, when Connect supplies one, for attribution. `share_with` is a sequence of Connect usernames granted access to this content's trajectories once logging is live. Reading traces needs editor-level access, so the named users are added as collaborators on the content, which is a wider grant than trace access. They need an account that can publish. `share_with` applies only when `log=True`.
 
-Construction raises a TypeError if `client` is not a `chatlas.Chat`, if `commons` is not a [Commons](Commons.md#commons.Commons), if `log` is not a bool, or if `share_with` is not a sequence of strings; a ValueError if `network` is neither `"none"` nor `"full"`; and a RuntimeError if this host cannot sandbox the session and the opt-in is not set.
+Construction raises a TypeError if `client` is not a `chatlas.Chat`, if `commons` is not a [Commons](Commons.md#commons.Commons), if `log` is not a bool, or if `share_with` is not a sequence of strings; a ValueError if `mode` or `network` is not one of its values, if a trusted-only agent has `network="full"` or no trusted calculation; and a RuntimeError if this host cannot sandbox the session and the opt-in is not set.
