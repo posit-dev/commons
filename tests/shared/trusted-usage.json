@@ -1,0 +1,11 @@
+{
+  "description": "What the semantic-layer search tells a trusted-only agent about how to use one governed definition. With no SQL tool, a metric is queried with call_metrics, and a filter or derived definition can only be a call_metrics filter or dimension, which needs a metric on the same table. A mixed-grain definition has no trusted path at all. `methods` names the commons object's `metrics()` method instead of the tool, with each package's method prefix: `$` in R and `.` in Python, written `{m}` here.",
+  "cases": [
+    {"name": "a metric", "kind": "metric", "mixed_grain": false, "table_has_metrics": true, "methods": false, "expected": "Query with call_metrics (metrics = [\"total_revenue\"])."},
+    {"name": "a metric, from code", "kind": "metric", "mixed_grain": false, "table_has_metrics": true, "methods": true, "expected": "Query with `{m}metrics(\"total_revenue\")`."},
+    {"name": "a filter beside a metric", "kind": "filter", "mixed_grain": false, "table_has_metrics": true, "methods": false, "expected": "Use as a call_metrics filter or dimension."},
+    {"name": "a derived definition beside a metric, from code", "kind": "derived", "mixed_grain": false, "table_has_metrics": true, "methods": true, "expected": "Use as a `{m}metrics()` dimension."},
+    {"name": "a filter on a table with no metric", "kind": "filter", "mixed_grain": false, "table_has_metrics": false, "methods": false, "expected": "No trusted calculation can use this definition."},
+    {"name": "a mixed-grain filter beside a metric", "kind": "filter", "mixed_grain": true, "table_has_metrics": true, "methods": false, "expected": "No trusted calculation can use this definition."}
+  ]
+}

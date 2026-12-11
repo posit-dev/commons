@@ -15,7 +15,7 @@ import logging
 import warnings
 import weakref
 from collections.abc import AsyncGenerator, Mapping, Sequence
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, get_args
 
 from chatlas import Chat, StreamController, Tool, Turn, UserTurn
 from chatlas.types import ChatResponse, Content, SubmitInputArgsT
@@ -31,6 +31,7 @@ from ._citations import (
 from ._commons import Commons
 from ._data_source import DataSource
 from ._definitions import Registry
+from ._execution._backend import Network
 from ._execution._driver import Worker
 from ._execution._thread import WorkerThread
 from ._handles import HandleStore
@@ -58,6 +59,7 @@ from ._tracing import (
 __all__ = ["Agent"]
 
 EchoOptions = Literal["output", "all", "none", "text"]
+Mode = Literal["normal", "trusted only"]
 
 # How often a stream checks whether the stop button was pressed, in seconds.
 STOP_POLL_INTERVAL = 0.1
@@ -97,6 +99,14 @@ class Agent(Chat[Any, Any]):
     limited checks instead. Warning! These checks are not intended to be a
     security boundary.
 
+    `mode` is `"normal"` (the default) or `"trusted only"`. A trusted-only
+    agent has no `run_sql` or `run_python` tools: it answers only with trusted
+    calculations, informs the user if there is no trusted calculation to answer
+    the question, and shows no provenance markers. It does not start a Python
+    process, so it needs no sandbox, and it cannot be combined with
+    `network="full"`. It needs at least one measure, governed metric,
+    or warehouse semantic model.
+
     `log` requests trajectory capture with OpenTelemetry (default `False`).
     It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
     without it. On Posit Connect, the agent warns when the server cannot
@@ -115,8 +125,9 @@ class Agent(Chat[Any, Any]):
 
     Construction raises a TypeError if `client` is not a `chatlas.Chat`, if
     `commons` is not a `Commons`, if `log` is not a bool, or if `share_with`
-    is not a sequence of strings; a ValueError if `network` is neither
-    `"none"` nor `"full"`; and a RuntimeError if this host cannot sandbox
+    is not a sequence of strings; a ValueError if `mode` or `network` is not
+    one of its values, if a trusted-only agent has `network="full"` or no
+    trusted calculation; and a RuntimeError if this host cannot sandbox
     the session and the opt-in is not set.
     """
 
@@ -125,7 +136,8 @@ class Agent(Chat[Any, Any]):
         client: Chat,
         commons: Commons,
         *,
-        network: Literal["none", "full"] = "none",
+        mode: Mode = "normal",
+        network: Network = "none",
         log: bool = False,
         share_with: Sequence[str] | None = None,
     ) -> None:
@@ -142,6 +154,14 @@ class Agent(Chat[Any, Any]):
             raise TypeError(
                 "commons must be a Commons object, e.g. from "
                 f"commons.Commons(data_sources=...), not {type(commons).__name__}."
+            )
+        _check_choice("mode", mode, Mode)
+        _check_choice("network", network, Network)
+        trusted_only = mode == "trusted only"
+        if trusted_only and network == "full":
+            raise ValueError(
+                'network="full" can\'t be combined with mode="trusted only", '
+                "which has no Python session."
             )
         check_trajectory_arguments(log, share_with)
         sources = commons._sources
@@ -163,9 +183,14 @@ class Agent(Chat[Any, Any]):
         ):
             # Built here so a host that cannot sandbox the session fails now,
             # before any model asks to run code. The process starts on first use.
-            worker = Worker(
-                network=network,
-                measure_sources=list(semantic_layer.source_text.values()),
+            # Without run_python there is nothing to sandbox.
+            worker = (
+                None
+                if trusted_only
+                else Worker(
+                    network=network,
+                    measure_sources=list(semantic_layer.source_text.values()),
+                )
             )
 
             # Share the provider, which knows the chosen model; shallow-copy
@@ -184,10 +209,18 @@ class Agent(Chat[Any, Any]):
             self._measures = semantic_layer.measures
             self._injections = commons._injections
             self._first_touch = FirstTouch()
-            self._handles = HandleStore()
-            self._citation_request = CitationRequest()
-            self._corpus = build_citation_corpus(
-                self._context_layer, self._measures.values(), sources
+            self._trusted_only = trusted_only
+            # Handles and citation requests serve the fallback path, which a
+            # trusted-only agent does not have. Its empty corpus still strips
+            # citation markup but rejects every citation, so none renders.
+            self._handles = None if trusted_only else HandleStore()
+            self._citation_request = None if trusted_only else CitationRequest()
+            self._corpus = (
+                []
+                if trusted_only
+                else build_citation_corpus(
+                    self._context_layer, self._measures.values(), sources
+                )
             )
             self._restore_reminder_pending = False
 
@@ -200,24 +233,14 @@ class Agent(Chat[Any, Any]):
                 citation_request=self._citation_request,
                 injections=self._injections,
                 first_touch=self._first_touch,
+                trusted_only=trusted_only,
             )
             tools = build_commons_tools(context)
-            self._python = WorkerThread(worker)
-            # Close the session's process and thread when the agent is
-            # collected or the interpreter exits. The callback names only the
-            # WorkerThread, so the finalizer never keeps the agent alive.
-            weakref.finalize(self, self._python.close)
-            self._run_python, self._run_python_sync = run_python_tools(
-                self._python,
-                context,
-                run_python_description(
-                    [tool.name for tool in tools],
-                    has_measures=bool(self._measures),
-                    network=network,
-                ),
-                network,
-            )
-            tools.append(self._run_python)
+            self._python: WorkerThread | None = None
+            if worker is None:
+                _check_trusted_tools(tools)
+            else:
+                self._add_run_python(tools, worker, context, network)
             self.set_tools(list(tools))
             self.system_prompt = _system_prompt(
                 sources,
@@ -225,6 +248,7 @@ class Agent(Chat[Any, Any]):
                 instructions=instructions,
                 tools=tools,
                 model=self.model,
+                trusted_only=trusted_only,
             )
 
         # After construction succeeds, so a failure has changed nothing on
@@ -232,6 +256,31 @@ class Agent(Chat[Any, Any]):
         self._tracing = enable_trajectory_tracing(
             log=log, share_with=share_with, stacklevel=_CALLER
         )
+
+    def _add_run_python(
+        self,
+        tools: list[Tool],
+        worker: Worker,
+        context: ToolContext,
+        network: Network,
+    ) -> None:
+        python = WorkerThread(worker)
+        self._python = python
+        # Close the session's process and thread when the agent is collected
+        # or the interpreter exits. The callback names only the WorkerThread,
+        # so the finalizer never keeps the agent alive.
+        weakref.finalize(self, python.close)
+        self._run_python, self._run_python_sync = run_python_tools(
+            python,
+            context,
+            run_python_description(
+                [tool.name for tool in tools],
+                has_measures=bool(self._measures),
+                network=network,
+            ),
+            network,
+        )
+        tools.append(self._run_python)
 
     def __repr__(self) -> str:
         count = len(self._sources)
@@ -263,7 +312,7 @@ class Agent(Chat[Any, Any]):
         """
         was_pending = self._restore_reminder_pending
         inputs = self._prepare_turn_inputs(args)
-        self._citation_request.reset()
+        self._reset_citation_request()
         # A synchronous chat cannot await an async tool, so chatlas
         # refuses to run while the async run_python tool is registered.
         # This workaround swaps in the sync variant of run_python for this call.
@@ -314,7 +363,7 @@ class Agent(Chat[Any, Any]):
         from_index = len(self.get_turns())
         was_pending = self._restore_reminder_pending
         inputs = self._prepare_turn_inputs(args)
-        self._citation_request.reset()
+        self._reset_citation_request()
         raw = await super().stream_async(
             *inputs,
             content=content,
@@ -344,7 +393,7 @@ class Agent(Chat[Any, Any]):
             # run_python call would otherwise finish before a stop takes effect.
             watch = (
                 asyncio.ensure_future(self._stop_python_when(controller))
-                if controller is not None
+                if controller is not None and self._python is not None
                 else None
             )
             try:
@@ -391,7 +440,8 @@ class Agent(Chat[Any, Any]):
                     # Telemetry must not cost the user the answer.
                     logger.debug("Recording the provenance span failed", exc_info=True)
 
-            aside = provenance_aside(tag)
+            # A trusted-only agent shows no provenance marker.
+            aside = "" if self._trusted_only else provenance_aside(tag)
             if aside:
                 yield aside
         finally:
@@ -402,7 +452,8 @@ class Agent(Chat[Any, Any]):
         """Stop the Python session's calls once ``controller`` is cancelled."""
         while not controller.cancelled:
             await asyncio.sleep(STOP_POLL_INTERVAL)
-        self._python.stop_calls()
+        if self._python is not None:
+            self._python.stop_calls()
 
     # ---- chatlas.Chat entry points an Agent does not support ----------------------
 
@@ -466,13 +517,17 @@ class Agent(Chat[Any, Any]):
         running, and an assistant turn is nobody asking anything.
         """
         if isinstance(turn, UserTurn) and turn_has_user_message(turn):
-            self._citation_request.reset()
+            self._reset_citation_request()
         super().add_turn(turn)
 
     def set_turns(self, turns: Sequence[Turn]) -> None:
         """Replace the conversation, dropping any reminder queued for it."""
         self._restore_reminder_pending = False
         super().set_turns(turns)
+
+    def _reset_citation_request(self) -> None:
+        if self._citation_request is not None:
+            self._citation_request.reset()
 
     def queue_restore_reminder(self) -> None:
         """Tell the next turn that the session behind its history is gone."""
@@ -482,7 +537,9 @@ class Agent(Chat[Any, Any]):
         self, inputs: Sequence[Content | str]
     ) -> list[Content | str]:
         prepared = append_turn_reminder(inputs, self.model)
-        if self._restore_reminder_pending:
+        # The reminder is about the Python session, which a trusted-only
+        # agent does not have.
+        if self._restore_reminder_pending and not self._trusted_only:
             prepared = append_restored_conversation_reminder(prepared)
         return prepared
 
@@ -492,6 +549,26 @@ class Agent(Chat[Any, Any]):
     def _consume_restore_reminder(self, was_pending: bool) -> None:
         if was_pending:
             self._restore_reminder_pending = False
+
+
+def _check_choice(name: str, value: object, choices: Any) -> None:
+    allowed = get_args(choices)
+    if value not in allowed:
+        listed = " or ".join(f'"{choice}"' for choice in allowed)
+        raise ValueError(f"{name} must be one of {listed}, not {value!r}.")
+
+
+_TRUSTED_TOOLS = ("call_measure", "call_metrics", "call_calculation")
+
+
+def _check_trusted_tools(tools: Sequence[Tool]) -> None:
+    if any(tool.name in _TRUSTED_TOOLS for tool in tools):
+        return
+    raise ValueError(
+        'mode="trusted only" needs at least one trusted calculation. Add '
+        "measures to semantic_layer, trusted metric definitions to a data "
+        "dictionary, or a warehouse semantic model."
+    )
 
 
 # The stacklevel that reaches whoever built the agent, from a function called
@@ -556,6 +633,7 @@ def _system_prompt(
     instructions: str | None,
     tools: Sequence[Tool],
     model: str | None,
+    trusted_only: bool = False,
 ) -> str:
     data = system_prompt_data(
         sources,
@@ -563,5 +641,6 @@ def _system_prompt(
         instructions=instructions,
         tools=[tool.name for tool in tools],
         model=model,
+        trusted_only=trusted_only,
     )
     return render_system_prompt(system_prompt_template(), data)

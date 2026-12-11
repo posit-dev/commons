@@ -86,7 +86,7 @@ def _source(searchable: bool) -> DataSource:
     return source
 
 
-def _tools(shape_name: str) -> list[Tool]:
+def _tools(shape_name: str, trusted_only: bool = False) -> list[Tool]:
     shape = SHAPES[shape_name]
     broad = set(shape["catalog_searchable"])
     sources = {name: _source(name in broad) for name in shape["sources"]}
@@ -117,6 +117,7 @@ def _tools(shape_name: str) -> list[Tool]:
     return build_commons_tools(
         ToolContext(
             sources=sources,
+            trusted_only=trusted_only,
             measures={spec["name"]: _measure(spec) for spec in shape["measures"]},
             definitions=Registry(
                 [
@@ -129,7 +130,7 @@ def _tools(shape_name: str) -> list[Tool]:
     )
 
 
-def registered(shape_name: str) -> list[str]:
+def registered(shape_name: str, trusted_only: bool = False) -> list[str]:
     """The tool names to compare, with each package's execution tool dropped.
 
     `run_python` is built by its own owner rather than by
@@ -137,18 +138,21 @@ def registered(shape_name: str) -> list[str]:
     lets the R suite compare the same expectation while registering `run_r`.
     """
     return [
-        tool.name for tool in _tools(shape_name) if tool.name not in EXECUTION_TOOLS
+        tool.name
+        for tool in _tools(shape_name, trusted_only)
+        if tool.name not in EXECUTION_TOOLS
     ]
 
 
 @pytest.mark.parametrize("case", cases("registration"), ids=lambda c: c["name"])
 def test_registration_matches_the_shared_contract(case: dict[str, Any]) -> None:
-    assert registered(case["shape"]) == case["tools"]
+    assert registered(case["shape"], case.get("trusted_only", False)) == case["tools"]
 
 
 @pytest.mark.parametrize("case", cases("descriptions"), ids=lambda c: c["name"])
 def test_descriptions_match_the_shared_contract(case: dict[str, Any]) -> None:
-    found = {tool.name: tool for tool in _tools(case["shape"])}
+    tools = _tools(case["shape"], case.get("trusted_only", False))
+    found = {tool.name: tool for tool in tools}
 
     assert tool_description(found[case["tool"]]) == case["text"]
 

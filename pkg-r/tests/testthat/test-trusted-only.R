@@ -160,3 +160,20 @@ test_that("call_metrics errors don't point at fallback tools", {
   expect_snapshot(call(dimensions = "above_minimum"), error = TRUE)
   expect_snapshot(call(filters = "above_minimum"), error = TRUE)
 })
+
+test_that("trusted-only definition guidance matches the shared fixture", {
+  cases <- shared_fixture("trusted-usage")$cases
+  expect_gt(length(cases), 0)
+  for (case in cases) {
+    def <- list(
+      name = "total_revenue",
+      kind = case$kind,
+      mixed_grain = case$mixed_grain
+    )
+    expect_identical(
+      definition_trusted_usage(def, case$table_has_metrics, case$methods),
+      gsub("{m}", "$", case$expected, fixed = TRUE),
+      info = case$name
+    )
+  }
+})

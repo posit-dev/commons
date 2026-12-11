@@ -29,7 +29,7 @@ from ._display import (
 )
 from ._execution._protocol import PLOT_BYTES_LIMIT
 from ._frames import describe_frame, is_frame
-from ._handles import HandleStore
+from ._handles import HandleStore, register
 from ._measures import Measure
 from ._provenance import Tag
 from ._rows import frame_rows, rows_to_markdown
@@ -52,7 +52,7 @@ def rich_measure_result(
     value: Any,
     args: Mapping[str, Any],
     record: Measure,
-    handles: HandleStore,
+    handles: HandleStore | None,
     footer: Any,
 ) -> ContentToolResult | None:
     """The result for a plot or a styled table, or ``None`` for any other value."""
@@ -112,9 +112,9 @@ class _Card:
 
 
 def _plot_result(
-    draw: Callable[[], Any], data: Any, card: _Card, handles: HandleStore
+    draw: Callable[[], Any], data: Any, card: _Card, handles: HandleStore | None
 ) -> ContentToolResult:
-    advert = handles.register(data)
+    advert = register(handles, data)
     figure = None
     try:
         figure = draw()
@@ -149,13 +149,15 @@ def _plot_result(
     return card.result(value, image)
 
 
-def _table_result(table: Any, card: _Card, handles: HandleStore) -> ContentToolResult:
+def _table_result(
+    table: Any, card: _Card, handles: HandleStore | None
+) -> ContentToolResult:
     data = getattr(table, "_tbl_data", None)
     if not is_frame(data):
         raise ValueError(
             "Can't recover data from the great_tables table returned by the measure."
         )
-    advert = handles.register(data)
+    advert = register(handles, data)
     rows = frame_rows(data)
     content = rows_to_markdown(rows) if rows is not None else describe_frame(data)
     try:

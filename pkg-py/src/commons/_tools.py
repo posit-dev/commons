@@ -51,7 +51,7 @@ from ._display import (
     visible_result_note,
 )
 from ._frames import describe_frame, is_frame
-from ._handles import HandleStore
+from ._handles import HandleStore, register, register_rows
 from ._measure_results import rich_measure_result
 from ._measures import Measure
 from ._pool import call_calculation, call_metrics, search_pool_text
@@ -119,11 +119,22 @@ class ToolContext:
     measures: Mapping[str, Measure] = field(default_factory=dict)
     definitions: Registry = field(default_factory=Registry)
     context_layer: ContextLayer | None = None
-    handles: HandleStore = field(default_factory=HandleStore)
+    # A new store when left out; always None for a trusted-only agent, which
+    # has no code tool to hand results to.
+    handles: HandleStore | None = None
     citation_request: CitationRequest | None = None
+    # Leaves out run_sql and points every tool's copy at trusted calculations.
+    trusted_only: bool = False
     # Measure name to the arguments commons supplies, from resolve_injections.
     injections: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     first_touch: FirstTouch = field(default_factory=FirstTouch)
+
+    def __post_init__(self) -> None:
+        if self.trusted_only:
+            if self.handles is not None:
+                raise ValueError("A trusted-only context has no handle store.")
+        elif self.handles is None:
+            self.handles = HandleStore()
 
 
 # ---- registration conditions ---------------------------------------------
@@ -185,9 +196,10 @@ def build_commons_tools(context: ToolContext) -> list[Tool]:
         [
             _search_context(context),
             _describe_table(context),
-            _run_sql(context),
         ]
     )
+    if not context.trusted_only:
+        tools.append(_run_sql(context))
     tools.append(_load_skill([tool.name for tool in tools]))
     return tools
 
@@ -325,7 +337,11 @@ def _search_pool(context: ToolContext, semantic: SemanticRegistry) -> Tool:
     if context.measures:
         kinds.append("measures (run with call_measure)")
     if context.definitions.records:
-        kinds.append("trusted definitions (apply as {{name}} tokens in run_sql)")
+        kinds.append(
+            "trusted definitions (compute with call_metrics)"
+            if context.trusted_only
+            else "trusted definitions (apply as {{name}} tokens in run_sql)"
+        )
     if semantic.members:
         kinds.append("native semantic-model metrics (run with call_metrics)")
     if semantic.stubs:
@@ -344,6 +360,7 @@ def _search_pool(context: ToolContext, semantic: SemanticRegistry) -> Tool:
                 query,
                 source_names,
                 semantic=semantic,
+                trusted_only=context.trusted_only,
             ),
             title=TRUSTED_SEARCH.settled,
         )
@@ -379,7 +396,7 @@ def _call_measure(context: ToolContext) -> Tool:
         rich = rich_measure_result(value, args, record, context.handles, footer)
         if rich is not None:
             return rich
-        advert = context.handles.register(value)
+        advert = register(context.handles, value)
         body = "\n\n".join(
             part for part in (_format_measure_value(value), advert) if part
         )
@@ -448,7 +465,7 @@ def _finish_measure_result(
         return result
 
     extra[TAG_EXTRA_KEY] = Tag.A
-    parts = [_format_measure_value(result.value), context.handles.register(data)]
+    parts = [_format_measure_value(result.value), register(context.handles, data)]
     if any(_display_field(display, name) is not None for name in _SHOWN_FIELDS):
         parts.insert(0, visible_result_note("measure result"))
     result.value = "\n\n".join(part for part in parts if part)
@@ -602,6 +619,7 @@ def _call_metrics(context: ToolContext, semantic: SemanticRegistry) -> Tool:
             filters=filters,
             where=where,
             arguments=_parse_json_arguments(arguments),
+            trusted_only=context.trusted_only,
         )
 
     return _tool(
@@ -820,11 +838,26 @@ def _describe_table(context: ToolContext) -> Tool:
     def describe_table(table: str, source: str | None = None) -> ContentToolResult:
         label, resolved = resolve_source(context.sources, source)
         return tool_result(
-            describe_table_text(resolved, label, table, context.first_touch),
+            describe_table_text(
+                resolved, label, table, context.first_touch, context.trusted_only
+            ),
             title=TABLE_INSPECTION.settled,
         )
 
-    if has_models:
+    if context.trusted_only:
+        description = (
+            "Describe a catalog object: a table's columns, types, and "
+            "documentation, or a semantic model's public members and any "
+            "verified queries."
+            if has_models
+            else "Describe a table: its columns, types, and documentation."
+        ) + " Use this to find the names that trusted calculations accept."
+        table = (
+            "The object name, as listed in the system prompt or search results."
+            if has_models
+            else "The table name, as listed in the system prompt."
+        )
+    elif has_models:
         description = (
             "Describe a catalog object. For tables, return columns, types, and "
             "documentation. For semantic models, return public members and any "
@@ -847,7 +880,11 @@ def _describe_table(context: ToolContext) -> Tool:
 
 
 def describe_table_text(
-    source: DataSource, label: str, table: str, tracker: FirstTouch
+    source: DataSource,
+    label: str,
+    table: str,
+    tracker: FirstTouch,
+    trusted_only: bool = False,
 ) -> str:
     check_session(source.backend, source.session)
     if table in source.semantic_models or table in source.semantic_stubs:
@@ -882,7 +919,11 @@ def describe_table_text(
             table, live=schema, max_columns=DESCRIBE_TABLE_MAX_COLUMNS
         )
         parts.extend(
-            dictionary.entry_parts(table, f"Columns of `{table}`:\n\n{columns}")
+            dictionary.entry_parts(
+                table,
+                f"Columns of `{table}`:\n\n{columns}",
+                trusted_only=trusted_only,
+            )
         )
     parts += context
 
@@ -948,7 +989,7 @@ def _run_sql(context: ToolContext) -> Tool:
             for part in (
                 rows_to_markdown(rows),
                 applied_text(applied),
-                context.handles.register_rows(rows),
+                register_rows(context.handles, rows),
                 *_first_touch_entries(resolved, expanded, label, context.first_touch),
             )
             if part
