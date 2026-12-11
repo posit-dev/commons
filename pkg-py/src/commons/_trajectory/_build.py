@@ -70,7 +70,7 @@ class Trajectory:
 
     `turns` are its chatlas turns as of its latest chat activity, and
     `last_active` is the time of that activity, in UTC. `user` is the
-    authenticated user of the session, from the conversation's earliest
+    Connect user GUID of the asker, from the conversation's earliest
     recorded chat, or None when none was recorded. `exchanges` splits
     `turns` at each question the user asked, with the provenance recorded
     for each answer. Turns before the first question, such as the system

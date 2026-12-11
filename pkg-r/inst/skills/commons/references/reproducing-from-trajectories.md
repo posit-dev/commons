@@ -14,7 +14,7 @@ Use trajectories already loaded in the session when appropriate, or read them wi
 
 Keep the investigation scoped to that analysis. Use `n`, `from`, and `to` to limit new reads when appropriate, and inspect existing objects before fetching more logs. Do not turn reproduction into a broad trajectory review or a request for additional access unless the selected calculation inputs are missing.
 
-Inspect `turns`, `last_active`, and `user`. The `user` field is Shiny's `session$user`, supplied by Connect for authenticated viewers, or `NA_character_` when unavailable. It is attribution, not credentials, a database principal, or permission to impersonate that user. Do not infer a missing identity from the transcript or the account reading the logs.
+Inspect `turns`, `last_active`, and `user`. The `user` field is the Connect user GUID of the asker, taken from the session token that Connect sends for authenticated viewers, or `NA_character_` when unavailable. Logs written by earlier versions hold a username instead. It is attribution, not credentials, a database principal, or permission to impersonate that user. Do not infer a missing identity from the transcript or the account reading the logs.
 
 Find the compatible commons object, or use the app's layer construction code to create one. If you cannot find a compatible commons object or enough layer information to construct one, ask the user to provide the object or its setup code and identify any missing pieces. Do not guess sources or layer definitions. Confirm the relevant sources and calculations are available without creating a new model-backed agent just to reproduce the analysis.
 

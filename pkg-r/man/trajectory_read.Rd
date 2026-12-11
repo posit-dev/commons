@@ -39,7 +39,7 @@ A list of conversations, named by conversation id and ordered
 oldest-first. Each conversation is a list with a \code{turns} field containing
 a list of \link[ellmer:Turn]{ellmer::Turn}s and a \code{last_active} field containing a
 \code{POSIXct} giving the time of the conversation's most recent chat activity.
-The \code{user} field contains the authenticated Shiny session username from
+The \code{user} field contains the Connect user GUID of the asker from
 the earliest recorded non-title chat, when supplied by Connect, or
 \code{NA_character_} when unavailable (including anonymous sessions and older
 logs).

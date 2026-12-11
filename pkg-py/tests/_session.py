@@ -12,12 +12,14 @@ class IdleSession(ExpressStubSession):
     """A shiny session that keeps the idle callbacks so a test can run them.
 
     The stub session shiny uses to render express UI discards what
-    `on_flushed()` registers, because nothing ever flushes it.
+    `on_flushed()` registers, because nothing ever flushes it. A test can set
+    `http_conn` to give the session request headers, as a live session has.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.idle_callbacks: list[tuple[Callable[[], Any], bool]] = []
+        self.http_conn: Any = None
 
     def on_flushed(
         self, fn: Callable[[], Any], once: bool = True

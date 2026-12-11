@@ -205,14 +205,69 @@ local_conversation_turn_span <- function(
   invisible(span)
 }
 
+# The asker of a turn: the Connect user GUID, which is the `sub` claim of the
+# session token that Connect sends with each request. The user name that Shiny
+# reports is never used, so the value is always a GUID. `NA_character_` when
+# the session has no token or the token has no usable `sub`.
 trajectory_user <- function(
   session = if (is_installed("shiny")) shiny::getDefaultReactiveDomain()
 ) {
-  user <- session$user
-  if (!rlang::is_string(user) || !nzchar(user)) {
+  guid_of_session_token(session$request$HTTP_POSIT_CONNECT_USER_SESSION_TOKEN)
+}
+
+guid_of_session_token <- function(token) {
+  sub <- session_token_claims(token)[["sub"]]
+  if (!rlang::is_string(sub) || !nzchar(sub)) {
     return(NA_character_)
   }
-  user
+  sub
+}
+
+# The claims of a Connect session token as a named list, or NULL unless the
+# token has readable ones. Total: no input makes it raise, because it runs on
+# the turn path.
+#
+# posit-sdk-py's `visitor_guid_from_token` is the reference for these rules,
+# and the shared cases in `tests/shared/traces.json` keep this and the Python
+# package's reader equal to them.
+#
+# The token signature is not checked. Connect strips any copy of this header
+# that a client sends and sets its own, and the app is reachable only through
+# the Connect proxy, so the header value is Connect's.
+session_token_claims <- function(token) {
+  if (!rlang::is_string(token)) {
+    return(NULL)
+  }
+  tryCatch(
+    suppressWarnings(decode_token_claims(token)),
+    error = function(cnd) NULL
+  )
+}
+
+decode_token_claims <- function(token) {
+  # `useBytes` keeps a header that is not valid in the locale from raising.
+  parts <- regmatches(
+    token,
+    regexec("^[^.]*\\.([^.]*)\\.[^.]*$", token, useBytes = TRUE)
+  )[[1]]
+  alphabet <- "^[A-Za-z0-9_+/-]*=*$"
+  if (length(parts) == 0 || !grepl(alphabet, parts[[2]], useBytes = TRUE)) {
+    return(NULL)
+  }
+  # The padding may be absent or exact; any other padding is refused.
+  body <- sub("=+$", "", parts[[2]])
+  padding <- strrep("=", -nchar(body) %% 4)
+  if (!parts[[2]] %in% c(body, paste0(body, padding))) {
+    return(NULL)
+  }
+  encoded <- chartr("-_", "+/", paste0(body, padding))
+  text <- rawToChar(jsonlite::base64_dec(encoded))
+  # Only UTF-8 without a byte order mark, as in the Python package.
+  if (!validUTF8(text) || startsWith(text, "\ufeff")) {
+    return(NULL)
+  }
+  claims <- jsonlite::fromJSON(text, simplifyVector = FALSE)
+  if (is.list(claims) && !is.null(names(claims))) claims else NULL
 }
 
 # ellmer reads this semconv setting when its namespace loads. Refresh its cache
