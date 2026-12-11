@@ -1131,7 +1131,7 @@ A `commons` agent is a `chatlas.Chat` object with a system prompt and a set of t
 
 We assume that a model might make any request allowed by its tools. Application security should therefore not depend on the model following an instruction like “never reveal sensitive data.” Instead, only give an agent access to data that the current user of the application is allowed to see. The system prompt, tool arguments, and tool results are also sent to the model provider. The agent must therefore not have access to data that you [do not trust that provider to process](https://posit.co/blog/trust-llm-tools).
 
-An agent created with `Agent(mode="trusted only")` has neither `run_sql` nor `run_python`. It can run only trusted calculations and inspect table schemas, so the SQL and Python code execution sections below don't apply to it.
+An agent created with `Agent(mode="trusted only")` has neither `run_sql` nor `run_python`. It can run only trusted calculations and read the context and schemas it is given, so the SQL and Python code execution sections below don't apply to it.
 
 ## SQL code execution
 

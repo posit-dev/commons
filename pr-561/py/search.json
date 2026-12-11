@@ -449,7 +449,7 @@
     "href": "package-info.html#shiny",
     "title": "Package Info",
     "section": "shiny",
-    "text": "shiny\n\n\n\nPackage\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\npackaging\n&gt;=23\n2026-11-23\n\n\n\nshiny\n&gt;=1.7\n2026-10-29\n\n\n\nshinychat\n&lt;0.8,&gt;=0.7\n2026-09-18"
+    "text": "shiny\n\n\n\nPackage\nVersion Constraint\nLast Published\nPyPI\n\n\n\n\npackaging\n&gt;=23\n2026-11-23\n\n\n\nshiny\n&gt;=1.7\n2026-12-11\n\n\n\nshinychat\n&lt;0.8,&gt;=0.7\n2026-09-18"
   },
   {
     "objectID": "package-info.html#tracing",
