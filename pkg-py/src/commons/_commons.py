@@ -549,7 +549,7 @@ def _overview(commons: Commons) -> str:
     if measures:
         lines += ["Measures:", *measures]
     if n_metrics:
-        lines.append(f"Governed metrics: {n_metrics}. Find them with `.search()`.")
+        lines.append(f"Trusted metrics: {n_metrics}. Find them with `.search()`.")
     if semantic.calculations:
         lines.append(
             f"Exact trusted queries: {len(semantic.calculations)}. "

@@ -125,7 +125,7 @@ def test_an_unknown_token_lists_what_is_available() -> None:
 
 
 def test_an_unknown_token_against_no_definitions_says_so() -> None:
-    with pytest.raises(ValueError, match="no governed definitions"):
+    with pytest.raises(ValueError, match="no trusted definitions"):
         expand_tokens("SELECT {{nope}} FROM sales", [])
 
 
@@ -145,12 +145,12 @@ def test_a_qualified_token_whose_table_is_absent_from_the_query_errors() -> None
 
 
 def test_an_unknown_qualified_token_lists_what_is_available() -> None:
-    with pytest.raises(ValueError, match="No governed definition matches"):
+    with pytest.raises(ValueError, match="No trusted definition matches"):
         expand_tokens("SELECT {{sales::nope}} FROM sales", [record("total")])
 
 
 def test_an_unknown_dotted_token_lists_what_is_available() -> None:
-    with pytest.raises(ValueError, match="No governed definition matches"):
+    with pytest.raises(ValueError, match="No trusted definition matches"):
         expand_tokens("SELECT {{sales.nope}} FROM sales", [record("total")])
 
 
@@ -244,7 +244,7 @@ def test_first_touch_shows_compiled_sql_and_not_the_expression() -> None:
     text = entry_text([record("net_revenue", sql="sum(revenue)")])
 
     assert text is not None
-    assert "Governed definitions" in text
+    assert "Trusted definitions" in text
     assert "`{{net_revenue}}`" in text
     assert "Selected SQL(duckdb)" in text
     assert "SUM(revenue)" not in text
@@ -268,7 +268,7 @@ def test_definitions_are_indexed_as_context_chunks() -> None:
 
     assert len(chunks) == 1
     assert chunks[0].startswith(
-        "Governed definition `{{net_revenue}}` on table `sales` (metric, number)"
+        "Trusted definition `{{net_revenue}}` on table `sales` (metric, number)"
     )
     assert "Selected SQL(duckdb): `(sum(revenue))`." in chunks[0]
 

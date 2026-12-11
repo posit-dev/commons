@@ -196,7 +196,7 @@ test_that("token resolution errors are actionable", {
 
   expect_error(
     expand_definitions("SELECT {{nope}} FROM sales", records),
-    "No governed definition"
+    "No trusted definition"
   )
   expect_error(
     expand_definitions("SELECT {{emea}} FROM elsewhere", records),
@@ -329,7 +329,7 @@ test_that("run_sql results report source, selected SQL, and notes", {
   )
   result <- run_sql_tool(src, expansion$sql, applied = expansion$applied)
 
-  expect_match(result@value, "Applied governed definitions", fixed = TRUE)
+  expect_match(result@value, "Applied trusted definitions", fixed = TRUE)
   expect_no_match(result@value, "Expression:", fixed = TRUE)
   expect_no_match(result@value, ": expression `", fixed = TRUE)
   expect_no_match(result@value, "SUM(CASE WHEN emea", fixed = TRUE)
@@ -344,7 +344,7 @@ test_that("the system prompt indexes landed definition kinds", {
     definitions = sales_registry(src)
   )
 
-  expect_match(prompt, "# Governed definitions", fixed = TRUE)
+  expect_match(prompt, "# Trusted definitions", fixed = TRUE)
   expect_match(prompt, "`{{table::name}}`", fixed = TRUE)
   expect_match(
     prompt,
@@ -388,7 +388,7 @@ test_that("first touch shows compiled SQL without expression source", {
   src <- definitions_source()
   entry <- dictionary_entry_text(data_source_state(src)$dictionary, "sales")
 
-  expect_match(entry, "Governed definitions", fixed = TRUE)
+  expect_match(entry, "Trusted definitions", fixed = TRUE)
   expect_no_match(entry, "Expression:", fixed = TRUE)
   expect_no_match(entry, "region = 'EMEA'", fixed = TRUE)
   expect_match(entry, "Selected SQL(duckdb)", fixed = TRUE)
@@ -399,7 +399,7 @@ test_that("first touch shows compiled SQL without expression source", {
 test_that("definitions are indexed as context chunks", {
   src <- definitions_source()
   chunks <- dictionary_context_chunks(data_source_state(src)$dictionary)
-  hit <- grepl("Governed definition `{{big_revenue}}`", chunks, fixed = TRUE)
+  hit <- grepl("Trusted definition `{{big_revenue}}`", chunks, fixed = TRUE)
 
   expect_true(any(hit))
   expect_no_match(chunks[hit], "Expression:", fixed = TRUE)

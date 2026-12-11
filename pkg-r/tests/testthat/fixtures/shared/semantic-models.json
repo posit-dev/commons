@@ -941,7 +941,7 @@
         "lines": [
           "<commons>",
           "Sources: warehouse. Tables: sales.",
-          "Governed metrics: 3. Find them with `$search()`.",
+          "Trusted metrics: 3. Find them with `$search()`.",
           "Exact trusted queries: 3. Find them with `$search()`.",
           "Semantic models not read yet: 2. Find them with `$search()`.",
           "Methods:",
@@ -1020,7 +1020,7 @@
         "lines": [
           "<commons>",
           "Sources: warehouse. Tables: sales.",
-          "Governed metrics: 3. Find them with `$search()`.",
+          "Trusted metrics: 3. Find them with `$search()`.",
           "Exact trusted queries: 3. Find them with `$search()`.",
           "Semantic models not read yet: 2. Find them with `$search()`.",
           "Methods:",

@@ -37,7 +37,7 @@ Only the following text is citable:
 
 - Data dictionary prose shown in this system prompt.
 {% if has_search_pool %}
-- From `search_pool`: measure definitions; descriptions, SQL expressions, and translation notes for governed definitions.
+- From `search_pool`: measure definitions; descriptions, SQL expressions, and translation notes for trusted definitions.
 {% endif %}
 {% if has_search_context %}
 - From `search_context`: trusted context excerpts.
@@ -148,7 +148,7 @@ Definitions of domain terms:
 <!-- Definitions stay discoverable by name while their compiled SQL arrives on first touch. -->
 {% if has_definitions %}
 
-## Governed definitions
+## Trusted definitions
 
 {% if not trusted_only %}
 Trusted calculations from the data dictionary are indexed here by table. Write definitions as {% raw %}`{{name}}`{% endraw %} tokens anywhere in `run_sql` SQL ({% raw %}`{{table::name}}`{% endraw %} when qualification is needed); each expands to its compiled SQL before the query runs. Expansion can't add an alias, so write {% raw %}`SELECT {{name}} AS name`{% endraw %}. Metric definitions are complete calculations—never wrap one in `SUM()` or another aggregate.
@@ -160,7 +160,7 @@ Trusted calculations from the data dictionary are indexed here by table. Compute
 {{ definition_index }}
 
 {% if has_complete_definitions %}
-This is the complete set of governed definitions.
+This is the complete set of trusted definitions.
 {% endif %}
 {% if not definitions_complete %}
 More definitions arrive with their tables' dictionary entries, via context search, and via `search_pool`.

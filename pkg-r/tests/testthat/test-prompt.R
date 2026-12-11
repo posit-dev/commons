@@ -189,7 +189,7 @@ test_that("the packaged prompt leaves no template markup", {
   expect_match(template, "{{name}}", fixed = TRUE)
   expect_no_match(prompt, "<!--", fixed = TRUE)
   expect_no_match(prompt, "{{ date }}", fixed = TRUE)
-  expect_no_match(prompt, "# Governed definitions", fixed = TRUE)
+  expect_no_match(prompt, "# Trusted definitions", fixed = TRUE)
 })
 
 # The fixture writes a label meant to overflow the definition index as

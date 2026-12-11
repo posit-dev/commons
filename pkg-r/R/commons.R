@@ -438,7 +438,7 @@ commons_overview <- function(state) {
     ),
     if (length(measures)) c("Measures:", measures),
     if (n_metrics) {
-      sprintf("Governed metrics: %d. Find them with `$search()`.", n_metrics)
+      sprintf("Trusted metrics: %d. Find them with `$search()`.", n_metrics)
     },
     if (length(calculations)) {
       sprintf(

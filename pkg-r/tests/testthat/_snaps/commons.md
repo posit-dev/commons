@@ -4,7 +4,7 @@
       tr$run_sql("SELECT COUNT(*) FROM sales WHERE {{not_a_definition}}")
     Condition
       Error in `tr$run_sql()`:
-      ! No governed definition matches `{{not_a_definition}}`.
+      ! No trusted definition matches `{{not_a_definition}}`.
       i Available definitions: `{{emea}} (sales)`, `{{big_revenue}} (sales)`, and `{{region_band}} (sales)`.
     Code
       tr$run_sql("DELETE FROM sales")
@@ -170,8 +170,8 @@
       tr$metrics("nope")
     Condition
       Error in `FUN()`:
-      ! No governed metric is named "nope".
-      i No governed metrics are defined.
+      ! No trusted metric is named "nope".
+      i No trusted metrics are defined.
 
 # commons() prints its contents and method signatures
 
@@ -182,7 +182,7 @@
       Sources: sales_db. Tables: sales.
       Measures:
         - order_count: Count orders, optionally filtered by region and a revenue ceiling.
-      Governed metrics: 1. Find them with `$search()`.
+      Trusted metrics: 1. Find them with `$search()`.
       Methods:
         $search(query)
         $measure(name, arguments = list())

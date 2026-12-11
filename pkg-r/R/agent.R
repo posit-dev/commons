@@ -669,7 +669,7 @@ check_trusted_tools <- function(tools) {
     c(
       "{.code mode = \"trusted only\"} needs at least one trusted
        calculation.",
-      i = "Add measures to {.arg semantic_layer}, governed metric
+      i = "Add measures to {.arg semantic_layer}, trusted metric
            definitions to a data dictionary, or a warehouse semantic model."
     ),
     call = NULL

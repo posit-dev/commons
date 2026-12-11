@@ -255,13 +255,13 @@ metric_origin <- function(
     )
     hint <- metric_origin_unread_text(unread, methods)
     cli::cli_abort(c(
-      "No governed metric is named {.val {name}}.",
+      "No trusted metric is named {.val {name}}.",
       "i" = if (length(available)) {
         "Available metrics: {.val {available}}."
       } else if (length(unread)) {
         "No metrics are known until a listed semantic model is read."
       } else {
-        "No governed metrics are defined."
+        "No trusted metrics are defined."
       },
       "i" = if (!is.null(hint)) "{hint}"
     ))
@@ -443,7 +443,7 @@ resolve_pool_name <- function(name, defs, kind) {
     qualified <- sprintf("{{%s::%s}}", matched$table, matched$name)
     cli::cli_abort(
       c(
-        "Governed {kind} name {.val {name}} is ambiguous.",
+        "Trusted {kind} name {.val {name}} is ambiguous.",
         i = "Qualify it as {.or {.code {qualified}}}."
       )
     )
@@ -457,7 +457,7 @@ resolve_pool_name <- function(name, defs, kind) {
   available <- defs$name[which(defs$kind == kind)]
   cli::cli_abort(
     c(
-      "No governed {kind} is named {.val {name}}.",
+      "No trusted {kind} is named {.val {name}}.",
       i = "Available {kind}s: {.val {available}}."
     )
   )
@@ -504,7 +504,7 @@ dimension_sql <- function(name, defs, columns, con, trusted_only = FALSE) {
       "No dimension or documented column is named {.val {name}}.",
       i = "Documented columns: {.val {columns}}.",
       i = if (length(dimensions)) {
-        "Governed row definitions: {.val {dimensions}}."
+        "Trusted row definitions: {.val {dimensions}}."
       }
     )
   )

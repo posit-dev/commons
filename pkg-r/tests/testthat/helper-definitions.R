@@ -101,6 +101,6 @@ fixture_registry <- function(keys) {
 # The fixture names why a query must be refused; the wording is this package's.
 definition_refusal_pattern <- c(
   table_not_in_query = "does not appear in this query",
-  unknown_token = "No governed definition matches",
+  unknown_token = "No trusted definition matches",
   ambiguous_token = "is ambiguous here"
 )

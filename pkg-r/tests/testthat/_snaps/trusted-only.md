@@ -5,7 +5,7 @@
     Condition
       Error:
       ! `mode = "trusted only"` needs at least one trusted calculation.
-      i Add measures to `semantic_layer`, governed metric definitions to a data dictionary, or a warehouse semantic model.
+      i Add measures to `semantic_layer`, trusted metric definitions to a data dictionary, or a warehouse semantic model.
 
 # a trusted-only agent has no R session to open to the network
 

@@ -328,7 +328,7 @@ def test_the_applied_definitions_are_reported(source: DataSource) -> None:
 
     body = metrics(source, registry, metrics=["net_revenue"])
 
-    assert "Applied governed definitions:" in body
+    assert "Applied trusted definitions:" in body
     assert "- {{net_revenue}} (sales): SQL(duckdb) `(sum(revenue))`" in body
 
 

@@ -325,7 +325,7 @@ def _search_pool(context: ToolContext, semantic: SemanticRegistry) -> Tool:
     if context.measures:
         kinds.append("measures (run with call_measure)")
     if context.definitions.records:
-        kinds.append("governed definitions (apply as {{name}} tokens in run_sql)")
+        kinds.append("trusted definitions (apply as {{name}} tokens in run_sql)")
     if semantic.members:
         kinds.append("native semantic-model metrics (run with call_metrics)")
     if semantic.stubs:
@@ -607,7 +607,7 @@ def _call_metrics(context: ToolContext, semantic: SemanticRegistry) -> Tool:
     return _tool(
         call_metrics_tool,
         "call_metrics",
-        "Compute trusted calculations from governed metrics, optionally "
+        "Compute trusted metrics, optionally "
         "grouped and filtered. Metric, grouping, and filter names come from "
         f"{named}; the query is compiled and run for you.",
         _parameters(
@@ -620,7 +620,7 @@ def _call_metrics(context: ToolContext, semantic: SemanticRegistry) -> Tool:
                     "Derived or filter definition names, documented column "
                     "names, or native semantic dimensions to group by."
                 ),
-                "filters": _string_array("Governed filter names to apply."),
+                "filters": _string_array("Trusted filter names to apply."),
                 "where": {
                     "type": "array",
                     "description": "Simple column predicates, e.g. a date range.",
@@ -931,7 +931,7 @@ def run_sql_description(
         parts.append("Use this when no registered measure answers the question.")
     if definitions.records:
         parts.append(
-            "Governed definitions can be written as {{name}} tokens anywhere "
+            "Trusted definitions can be written as {{name}} tokens anywhere "
             "in the SQL (or {{table::name}} when qualification is needed); "
             "each expands to its compiled SQL before the query runs."
         )

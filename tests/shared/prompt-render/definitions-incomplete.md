@@ -19,7 +19,7 @@ An answer that includes ad hoc analysis is presented to the user as "Untrusted" 
 Only the following text is citable:
 
 - Data dictionary prose shown in this system prompt.
-- From `search_pool`: measure definitions; descriptions, SQL expressions, and translation notes for governed definitions.
+- From `search_pool`: measure definitions; descriptions, SQL expressions, and translation notes for trusted definitions.
 - From `describe_table`: data dictionary descriptions, details, documented columns, definitions, relationships, and terms.
 - From `run_sql`: data dictionary entries appended after the query result.
 
@@ -72,7 +72,7 @@ Rules:
 
 - sales
 
-## Governed definitions
+## Trusted definitions
 
 Trusted calculations from the data dictionary are indexed here by table. Write definitions as `{{name}}` tokens anywhere in `run_sql` SQL (`{{table::name}}` when qualification is needed); each expands to its compiled SQL before the query runs. Expansion can't add an alias, so write `SELECT {{name}} AS name`. Metric definitions are complete calculations—never wrap one in `SUM()` or another aggregate.
 

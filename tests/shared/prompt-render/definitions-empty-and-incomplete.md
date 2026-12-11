@@ -77,7 +77,7 @@ Definitions of domain terms:
 
 - churn: no order in 90 days
 
-## Governed definitions
+## Trusted definitions
 
 Trusted calculations from the data dictionary are indexed here by table. Write definitions as `{{name}}` tokens anywhere in `run_sql` SQL (`{{table::name}}` when qualification is needed); each expands to its compiled SQL before the query runs. Expansion can't add an alias, so write `SELECT {{name}} AS name`. Metric definitions are complete calculations—never wrap one in `SUM()` or another aggregate.
 

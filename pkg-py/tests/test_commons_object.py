@@ -178,7 +178,7 @@ def test_context_and_describe_return_text(sales_commons: Commons) -> None:
 def test_printing_lists_contents_and_methods(sales_commons: Commons) -> None:
     overview = repr(sales_commons)
 
-    for expected in ("region_revenue", "Governed metrics: 1", "sales_db"):
+    for expected in ("region_revenue", "Trusted metrics: 1", "sales_db"):
         assert expected in overview
     # Shown only because the object has measures and context to search.
     assert ".measure(name, arguments=None)" in overview

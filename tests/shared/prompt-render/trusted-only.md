@@ -38,10 +38,10 @@ Tables are grouped by data source. Pass the source's name as `source` to the too
 
 - orders
 
-## Governed definitions
+## Trusted definitions
 
 Trusted calculations from the data dictionary are indexed here by table. Compute metrics with `call_metrics`, passing filter and derived definitions from the same table as its `filters` and `dimensions`.
 
 - sales: metrics `{{revenue}}`
 
-This is the complete set of governed definitions.
+This is the complete set of trusted definitions.
