@@ -18,8 +18,10 @@ from pydantic import Field
 
 from commons import Agent, Commons, data_source, measure, semantic_layer
 from commons._definitions import build_registry
+from commons._handles import HandleStore
 from commons._pool import run_metrics, search_pool_text, trusted_usage
 from commons._reminders import RESTORED_CONVERSATION_REMINDER
+from commons._tools import ToolContext
 
 from ._agents import collect
 from ._provider import scripted_chat, text
@@ -181,6 +183,16 @@ def test_trusted_results_have_no_handle_for_python() -> None:
     result = body(agent, "call_measure", name="order_count", arguments="{}")
 
     assert "Available to" not in result
+
+
+def test_a_trusted_only_context_has_no_handle_store() -> None:
+    """Results would otherwise offer a `run_python` handle the agent cannot use."""
+    sources = {"sales_db": data_source(sales=sales())}
+
+    assert ToolContext(sources=sources, trusted_only=True).handles is None
+    assert ToolContext(sources=sources).handles is not None
+    with pytest.raises(ValueError, match="no handle store"):
+        ToolContext(sources=sources, trusted_only=True, handles=HandleStore())
 
 
 def test_search_pool_points_definitions_at_call_metrics_alone(

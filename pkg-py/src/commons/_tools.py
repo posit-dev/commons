@@ -119,14 +119,22 @@ class ToolContext:
     measures: Mapping[str, Measure] = field(default_factory=dict)
     definitions: Registry = field(default_factory=Registry)
     context_layer: ContextLayer | None = None
-    # None for a trusted-only agent, which has no code tool to hand results to.
-    handles: HandleStore | None = field(default_factory=HandleStore)
+    # A new store when left out; always None for a trusted-only agent, which
+    # has no code tool to hand results to.
+    handles: HandleStore | None = None
     citation_request: CitationRequest | None = None
     # Leaves out run_sql and points every tool's copy at trusted calculations.
     trusted_only: bool = False
     # Measure name to the arguments commons supplies, from resolve_injections.
     injections: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     first_touch: FirstTouch = field(default_factory=FirstTouch)
+
+    def __post_init__(self) -> None:
+        if self.trusted_only:
+            if self.handles is not None:
+                raise ValueError("A trusted-only context has no handle store.")
+        elif self.handles is None:
+            self.handles = HandleStore()
 
 
 # ---- registration conditions ---------------------------------------------
