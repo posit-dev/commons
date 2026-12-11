@@ -24,7 +24,7 @@ import sys
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from opentelemetry import trace
 from opentelemetry.trace import Span
@@ -203,12 +203,16 @@ _A2A_MODULE = "posit.connect.external.a2a"
 def trajectory_user(session: object | None = _CURRENT_SESSION) -> str | None:
     """The Connect user GUID of the asker, or None when there is none.
 
-    On an A2A request this is the visitor of the request. Otherwise it is the
-    user of ``session``, by default the current Shiny one, taken from the
-    session token that Connect sends. The user name that Shiny reports is
-    never used, so the value is always a GUID. Shiny and posit-sdk are
-    consulted only when something has imported them already, so an agent
-    without either imports nothing.
+    On an A2A request this is the visitor of the request. An active A2A
+    request wins over ``session``, even one passed in: the request is the
+    asker of this turn. Otherwise it is the user of ``session``, by default
+    the current Shiny one, taken from the session token that Connect sends.
+    The user name that Shiny reports is never used, so the value is always a
+    GUID. Shiny and posit-sdk are consulted only when something has imported
+    them already, so an agent without either imports nothing.
+
+    ``current_request()`` only reads a context variable and does not raise,
+    so a failure there is not caught.
     """
     return _a2a_asker() or _session_asker(session)
 
@@ -236,33 +240,54 @@ def _session_asker(session: object | None) -> str | None:
     headers = getattr(getattr(session, "http_conn", None), "headers", None)
     if headers is None:
         return None
+    # Connect sets one header and overwrites any copy a client sends, so a
+    # second value means the request did not come through Connect. posit-sdk
+    # refuses such a request for the same reason.
+    getlist = getattr(headers, "getlist", None)
+    if callable(getlist):
+        values = cast("Sequence[str]", getlist(_SESSION_TOKEN_HEADER))
+        if len(values) > 1:
+            return None
     return _guid_of_session_token(headers.get(_SESSION_TOKEN_HEADER))
 
 
 def _guid_of_session_token(token: object) -> str | None:
-    """The `sub` claim of a Connect session token, or None if it has none.
+    """The `sub` claim of a Connect session token, or None if it has none."""
+    claims = _session_token_claims(token)
+    sub = claims.get("sub") if claims is not None else None
+    return sub if isinstance(sub, str) and sub else None
+
+
+def _session_token_claims(token: object) -> dict[str, Any] | None:
+    """The claims of a Connect session token, or None unless it has readable ones.
+
+    posit-sdk-py's `visitor_guid_from_token` is the reference for these
+    rules, and the shared cases in `tests/shared/traces.json` keep this and
+    the R package's reader equal to them.
 
     The signature is not checked. Connect strips any copy of this header that
     a client sends and sets its own, and the app is reachable only through
-    the Connect proxy, so the header value is Connect's. posit-sdk reads the
-    token the same way.
+    the Connect proxy, so the header value is Connect's.
     """
     if not isinstance(token, str):
         return None
     segments = token.split(".")
     if len(segments) != 3:
         return None
-    payload = segments[1]
+    # The padding may be absent or exact; any other padding is refused.
+    body = segments[1].rstrip("=")
+    padding = "=" * (-len(body) % 4)
+    if segments[1][len(body) :] not in ("", padding):
+        return None
     try:
         claims = json.loads(
-            base64.b64decode(
-                payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True
+            base64.b64decode(body + padding, altchars=b"-_", validate=True).decode(
+                "utf-8"
             )
         )
     except (ValueError, RecursionError):
         return None
-    sub = claims.get("sub") if isinstance(claims, dict) else None
-    return sub if isinstance(sub, str) and sub else None
+    return claims if isinstance(claims, dict) else None
 
 
 def check_trajectory_arguments(log: object, share_with: Sequence[str] | None) -> None:

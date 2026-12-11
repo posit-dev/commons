@@ -4,9 +4,9 @@ A trace reader uses this span to find the spans of one turn and the asker, the
 Connect user GUID. These tests check that chatlas's spans nest under it in both
 ``chat()`` and ``stream_async()``, that it records the GUID of the session
 token on the chat path and of the A2A request on the A2A path and never a
-username, and that concurrent conversations do not share it. They also check that a stream ends the span however the stream stops,
-and never leaves it current between chunks, where another context could
-detach it.
+username, and that concurrent conversations do not share it. They also check
+that a stream ends the span however the stream stops, and never leaves it
+current between chunks, where another context could detach it.
 """
 
 from __future__ import annotations
@@ -66,16 +66,9 @@ def session_with(token: str | None, **fields: Any) -> Any:
     return SimpleNamespace(http_conn=SimpleNamespace(headers=headers), **fields)
 
 
-def segment_of(payload: bytes) -> str:
-    return base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
-
-
-def token_with_payload(payload: bytes) -> str:
-    return f"header.{segment_of(payload)}.signature"
-
-
 def token_for(guid: str) -> str:
-    return token_with_payload(json.dumps({"sub": guid}).encode())
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": guid}).encode())
+    return f"header.{payload.rstrip(b'=').decode()}.signature"
 
 
 def session_for(case: dict[str, Any]) -> Any:
@@ -133,11 +126,32 @@ def test_a_session_whose_headers_lack_the_token_has_no_user() -> None:
 
 
 def test_the_header_name_is_matched_without_regard_to_case() -> None:
+    pytest.importorskip("starlette")
     from starlette.datastructures import Headers
 
     headers = Headers({"Posit-Connect-User-Session-Token": token_for(GUID)})
     session = SimpleNamespace(http_conn=SimpleNamespace(headers=headers))
     assert trajectory_user(session) == GUID
+
+
+def test_two_token_headers_are_no_user() -> None:
+    # Connect sets one header and overwrites any copy a client sends, so a
+    # second value means the request did not come through Connect.
+    pytest.importorskip("starlette")
+    from starlette.datastructures import Headers
+
+    name = SESSION_TOKEN_HEADER.encode()
+    both = Headers(
+        raw=[(name, token_for(GUID).encode()), (name, token_for(OTHER_GUID).encode())]
+    )
+    assert (
+        trajectory_user(SimpleNamespace(http_conn=SimpleNamespace(headers=both)))
+        is None
+    )
+    one = Headers(raw=[(name, token_for(GUID).encode())])
+    assert (
+        trajectory_user(SimpleNamespace(http_conn=SimpleNamespace(headers=one))) == GUID
+    )
 
 
 def test_another_header_is_not_the_token() -> None:
@@ -147,21 +161,6 @@ def test_another_header_is_not_the_token() -> None:
         )
     )
     assert trajectory_user(other) is None
-
-
-def test_the_payload_segment_is_the_one_read() -> None:
-    claims = [json.dumps({"sub": guid}).encode() for guid in ("first", GUID, "last")]
-    token = ".".join(segment_of(claim) for claim in claims)
-    assert trajectory_user(session_with(token)) == GUID
-
-
-def test_a_deeply_nested_payload_is_no_user() -> None:
-    token = token_with_payload(b"[" * 200_000)
-    assert trajectory_user(session_with(token)) is None
-
-
-def test_a_payload_of_invalid_utf8_is_no_user() -> None:
-    assert trajectory_user(session_with(token_with_payload(b"\xff\xfe"))) is None
 
 
 def test_a_token_that_is_not_a_string_is_no_user() -> None:

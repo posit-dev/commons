@@ -589,29 +589,6 @@ test_that("conversation turn spans are recorded", {
   expect_null(spans[[1]]$attributes[[contract$user_attribute]])
 })
 
-# A Shiny mock session whose request carries `token` in the Connect session
-# token header. The mock cannot be given a request, so replace its binding. A
-# module's scope forwards `request` to this session.
-mock_session_with_token <- function(token, user, env = parent.frame()) {
-  session <- shiny::MockShinySession$new()
-  withr::defer(session$close(), envir = env)
-  unlockBinding("request", session)
-  makeActiveBinding(
-    "request",
-    function(value) list(HTTP_POSIT_CONNECT_USER_SESSION_TOKEN = token),
-    session
-  )
-  session$user <- user
-  session
-}
-
-session_with_token <- function(token, user = NULL) {
-  list(
-    user = user,
-    request = list(HTTP_POSIT_CONNECT_USER_SESSION_TOKEN = token)
-  )
-}
-
 test_that("trajectory users follow the shared user cases", {
   cases <- shared_fixture("traces")$conversation_turn$user_cases
   expect_gt(length(cases), 0)
@@ -632,7 +609,7 @@ test_that("trajectory users follow the shared user cases", {
   }
 })
 
-test_that("the shared user cases include a recorded GUID and a refused username", {
+test_that("the shared user cases include a GUID and a refused username", {
   cases <- shared_fixture("traces")$conversation_turn$user_cases
   recorded <- unique(unlist(lapply(cases, function(case) case$recorded)))
   expect_identical(recorded, "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f")
@@ -645,24 +622,6 @@ test_that("the shared user cases include a recorded GUID and a refused username"
   )))
 })
 
-test_that("trajectory users read only the payload segment of the token", {
-  segment <- function(claims) {
-    chartr("+/", "-_", sub("=+$", "", jsonlite::base64_enc(charToRaw(claims))))
-  }
-  token <- paste(
-    segment('{"sub":"first"}'),
-    segment('{"sub":"the-guid"}'),
-    segment('{"sub":"last"}'),
-    sep = "."
-  )
-  expect_identical(trajectory_user(session_with_token(token)), "the-guid")
-})
-
-test_that("trajectory users accept a token with an empty signature", {
-  token <- paste0("header.", chartr("+/", "-_", jsonlite::base64_enc(charToRaw('{"sub":"g"}'))), ".")
-  expect_identical(trajectory_user(session_with_token(token)), "g")
-})
-
 test_that("trajectory users reject a token that is not a string", {
   expect_identical(trajectory_user(session_with_token(1234)), NA_character_)
   expect_identical(trajectory_user(session_with_token(NULL)), NA_character_)
@@ -672,22 +631,27 @@ test_that("trajectory users reject a token that is not a string", {
   )
 })
 
-test_that("trajectory users ignore a username in the session", {
-  expect_identical(trajectory_user(list(user = "alice")), NA_character_)
+test_that("trajectory users reject a token that is not valid in the locale", {
+  token <- paste("header", "\xff", "signature", sep = ".")
+  expect_identical(trajectory_user(session_with_token(token)), NA_character_)
+  payload <- chartr("+/", "-_", jsonlite::base64_enc(charToRaw("{}")))
+  token <- paste("header", sub("=+$", "", payload), "\xff", sep = ".")
+  expect_identical(trajectory_user(session_with_token(token)), NA_character_)
+})
+
+test_that("trajectory users read the header that Connect sets", {
+  guid <- "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f"
+  token <- token_for(guid)
+  session <- list(request = list(HTTP_POSIT_CONNECT_USER_SESSION_TOKEN = token))
+  expect_identical(trajectory_user(session), guid)
+  other <- list(request = list(HTTP_POSIT_CONNECT_USER_SESSION = token))
+  expect_identical(trajectory_user(other), NA_character_)
 })
 
 test_that("conversation turn spans capture the active session asker", {
   skip_if_not_installed("otelsdk")
   skip_if_not_installed("shiny")
   attribute <- shared_fixture("traces")$conversation_turn$user_attribute
-  token_for <- function(guid) {
-    payload <- chartr(
-      "+/",
-      "-_",
-      sub("=+$", "", jsonlite::base64_enc(charToRaw(sprintf('{"sub":"%s"}', guid))))
-    )
-    paste("header", payload, "signature", sep = ".")
-  }
   alice <- session_with_token(token_for("guid-alice"), user = "alice")
   bob <- session_with_token(token_for("guid-bob"), user = "bob")
 
