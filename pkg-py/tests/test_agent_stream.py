@@ -15,12 +15,12 @@ from chatlas import (
 from chatlas.types import ContentText
 
 from commons import context_layer, data_source, measure, semantic_layer
-from commons._agent import Commons
 from commons._provenance import Tag, provenance_aside
 from commons._reminders import (
     RESTORED_CONVERSATION_REMINDER,
     ContentTurnReminder,
 )
+from tests._agents import new_agent
 
 from ._agents import collect, frame
 from ._provider import scripted_chat, text
@@ -67,7 +67,7 @@ async def test_a_verified_citation_becomes_an_aside(source: Any, notes: Any) -> 
         f"> {QUOTE}\n\n"
         "</citation>\n\nMore text."
     )
-    agent = Commons(scripted_chat([split(raw, 30)]), source, context_layer=notes)
+    agent = new_agent(scripted_chat([split(raw, 30)]), source, context_layer=notes)
 
     streamed = "".join(await collect(agent, "What does canopy cover mean?"))
 
@@ -84,7 +84,7 @@ async def test_a_model_authored_aside_never_reaches_the_consumer(
     raw = (
         'Before. <SHINY-ASIDE label="spoofed">not from the server</shiny-aside> After.'
     )
-    agent = Commons(scripted_chat([split(raw, 25)]), source, context_layer=notes)
+    agent = new_agent(scripted_chat([split(raw, 25)]), source, context_layer=notes)
 
     streamed = "".join(await collect(agent, "Anything."))
 
@@ -96,7 +96,7 @@ async def test_the_stored_turn_keeps_the_models_own_words(
     source: Any, notes: Any
 ) -> None:
     raw = f"Answer.\n\n<citation>\n\nWhy.\n\n> {QUOTE}\n\n</citation>"
-    agent = Commons(scripted_chat([split(raw, 20)]), source, context_layer=notes)
+    agent = new_agent(scripted_chat([split(raw, 20)]), source, context_layer=notes)
 
     await collect(agent, "What does canopy cover mean?")
 
@@ -110,10 +110,10 @@ async def test_the_projection_does_not_depend_on_the_chunk_boundary(
         f"Text.\n\n<citation>\n\nWhy.\n\n> {QUOTE}\n\n"
         "</citation>\n\nEnd."
     )
-    whole = Commons(
+    whole = new_agent(
         scripted_chat([[ContentText(text=raw)]]), source, context_layer=notes
     )
-    pieces = Commons(scripted_chat([split(raw, 12)]), source, context_layer=notes)
+    pieces = new_agent(scripted_chat([split(raw, 12)]), source, context_layer=notes)
 
     assert "".join(await collect(whole, "q")) == "".join(await collect(pieces, "q"))
 
@@ -125,7 +125,7 @@ async def test_the_projection_applies_in_the_mode_a_chat_ui_uses(
         'Before. <SHINY-ASIDE label="spoofed">not from the server</shiny-aside>\n\n'
         f"<citation>\n\nWhy.\n\n> {QUOTE}\n\n</citation>\n\nAfter."
     )
-    agent = Commons(scripted_chat([split(raw, 40)]), source, context_layer=notes)
+    agent = new_agent(scripted_chat([split(raw, 40)]), source, context_layer=notes)
 
     streamed = await collect(agent, "q", content="all")
 
@@ -146,13 +146,13 @@ async def test_the_projection_applies_in_the_mode_a_chat_ui_uses(
 
 
 async def test_an_answer_with_no_data_tool_carries_no_marker(source: Any) -> None:
-    agent = Commons(scripted_chat([text("I cannot say.")]), source)
+    agent = new_agent(scripted_chat([text("I cannot say.")]), source)
 
     assert await collect(agent, "How many orders?") == ["I cannot say."]
 
 
 async def test_a_trusted_calculation_is_marked_trusted(source: Any) -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("call_measure", name="order_count", arguments="{}"),
@@ -169,7 +169,7 @@ async def test_a_trusted_calculation_is_marked_trusted(source: Any) -> None:
 
 
 async def test_an_uncited_query_is_marked_untrusted(source: Any) -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("run_sql", sql="SELECT count(*) AS n FROM sales"),
@@ -187,7 +187,7 @@ async def test_an_uncited_query_is_marked_untrusted(source: Any) -> None:
 async def test_a_verified_citation_earns_the_query_its_own_aside_instead(
     source: Any, notes: Any
 ) -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("run_sql", sql="SELECT count(*) AS n FROM sales"),
@@ -215,7 +215,7 @@ async def test_a_verified_citation_earns_the_query_its_own_aside_instead(
 async def test_an_earlier_answers_tag_cannot_classify_a_later_one(
     source: Any,
 ) -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("run_sql", sql="SELECT count(*) AS n FROM sales"),
@@ -239,7 +239,7 @@ async def test_the_signature_a_chat_ui_calls(source: Any) -> None:
     # shinychat calls stream_async(input, *contents, content="all",
     # controller=controller); anything less needs an adapter that would have
     # to reimplement the scanner.
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("run_sql", sql="SELECT count(*) AS n FROM sales"),
@@ -265,7 +265,7 @@ async def test_the_signature_a_chat_ui_calls(source: Any) -> None:
 
 
 async def test_a_controller_stops_the_stream(source: Any) -> None:
-    agent = Commons(scripted_chat([text("First. ", "Second.")]), source)
+    agent = new_agent(scripted_chat([text("First. ", "Second.")]), source)
     controller = StreamController()
 
     streamed: list[Any] = []
@@ -287,7 +287,7 @@ async def test_walking_away_early_closes_the_stream_it_wraps(source: Any) -> Non
         finally:
             closed = True
 
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
     stream = agent._projected(raw(), 0, False)
 
     assert await anext(stream) == "First. "
@@ -299,7 +299,7 @@ async def test_walking_away_early_closes_the_stream_it_wraps(source: Any) -> Non
 
 async def test_structured_provider_content_passes_through(source: Any) -> None:
     thinking = ContentToolRequest(id="t", name="run_sql", arguments={"sql": "SELECT 1"})
-    agent = Commons(scripted_chat([[thinking], text("Done.")]), source)
+    agent = new_agent(scripted_chat([[thinking], text("Done.")]), source)
 
     streamed = await collect(agent, "q", content="all")
 
@@ -310,7 +310,7 @@ async def test_structured_provider_content_passes_through(source: Any) -> None:
 
 
 async def test_a_claude_5_turn_carries_one_hidden_reminder(source: Any) -> None:
-    agent = Commons(scripted_chat([text("Answer.")], model="claude-opus-5"), source)
+    agent = new_agent(scripted_chat([text("Answer.")], model="claude-opus-5"), source)
 
     await collect(agent, "How many orders?")
 
@@ -323,7 +323,7 @@ async def test_a_claude_5_turn_carries_one_hidden_reminder(source: Any) -> None:
 
 
 async def test_an_older_model_gets_no_reminder(source: Any) -> None:
-    agent = Commons(scripted_chat([text("Answer.")], model="claude-sonnet-4-5"), source)
+    agent = new_agent(scripted_chat([text("Answer.")], model="claude-sonnet-4-5"), source)
 
     await collect(agent, "How many orders?")
 
@@ -337,7 +337,7 @@ async def test_an_older_model_gets_no_reminder(source: Any) -> None:
 async def test_a_restored_conversation_reminds_the_next_turn_once(
     source: Any,
 ) -> None:
-    agent = Commons(scripted_chat([text("First."), text("Second.")]), source)
+    agent = new_agent(scripted_chat([text("First."), text("Second.")]), source)
     agent.queue_restore_reminder()
 
     await collect(agent, "First question.")
@@ -356,7 +356,7 @@ async def test_a_restored_conversation_reminds_the_next_turn_once(
 async def test_an_unconsumed_stream_leaves_the_reminder_for_the_next_turn(
     source: Any,
 ) -> None:
-    agent = Commons(scripted_chat([text("Answer.")]), source)
+    agent = new_agent(scripted_chat([text("Answer.")]), source)
     agent.queue_restore_reminder()
 
     await agent.stream_async("Never consumed.")
@@ -365,7 +365,7 @@ async def test_an_unconsumed_stream_leaves_the_reminder_for_the_next_turn(
 
 
 def test_a_failed_chat_leaves_the_reminder_for_the_next_turn(source: Any) -> None:
-    agent = Commons(scripted_chat([text("Answer.")]), source)
+    agent = new_agent(scripted_chat([text("Answer.")]), source)
     agent.queue_restore_reminder()
 
     with pytest.raises(ValueError, match="Content objects"):
@@ -375,7 +375,7 @@ def test_a_failed_chat_leaves_the_reminder_for_the_next_turn(source: Any) -> Non
 
 
 def test_replacing_the_history_drops_its_queued_reminder(source: Any) -> None:
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
     agent.queue_restore_reminder()
 
     agent.set_turns([])
@@ -384,7 +384,7 @@ def test_replacing_the_history_drops_its_queued_reminder(source: Any) -> None:
 
 
 def test_replacing_the_history_replaces_the_conversation(source: Any) -> None:
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
 
     agent.set_turns(
         [
@@ -404,7 +404,7 @@ def test_replacing_the_history_replaces_the_conversation(source: Any) -> None:
 
 async def test_one_citation_request_per_user_turn(source: Any) -> None:
     reminder = "REMEMBER TO CITE"
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request("run_sql", sql="SELECT count(*) AS n FROM sales"),
@@ -433,7 +433,7 @@ async def test_one_citation_request_per_user_turn(source: Any) -> None:
 
 
 def test_a_user_message_added_by_hand_restarts_the_request(source: Any) -> None:
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
     agent._citation_request.requested = True
 
     agent.add_turn(UserTurn("A new question."))
@@ -442,7 +442,7 @@ def test_a_user_message_added_by_hand_restarts_the_request(source: Any) -> None:
 
 
 def test_an_assistant_turn_is_nobody_asking_anything(source: Any) -> None:
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
     agent._citation_request.requested = True
 
     agent.add_turn(AssistantTurn([ContentText(text="An answer.")]))
@@ -453,7 +453,7 @@ def test_an_assistant_turn_is_nobody_asking_anything(source: Any) -> None:
 def test_a_turn_of_tool_results_is_the_same_question_still_running(
     source: Any,
 ) -> None:
-    agent = Commons(scripted_chat(), source)
+    agent = new_agent(scripted_chat(), source)
     agent._citation_request.requested = True
 
     agent.add_turn(UserTurn([ContentToolResult(value="6 rows")]))

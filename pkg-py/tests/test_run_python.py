@@ -21,7 +21,7 @@ from chatlas.types import ContentImageInline, ContentText
 
 import commons._run_python
 from commons import Injected, data_source, measure, semantic_layer
-from commons._agent import Commons
+from commons._agent import Agent
 from commons._display import DISPLAY_EXTRA_KEY
 from commons._execution._driver import Failure, Worker
 from commons._execution._protocol import Error, OpaqueValue, Plot, Result, Text
@@ -35,6 +35,7 @@ from commons._run_python import (
     run_python_result,
     session_can_import,
 )
+from tests._agents import new_agent
 
 from ._provider import scripted_chat, text
 
@@ -71,13 +72,13 @@ def tool_request(**arguments: Any) -> list[Any]:
     ]
 
 
-def run_python_tool(agent: Commons) -> Tool:
+def run_python_tool(agent: Agent) -> Tool:
     tool = {tool.name: tool for tool in agent.get_tools()}["run_python"]
     assert isinstance(tool, Tool)
     return tool
 
 
-def tool_results(agent: Commons) -> list[ContentToolResult]:
+def tool_results(agent: Agent) -> list[ContentToolResult]:
     return [
         content
         for turn in agent.get_turns()
@@ -359,7 +360,7 @@ def test_a_carriage_return_or_form_feed_does_not_shift_the_highlighting() -> Non
 
 
 def test_an_agent_registers_run_python_with_the_measure_source_note() -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(),
         {"sales": data_source(sales=frame())},
         semantic_layer(total_revenue),
@@ -373,7 +374,7 @@ def test_chat_runs_code_against_a_preloaded_handle() -> None:
     dated = frame().assign(
         month=pd.to_datetime(["2024-01-01", "2024-02-01", "2024-03-01"]).date
     )
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 [
@@ -399,7 +400,7 @@ def test_chat_runs_code_against_a_preloaded_handle() -> None:
 
 
 async def test_stream_async_keeps_session_state_and_reads_measure_sources() -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request(code="x = 41"),
@@ -422,7 +423,7 @@ async def test_stream_async_keeps_session_state_and_reads_measure_sources() -> N
 async def test_the_stop_button_ends_a_running_call() -> None:
     # shinychat's stop button only sets the controller's flag, which chatlas
     # reads between chunks, so the agent has to stop the call itself.
-    agent = Commons(
+    agent = new_agent(
         scripted_chat(
             [
                 tool_request(code="x = 41"),
@@ -470,7 +471,7 @@ async def test_a_plot_reaches_the_model_as_an_image() -> None:
             text("Done."),
         ]
     )
-    agent = Commons(provider_chat, data_source(sales=frame()))
+    agent = new_agent(provider_chat, data_source(sales=frame()))
     stream = await agent.stream_async("Plot it.")
     [chunk async for chunk in stream]
     run = tool_results(agent)[-1]
@@ -482,7 +483,7 @@ async def test_a_plot_reaches_the_model_as_an_image() -> None:
 
 
 def test_the_network_argument_reaches_the_description_and_annotations() -> None:
-    agent = Commons(scripted_chat(), data_source(sales=frame()), network="full")
+    agent = new_agent(scripted_chat(), data_source(sales=frame()), network="full")
     tool = run_python_tool(agent)
     rules = tool.schema["function"]["description"].split("\n\nRules:")[1]
     assert "The session has network access" in rules
@@ -493,13 +494,13 @@ def test_the_network_argument_reaches_the_description_and_annotations() -> None:
 
 def test_a_network_other_than_none_or_full_is_refused() -> None:
     with pytest.raises(ValueError):
-        Commons(scripted_chat(), data_source(sales=frame()), network="some")  # type: ignore[arg-type]
+        new_agent(scripted_chat(), data_source(sales=frame()), network="some")  # type: ignore[arg-type]
 
 
 def test_chat_restores_the_async_tool_when_the_turn_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent = Commons(scripted_chat(), data_source(sales=frame()))
+    agent = new_agent(scripted_chat(), data_source(sales=frame()))
 
     def unavailable(**_: Any) -> NoReturn:
         raise ConnectionError("provider unavailable")
@@ -511,14 +512,14 @@ def test_chat_restores_the_async_tool_when_the_turn_fails(
 
 
 def test_chat_leaves_a_removed_run_python_removed() -> None:
-    agent = Commons(scripted_chat([text("Hi.")]), data_source(sales=frame()))
+    agent = new_agent(scripted_chat([text("Hi.")]), data_source(sales=frame()))
     agent.set_tools([tool for tool in agent.get_tools() if tool.name != "run_python"])
     agent.chat("Hello?", echo="none")
     assert "run_python" not in {tool.name for tool in agent.get_tools()}
 
 
 def test_the_first_run_python_result_of_a_turn_asks_for_citations() -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat([tool_request(code="1 + 1"), text("Done.")]),
         data_source(sales=frame()),
     )
@@ -528,7 +529,7 @@ def test_the_first_run_python_result_of_a_turn_asks_for_citations() -> None:
 
 
 def test_dropping_the_agent_stops_its_session_thread() -> None:
-    agent = Commons(
+    agent = new_agent(
         scripted_chat([tool_request(code="1"), text("Done.")]),
         data_source(sales=frame()),
     )

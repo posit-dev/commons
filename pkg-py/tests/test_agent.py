@@ -10,12 +10,20 @@ import pytest
 from chatlas import Chat, ContentToolResult, Tool, UserTurn
 from pydantic import BaseModel, Field
 
-from commons import Injected, context_layer, data_source, measure, semantic_layer
-from commons._agent import Commons
+from commons import (
+    Commons,
+    Injected,
+    context_layer,
+    data_source,
+    measure,
+    semantic_layer,
+)
+from commons._agent import Agent
 from commons._citations import CorpusEntry
 from commons._connect import ConnectClient
 from commons._reminders import RESTORED_CONVERSATION_REMINDER, ContentTurnReminder
 from commons._tracing import CAPTURE_VAR
+from tests._agents import new_agent
 
 from ._connect_fake import connect_fake
 from ._provider import ScriptedProvider, scripted_chat, text
@@ -53,23 +61,23 @@ def client() -> Chat:
 
 # The agent builds its own chat, so what it registered and what it tells the
 # model are read off the agent rather than off the client it was given.
-def tool_names(agent: Commons) -> list[str]:
+def tool_names(agent: Agent) -> list[str]:
     return [tool.name for tool in agent.get_tools() if isinstance(tool, Tool)]
 
 
-def prompt(agent: Commons) -> str:
+def prompt(agent: Agent) -> str:
     system_prompt = agent.system_prompt
     assert system_prompt is not None
     return system_prompt
 
 
-def agent_tool(agent: Commons, name: str) -> Tool:
+def agent_tool(agent: Agent, name: str) -> Tool:
     tool = next(tool for tool in agent.get_tools() if tool.name == name)
     assert isinstance(tool, Tool)
     return tool
 
 
-def call_tool(agent: Commons, tool: str, /, **arguments: Any) -> str:
+def call_tool(agent: Agent, tool: str, /, **arguments: Any) -> str:
     result = agent_tool(agent, tool).func(**arguments)
     assert isinstance(result, ContentToolResult)
     assert isinstance(result.value, str)
@@ -81,35 +89,35 @@ def call_tool(agent: Commons, tool: str, /, **arguments: Any) -> str:
 
 def test_the_client_has_to_be_a_chat(source: Any) -> None:
     with pytest.raises(TypeError, match="chatlas.Chat"):
-        Commons("not a chat", source)  # type: ignore[arg-type]
+        new_agent("not a chat", source)  # type: ignore[arg-type]
 
 
 def test_data_sources_has_to_hold_data_sources(client: Chat) -> None:
     with pytest.raises(TypeError, match="commons.data_source"):
-        Commons(client, "sales")  # type: ignore[arg-type]
+        new_agent(client, "sales")  # type: ignore[arg-type]
 
     with pytest.raises(TypeError, match="warehouse is not"):
-        Commons(client, {"warehouse": frame()})  # type: ignore[dict-item]
+        new_agent(client, {"warehouse": frame()})  # type: ignore[dict-item]
 
 
 def test_an_agent_needs_at_least_one_data_source(client: Chat) -> None:
     with pytest.raises(ValueError, match="at least one DataSource"):
-        Commons(client, {})
+        new_agent(client, {})
 
 
 def test_the_layers_have_to_be_layers(client: Chat, source: Any) -> None:
     with pytest.raises(TypeError, match="commons.context_layer"):
-        Commons(client, source, context_layer="notes.md")  # type: ignore[arg-type]
+        new_agent(client, source, context_layer="notes.md")  # type: ignore[arg-type]
 
     with pytest.raises(TypeError, match="commons.semantic_layer"):
-        Commons(client, source, semantic_layer=[])  # type: ignore[arg-type]
+        new_agent(client, source, semantic_layer=[])  # type: ignore[arg-type]
 
 
 def test_instructions_naming_a_missing_file_fail_at_construction(
     client: Chat, source: Any, tmp_path: Path
 ) -> None:
     with pytest.raises(FileNotFoundError):
-        Commons(client, source, instructions=str(tmp_path / "absent.md"))
+        new_agent(client, source, instructions=str(tmp_path / "absent.md"))
 
 
 def test_a_system_prompt_on_the_client_warns_and_is_ignored(
@@ -118,7 +126,7 @@ def test_a_system_prompt_on_the_client_warns_and_is_ignored(
     client.system_prompt = "You are a pirate."
 
     with pytest.warns(UserWarning, match="system prompt"):
-        agent = Commons(client, source)
+        agent = new_agent(client, source)
 
     assert "pirate" not in prompt(agent)
 
@@ -129,7 +137,7 @@ def test_the_clients_history_warns_and_does_not_carry_over(
     client.add_turn(UserTurn("An earlier question."))
 
     with pytest.warns(UserWarning, match="set_turns"):
-        agent = Commons(client, source)
+        agent = new_agent(client, source)
 
     assert agent.get_turns() == []
     assert len(client.get_turns()) == 1
@@ -140,20 +148,20 @@ def test_ignored_client_state_warns_before_other_arguments_fail(
 ) -> None:
     client.system_prompt = "You are a pirate."
 
-    # pkg-r/R/commons.R warns about the ignored prompt before it checks
+    # pkg-r/R/agent.R warns about the ignored prompt before it checks
     # anything else, so a bad later argument does not eat the warning.
     with (
         pytest.warns(UserWarning, match="system prompt"),
-        pytest.raises(TypeError, match="commons.data_source"),
+        pytest.raises(TypeError, match="commons.Commons"),
     ):
-        Commons(client, "sales")  # type: ignore[arg-type]
+        Agent(client, "sales")  # type: ignore[arg-type]
 
 
 # ---- the agent's own chat -------------------------------------------------
 
 
 def test_an_agent_is_a_chatlas_chat(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # Everything that hands a chat client to shinychat, chatlas, or anything
     # else gates on this type rather than on a duck-typed surface.
@@ -161,7 +169,7 @@ def test_an_agent_is_a_chatlas_chat(client: Chat, source: Any) -> None:
 
 
 def test_the_client_it_was_given_is_left_alone(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # The agent brings its own tools and prompt, and someone else may still be
     # holding this object, so none of that reaches it.
@@ -174,7 +182,7 @@ def test_the_client_it_was_given_is_left_alone(client: Chat, source: Any) -> Non
 def test_model_parameters_carry_onto_the_agents_chat(client: Chat, source: Any) -> None:
     client.set_model_params(temperature=0.0, seed=7)
 
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # Reading chatlas' own attribute is the only way to see these, and doing
     # it here on purpose means a chatlas that renames it fails loudly rather
@@ -192,7 +200,7 @@ def test_model_parameters_that_cannot_be_read_are_reported(
     monkeypatch.delattr(client, "_standard_model_params")
 
     with pytest.warns(UserWarning, match="set_model_params"):
-        Commons(client, source)
+        new_agent(client, source)
 
 
 def test_the_provider_arguments_and_conversation_id_carry_over(
@@ -201,7 +209,7 @@ def test_the_provider_arguments_and_conversation_id_carry_over(
     client.kwargs_chat = {"max_tokens": 2048}  # type: ignore[typeddict-unknown-key]
     client.conversation_id = "abc123"
 
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
     client.kwargs_chat["max_tokens"] = 8  # type: ignore[typeddict-unknown-key]
 
     assert agent.kwargs_chat == {"max_tokens": 2048}
@@ -211,7 +219,7 @@ def test_the_provider_arguments_and_conversation_id_carry_over(
 
 
 def test_get_turns_offers_chatlas_own_views(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     assert agent.get_turns() == []
     assert agent.get_turns(include_system_prompt=True)[0].text == prompt(agent)
@@ -223,7 +231,7 @@ def test_get_turns_offers_chatlas_own_views(client: Chat, source: Any) -> None:
 def test_the_rest_of_chatlas_surface_works_on_the_agent(
     client: Chat, source: Any
 ) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     agent.set_model_params(temperature=0.0)
 
@@ -236,18 +244,16 @@ def test_the_tools_it_registered_are_public(client: Chat, source: Any) -> None:
     def total_revenue() -> float:
         return 1700.0
 
-    agent = Commons(client, source, semantic_layer=semantic_layer(total_revenue))
+    agent = new_agent(client, source, semantic_layer=semantic_layer(total_revenue))
 
     names = tool_names(agent)
 
     assert "call_measure" in names
-    assert names == [
-        tool.name for tool in agent.get_tools() if isinstance(tool, Tool)
-    ]
+    assert names == [tool.name for tool in agent.get_tools() if isinstance(tool, Tool)]
 
 
 def test_the_rendered_prompt_is_public(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # A source-derived field, so this is the assembled prompt rather than
     # whatever the template says on its own.
@@ -255,10 +261,8 @@ def test_the_rendered_prompt_is_public(client: Chat, source: Any) -> None:
     assert "sales" in agent.system_prompt
 
 
-def test_the_prompt_is_writable_as_it_is_on_any_chat(
-    client: Chat, source: Any
-) -> None:
-    agent = Commons(client, source)
+def test_the_prompt_is_writable_as_it_is_on_any_chat(client: Chat, source: Any) -> None:
+    agent = new_agent(client, source)
 
     # chatlas's own setter, kept rather than closed off, because a chat UI
     # swapping clients assigns the previous client's prompt onto the new one.
@@ -270,7 +274,7 @@ def test_the_prompt_is_writable_as_it_is_on_any_chat(
 def test_the_conversation_id_is_readable_and_writable(
     client: Chat, source: Any
 ) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # shinychat assigns the id it allocated behind
     # `hasattr(client, "conversation_id")`, and skips it in silence
@@ -281,7 +285,7 @@ def test_the_conversation_id_is_readable_and_writable(
     assert agent.conversation_id == "conv-1"
 
 
-# ---- the entry points Commons does not support --------------------
+# ---- the entry points an Agent does not support --------------------
 
 
 # chatlas's answer-producing surface. An agent implements the first two and
@@ -301,14 +305,14 @@ ENTRY_POINTS = [
 
 
 def test_no_answer_producing_method_is_left_inherited() -> None:
-    assert [name for name in ENTRY_POINTS if name not in vars(Commons)] == []
+    assert [name for name in ENTRY_POINTS if name not in vars(Agent)] == []
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS[2:])
 def test_an_entry_point_that_skips_commons_refuses(
     client: Chat, source: Any, name: str
 ) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     with pytest.raises(NotImplementedError, match=name):
         getattr(agent, name)()
@@ -318,7 +322,7 @@ async def test_a_structured_stream_refuses(client: Chat, source: Any) -> None:
     class Revenue(BaseModel):
         total: float
 
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     with pytest.raises(NotImplementedError, match="data_model"):
         await agent.stream_async("How much?", data_model=Revenue)
@@ -327,7 +331,7 @@ async def test_a_structured_stream_refuses(client: Chat, source: Any) -> None:
 def test_an_agent_cannot_be_copied(client: Chat, source: Any) -> None:
     # chatlas forks a chat by copying it, and so does a chat UI asking a
     # throwaway question; a source's connection does not survive that.
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     with pytest.raises(NotImplementedError, match="cannot be copied"):
         copy.deepcopy(agent)
@@ -339,7 +343,7 @@ def test_an_agent_cannot_be_copied(client: Chat, source: Any) -> None:
 def test_an_agent_registers_the_tools_its_composition_earns(
     client: Chat, source: Any
 ) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # Which conditions earn which tool is pinned by
     # tests/shared/tool-registration.json; what matters here is that the
@@ -358,18 +362,18 @@ def test_a_semantic_layer_earns_the_measure_tools(client: Chat, source: Any) -> 
     def order_count() -> int:
         return 3
 
-    agent = Commons(client, source, semantic_layer=semantic_layer(order_count))
+    agent = new_agent(client, source, semantic_layer=semantic_layer(order_count))
 
     assert "search_pool" in tool_names(agent)
     assert "call_measure" in tool_names(agent)
 
 
 def test_the_system_prompt_names_the_tables(client: Chat, source: Any) -> None:
-    assert "- sales" in prompt(Commons(client, source))
+    assert "- sales" in prompt(new_agent(client, source))
 
 
 def test_instructions_are_appended_to_the_prompt(client: Chat, source: Any) -> None:
-    agent = Commons(client, source, instructions="Use fiscal-year conventions.")
+    agent = new_agent(client, source, instructions="Use fiscal-year conventions.")
 
     assert prompt(agent).endswith("Use fiscal-year conventions.")
 
@@ -380,7 +384,7 @@ def test_instructions_can_be_read_from_a_file(
     path = tmp_path / "house-style.md"
     path.write_text("Round revenue to whole dollars.", encoding="utf-8")
 
-    agent = Commons(client, source, instructions=str(path))
+    agent = new_agent(client, source, instructions=str(path))
 
     assert prompt(agent).endswith("Round revenue to whole dollars.")
 
@@ -393,17 +397,17 @@ def test_the_prompt_describes_the_tools_the_agent_actually_has(
         return 3
 
     with_measures = prompt(
-        Commons(client, source, semantic_layer=semantic_layer(order_count))
+        new_agent(client, source, semantic_layer=semantic_layer(order_count))
     )
-    bare = prompt(Commons(scripted_chat(), source))
+    bare = prompt(new_agent(scripted_chat(), source))
 
     assert "call_measure" in with_measures
     assert "call_measure" not in bare
 
 
 def test_the_model_decides_which_reminder_the_prompt_expects(source: Any) -> None:
-    five = prompt(Commons(scripted_chat(model="claude-opus-5"), source))
-    later = prompt(Commons(scripted_chat(model="claude-opus-5-5"), source))
+    five = prompt(new_agent(scripted_chat(model="claude-opus-5"), source))
+    later = prompt(new_agent(scripted_chat(model="claude-opus-5-5"), source))
 
     # needs_brevity_prompting() drives one prompt section, so the two differ.
     assert five != later
@@ -419,7 +423,7 @@ def test_the_context_layer_gains_the_sources_prose(
     notes.write_text("Revenue means booked revenue.", encoding="utf-8")
     layer = context_layer(files=[notes])
 
-    agent = Commons(client, documented, context_layer=layer)
+    agent = new_agent(client, documented, context_layer=layer)
 
     assert agent._context_layer is not None
     assert agent._context_layer is not layer
@@ -431,7 +435,7 @@ def test_the_context_layer_gains_the_sources_prose(
 def test_an_agent_with_nothing_to_retrieve_has_no_context_layer(
     client: Chat, source: Any
 ) -> None:
-    assert Commons(client, source)._context_layer is None
+    assert new_agent(client, source)._context_layer is None
 
 
 def test_the_citation_corpus_holds_the_trusted_text(
@@ -440,7 +444,7 @@ def test_the_citation_corpus_holds_the_trusted_text(
     notes = tmp_path / "notes.md"
     notes.write_text("Canopy cover is always acre-weighted.", encoding="utf-8")
 
-    agent = Commons(client, source, context_layer=context_layer(files=[notes]))
+    agent = new_agent(client, source, context_layer=context_layer(files=[notes]))
 
     corpus = agent.citation_corpus()
     assert all(isinstance(entry, CorpusEntry) for entry in corpus)
@@ -448,8 +452,8 @@ def test_the_citation_corpus_holds_the_trusted_text(
 
 
 def test_the_conversation_state_is_the_agents_own(client: Chat, source: Any) -> None:
-    first = Commons(client, source)
-    second = Commons(scripted_chat(), source)
+    first = new_agent(client, source)
+    second = new_agent(scripted_chat(), source)
 
     first._handles.register(frame())
 
@@ -458,7 +462,7 @@ def test_the_conversation_state_is_the_agents_own(client: Chat, source: Any) -> 
 
 
 def test_one_handle_store_serves_every_tool_call(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     call_tool(agent, "run_sql", sql="SELECT revenue FROM sales")
     call_tool(agent, "run_sql", sql="SELECT region FROM sales")
@@ -471,7 +475,7 @@ def test_a_tables_dictionary_entry_is_delivered_once_per_conversation(
 ) -> None:
     path = tmp_path / "data-dict.yaml"
     path.write_text(DICTIONARY, encoding="utf-8")
-    agent = Commons(client, data_source(sales=frame(), dictionary=path))
+    agent = new_agent(client, data_source(sales=frame(), dictionary=path))
 
     first = call_tool(agent, "run_sql", sql="SELECT revenue FROM sales")
     second = call_tool(agent, "run_sql", sql="SELECT region FROM sales")
@@ -489,7 +493,7 @@ def test_a_measure_receives_a_named_sources_connection(client: Chat) -> None:
         rows = warehouse.execute("SELECT count(*) AS n FROM sales").fetchall()
         return int(rows[0][0])
 
-    agent = Commons(
+    agent = new_agent(
         client,
         {"warehouse": data_source(sales=frame())},
         semantic_layer=semantic_layer(order_count),
@@ -512,7 +516,7 @@ def test_a_measure_can_still_take_an_argument_the_model_supplies(
         ).fetchall()
         return float(rows[0][0])
 
-    agent = Commons(
+    agent = new_agent(
         client,
         {"warehouse": data_source(sales=frame())},
         semantic_layer=semantic_layer(region_revenue),
@@ -532,7 +536,9 @@ def test_an_injected_argument_matching_no_source_fails_at_construction(
         return 0
 
     with pytest.raises(ValueError, match="order_count"):
-        Commons(client, {"finance": source}, semantic_layer=semantic_layer(order_count))
+        new_agent(
+            client, {"finance": source}, semantic_layer=semantic_layer(order_count)
+        )
 
 
 def test_a_lone_unnamed_source_has_no_name_to_inject_by(
@@ -543,7 +549,7 @@ def test_a_lone_unnamed_source_has_no_name_to_inject_by(
         return 0
 
     with pytest.raises(ValueError, match="no named data sources"):
-        Commons(client, source, semantic_layer=semantic_layer(order_count))
+        new_agent(client, source, semantic_layer=semantic_layer(order_count))
 
 
 # ---- prewarming -----------------------------------------------------------
@@ -554,7 +560,7 @@ def test_prewarm_builds_the_context_store_before_the_first_search(
 ) -> None:
     notes = tmp_path / "notes.md"
     notes.write_text("# Revenue\n\nRevenue means booked revenue.", encoding="utf-8")
-    agent = Commons(client, source, context_layer=context_layer(files=[notes]))
+    agent = new_agent(client, source, context_layer=context_layer(files=[notes]))
     layer = agent._context_layer
     assert layer is not None
     assert layer._store_cache is None
@@ -566,14 +572,14 @@ def test_prewarm_builds_the_context_store_before_the_first_search(
 
 
 def test_prewarm_without_a_context_layer_is_a_no_op(client: Chat, source: Any) -> None:
-    Commons(client, source).prewarm()
+    new_agent(client, source).prewarm()
 
 
 def test_prewarm_reads_a_boards_pins(client: Chat, tmp_path: Path) -> None:
     pins = pytest.importorskip("pins")
     board = pins.board_folder(str(tmp_path))
     board.pin_write(frame(), "sales-pin", type="csv")
-    agent = Commons(client, data_source(board, tables={"sales": "sales-pin"}))
+    agent = new_agent(client, data_source(board, tables={"sales": "sales-pin"}))
     source = agent._sources["data"]
     assert source.pending is not None and source.pending.pins
 
@@ -586,7 +592,7 @@ def test_prewarm_propagates_a_failure(client: Chat, tmp_path: Path) -> None:
     pins = pytest.importorskip("pins")
     board = pins.board_folder(str(tmp_path))
     board.pin_write({"not": "a frame"}, "sales-pin", type="json")
-    agent = Commons(client, data_source(board, tables={"sales": "sales-pin"}))
+    agent = new_agent(client, data_source(board, tables={"sales": "sales-pin"}))
 
     # A cold cache should fail a deploy rather than warn and continue.
     with pytest.raises(TypeError, match="not a data frame"):
@@ -597,7 +603,7 @@ def test_prewarm_propagates_a_failure(client: Chat, tmp_path: Path) -> None:
 
 
 def test_the_agent_asks_the_clients_own_provider(client: Chat, source: Any) -> None:
-    agent = Commons(client, source)
+    agent = new_agent(client, source)
 
     # The provider carries the model, so taking it is how the agent ends up
     # talking to what the caller chose.
@@ -606,15 +612,15 @@ def test_the_agent_asks_the_clients_own_provider(client: Chat, source: Any) -> N
 
 
 def test_an_agent_says_how_many_sources_it_has(client: Chat, source: Any) -> None:
-    assert repr(Commons(client, source)) == "A commons agent over 1 data source."
+    assert repr(new_agent(client, source)) == "A commons agent over 1 data source."
     assert (
-        repr(Commons(scripted_chat(), {"a": source, "b": data_source(other=frame())}))
+        repr(new_agent(scripted_chat(), {"a": source, "b": data_source(other=frame())}))
         == "A commons agent over 2 data sources."
     )
 
 
 def test_the_scripted_provider_answers_offline(client: Chat, source: Any) -> None:
-    agent = Commons(scripted_chat([text("Two orders.")]), source)
+    agent = new_agent(scripted_chat([text("Two orders.")]), source)
 
     assert str(agent.chat("How many orders?", echo="none")) == "Two orders."
 
@@ -623,7 +629,7 @@ def test_the_scripted_provider_answers_offline(client: Chat, source: Any) -> Non
 
 
 def test_a_chat_turn_carries_the_models_reminder(source: Any) -> None:
-    agent = Commons(scripted_chat([text("Answer.")], model="claude-opus-5"), source)
+    agent = new_agent(scripted_chat([text("Answer.")], model="claude-opus-5"), source)
 
     agent.chat("How many orders?", echo="none")
 
@@ -636,7 +642,7 @@ def test_a_chat_turn_carries_the_models_reminder(source: Any) -> None:
 
 
 def test_a_successful_chat_spends_the_queued_restore_reminder(source: Any) -> None:
-    agent = Commons(scripted_chat([text("First."), text("Second.")]), source)
+    agent = new_agent(scripted_chat([text("First."), text("Second.")]), source)
     agent.queue_restore_reminder()
 
     agent.chat("First question.", echo="none")
@@ -655,7 +661,7 @@ def test_a_successful_chat_spends_the_queued_restore_reminder(source: Any) -> No
 
 
 def test_a_chat_starts_a_new_citation_request(source: Any) -> None:
-    agent = Commons(scripted_chat([text("Answer.")]), source)
+    agent = new_agent(scripted_chat([text("Answer.")]), source)
     agent._citation_request.requested = True
 
     agent.chat("How many orders?", echo="none")
@@ -667,12 +673,12 @@ def test_a_chat_starts_a_new_citation_request(source: Any) -> None:
 
 
 def test_an_agent_does_not_log_by_default(client: Chat, source: Any) -> None:
-    assert Commons(client, source)._tracing is False
+    assert new_agent(client, source)._tracing is False
 
 
 def test_log_must_be_a_bool_at_construction(client: Chat, source: Any) -> None:
     with pytest.raises(TypeError, match="log must be True or False"):
-        Commons(client, source, log="yes")  # type: ignore[arg-type]
+        new_agent(client, source, log="yes")  # type: ignore[arg-type]
 
 
 def test_a_bad_share_with_fails_before_the_sandbox_is_built(
@@ -683,7 +689,7 @@ def test_a_bad_share_with_fails_before_the_sandbox_is_built(
 
     monkeypatch.setattr("commons._agent.Worker", no_worker)
     with pytest.raises(TypeError, match="sequence of Posit Connect usernames"):
-        Commons(client, source, log=True, share_with="ada")  # type: ignore[arg-type]
+        new_agent(client, source, log=True, share_with="ada")  # type: ignore[arg-type]
 
 
 def test_an_agent_logs_when_tracing_is_set_up(
@@ -691,7 +697,7 @@ def test_an_agent_logs_when_tracing_is_set_up(
 ) -> None:
     pytest.importorskip("opentelemetry.sdk")
     monkeypatch.setenv(CAPTURE_VAR, "true")
-    assert Commons(client, source, log=True)._tracing is True
+    assert new_agent(client, source, log=True)._tracing is True
 
 
 def test_a_connect_outage_does_not_stop_construction(
@@ -703,8 +709,10 @@ def test_a_connect_outage_does_not_stop_construction(
     monkeypatch.setenv("CONNECT_API_KEY", "the-api-key")
     monkeypatch.setenv(CAPTURE_VAR, "true")
     with pytest.warns(UserWarning, match="Could not share") as caught:
-        agent = Commons(client, source, log=True, share_with=["ada"])
-    assert isinstance(agent, Commons)
+        agent = Agent(
+            client, Commons(data_sources=source), log=True, share_with=["ada"]
+        )
+    assert isinstance(agent, Agent)
     # Raised two calls below the agent, and still attributed to its builder.
     assert [warning.filename for warning in caught] == [__file__]
 
@@ -713,7 +721,7 @@ def test_a_logging_warning_names_the_line_that_built_the_agent(
     client: Chat, source: Any
 ) -> None:
     with pytest.warns(UserWarning, match="only applies when log=True") as caught:
-        Commons(client, source, share_with=["ada"])
+        Agent(client, Commons(data_sources=source), share_with=["ada"])
     assert [warning.filename for warning in caught] == [__file__]
 
 
@@ -729,5 +737,5 @@ def test_a_failed_construction_changes_nothing_on_connect(
     )
     monkeypatch.setenv(CAPTURE_VAR, "true")
     with pytest.raises(ValueError, match="network"):
-        Commons(client, source, network="bogus", log=True, share_with=["ada"])  # type: ignore[arg-type]
+        new_agent(client, source, network="bogus", log=True, share_with=["ada"])  # type: ignore[arg-type]
     assert seen == []

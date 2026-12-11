@@ -56,7 +56,7 @@ TRACE_PAGE_SIZE = 1000
 TRACE_ACCESS_MESSAGE = (
     "Couldn't read this content's traces from Posit Connect. Reading traces "
     "requires editor access: the CONNECT_API_KEY user must own the content or "
-    "be a collaborator. See the share_with argument of commons.Commons."
+    "be a collaborator. See the share_with argument of commons.Agent."
 )
 
 MISSING_CONTENT_MESSAGE = "Can't find this content on Posit Connect."

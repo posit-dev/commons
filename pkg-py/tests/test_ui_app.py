@@ -15,15 +15,16 @@ from htmltools import RenderedHTML
 from shiny.session import session_context
 
 import commons
-from commons._agent import Commons
+from commons._agent import Agent
+from tests._agents import new_agent
 
 from ._provider import scripted_chat
 from ._session import IdleSession
 
 
-def agent() -> Commons:
+def agent() -> Agent:
     frame = pd.DataFrame({"revenue": [500.0, 900.0], "region": ["EMEA", "Americas"]})
-    return Commons(scripted_chat(), commons.data_source(sales=frame))
+    return new_agent(scripted_chat(), commons.data_source(sales=frame))
 
 
 def test_the_app_is_a_shiny_app() -> None:
@@ -86,7 +87,7 @@ def test_the_app_warms_the_agent_once_it_serves_its_first_page(
 ) -> None:
     notes = tmp_path / "notes.md"
     notes.write_text("# Revenue\n\nRevenue means booked revenue.", encoding="utf-8")
-    the_agent = Commons(
+    the_agent = new_agent(
         scripted_chat(),
         commons.data_source(
             sales=pd.DataFrame({"revenue": [500.0], "region": ["EMEA"]})

@@ -298,7 +298,7 @@ def _load_skill_description(skills: Mapping[str, Skill]) -> str:
     )
 
 
-def _resolve_source(
+def resolve_source(
     sources: Mapping[str, DataSource], name: str | None
 ) -> tuple[str, DataSource]:
     if not sources:
@@ -367,25 +367,9 @@ def _search_pool(context: ToolContext, semantic: SemanticRegistry) -> Tool:
 
 def _call_measure(context: ToolContext) -> Tool:
     def call_measure(name: str, arguments: str = "{}") -> ContentToolResult:
-        record = context.measures.get(name)
-        if record is None:
-            available = (
-                f"Registered measures: {', '.join(context.measures)}."
-                if context.measures
-                else "No measures are registered."
-            )
-            raise ValueError(f"No measure named {name!r}. {available}")
-        args = record.validate_args(_parse_json_arguments(arguments))
-        injected = context.injections.get(name, {})
-        # A measure takes a source's connection by the source's own name, and
-        # a board source has to have read its pins before that connection can
-        # answer: the measure holds the connection, not the DataSource, so
-        # the read-on-demand that query() does never fires for it.
-        for argument in injected:
-            source = context.sources.get(argument)
-            if source is not None:
-                source.ensure_loaded()
-        value = record.func(**args, **injected)
+        record, args, value = run_measure(
+            context.measures, context.injections, context.sources, name, arguments
+        )
         # A measure that built its own tool result — a plot, a displayable
         # table — has already said how it should look; commons only fills in
         # what it alone knows.
@@ -521,6 +505,35 @@ def _framed_html(args: Mapping[str, Any], html: Any, record: Measure) -> Any:
     )
 
 
+def run_measure(
+    measures: Mapping[str, Measure],
+    injections: Mapping[str, Mapping[str, Any]],
+    sources: Mapping[str, DataSource],
+    name: str,
+    arguments: Any,
+) -> tuple[Measure, dict[str, Any], Any]:
+    """Run a measure; return it, its validated arguments, and what it returned."""
+    record = measures.get(name)
+    if record is None:
+        available = (
+            f"Registered measures: {', '.join(measures)}."
+            if measures
+            else "No measures are registered."
+        )
+        raise ValueError(f"No measure named {name!r}. {available}")
+    args = record.validate_args(_parse_json_arguments(arguments))
+    injected = injections.get(name, {})
+    # A measure takes a source's connection by the source's own name, and
+    # a board source has to have read its pins before that connection can
+    # answer: the measure holds the connection, not the DataSource, so
+    # the read-on-demand that query() does never fires for it.
+    for argument in injected:
+        source = sources.get(argument)
+        if source is not None:
+            source.ensure_loaded()
+    return record, args, record.func(**args, **injected)
+
+
 def _parse_json_arguments(arguments: Any) -> dict[str, Any]:
     """Read a measure's `arguments`, which a provider may send several ways.
 
@@ -578,7 +591,7 @@ def _call_metrics(context: ToolContext, semantic: SemanticRegistry) -> Tool:
         arguments: str = "{}",
         source: str | None = None,
     ) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         return call_metrics(
             context.definitions,
             resolved,
@@ -649,7 +662,7 @@ def _call_calculation(context: ToolContext) -> Tool:
     def call_calculation_tool(
         name: str, arguments: str = "{}", source: str | None = None
     ) -> ContentToolResult:
-        label, _ = _resolve_source(context.sources, source)
+        label, _ = resolve_source(context.sources, source)
         return call_calculation(
             context.sources,
             label,
@@ -685,7 +698,7 @@ def _search_catalog(context: ToolContext) -> Tool:
     def search_catalog(
         query: str, kinds: list[str] | None = None, source: str | None = None
     ) -> ContentToolResult:
-        _, resolved = _resolve_source(context.sources, source)
+        _, resolved = resolve_source(context.sources, source)
         if not catalog_searchable(resolved):
             return tool_result(
                 "This data source does not have a searchable catalog.",
@@ -805,9 +818,9 @@ def _describe_table(context: ToolContext) -> Tool:
     )
 
     def describe_table(table: str, source: str | None = None) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         return tool_result(
-            _describe_table_text(resolved, label, table, context.first_touch),
+            describe_table_text(resolved, label, table, context.first_touch),
             title=TABLE_INSPECTION.settled,
         )
 
@@ -833,7 +846,7 @@ def _describe_table(context: ToolContext) -> Tool:
     )
 
 
-def _describe_table_text(
+def describe_table_text(
     source: DataSource, label: str, table: str, tracker: FirstTouch
 ) -> str:
     check_session(source.backend, source.session)
@@ -927,7 +940,7 @@ def run_sql_description(
 
 def _run_sql(context: ToolContext) -> Tool:
     def run_sql(sql: str, source: str | None = None) -> ContentToolResult:
-        label, resolved = _resolve_source(context.sources, source)
+        label, resolved = resolve_source(context.sources, source)
         expanded, applied = expand_tokens(sql, context.definitions.for_source(label))
         rows = resolved.query(expanded)
         body = "\n\n".join(

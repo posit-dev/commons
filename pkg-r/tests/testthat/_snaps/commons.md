@@ -182,7 +182,7 @@
       Sources: sales_db. Tables: sales.
       Measures:
         - order_count: Count orders, optionally filtered by region and a revenue ceiling.
-      Trusted metrics: 3. Find them with `$search()`.
+      Trusted metrics: 1. Find them with `$search()`.
       Methods:
         $search(query)
         $measure(name, arguments = list())
@@ -190,11 +190,11 @@
         $context(query)
         $describe(table, source = NULL)
         $run_sql(query, source = NULL)
-      This object provides access to trusted code and context. Before writing
-      your own analysis code or SQL, look for existing code with `$search()`
-      and run it with `$measure()` or `$metrics()`. When none fits, check
-      `$context("your query")` for guidance on the approach. Say in your
-      answer which numbers came from trusted calculations and which didn't.
+      This object provides access to trusted code and context. Before writing your
+      own analysis code or SQL, look for existing code with `$search()` and run it
+      with `$measure()` or `$metrics()`. When none fits, check `$context("your
+      query")` for guidance on the approach. Say in your answer which numbers came
+      from trusted calculations and which didn't.
 
 # commons() prints its instructions
 
@@ -209,8 +209,8 @@
         $search(query)
         $describe(table, source = NULL)
         $run_sql(query, source = NULL)
-      This object provides access to trusted code and context. Say in your
-      answer which numbers came from trusted calculations and which didn't.
+      This object provides access to trusted code and context. Say in your answer
+      which numbers came from trusted calculations and which didn't.
 
 # commons() validates its instructions
 
@@ -231,6 +231,6 @@
         $search(query)
         $describe(table, source = NULL)
         $run_sql(query, source = NULL)
-      This object provides access to trusted code and context. Say in your
-      answer which numbers came from trusted calculations and which didn't.
+      This object provides access to trusted code and context. Say in your answer
+      which numbers came from trusted calculations and which didn't.
 

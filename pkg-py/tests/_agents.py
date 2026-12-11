@@ -13,8 +13,8 @@ from typing import Any
 import pandas as pd
 from chatlas.types import Content
 
-from commons import data_source
-from commons._agent import Commons
+from commons import Commons, data_source
+from commons._agent import Agent
 
 from ._provider import scripted_chat
 
@@ -29,12 +29,12 @@ def sales() -> Any:
     return data_source(sales=frame())
 
 
-async def collect(agent: Commons, *args: Any, **kwargs: Any) -> list[Any]:
+async def collect(agent: Agent, *args: Any, **kwargs: Any) -> list[Any]:
     return [chunk async for chunk in await agent.stream_async(*args, **kwargs)]
 
 
-def agent_over(source: Any, responses: Iterable[Sequence[Content]] = ()) -> Commons:
-    return Commons(scripted_chat(responses), source)
+def agent_over(source: Any, responses: Iterable[Sequence[Content]] = ()) -> Agent:
+    return new_agent(scripted_chat(responses), source)
 
 
 def logging_agent_over(
@@ -43,7 +43,7 @@ def logging_agent_over(
     *,
     conversation_id: str | None = None,
     **options: Any,
-) -> Commons:
+) -> Agent:
     """An agent with trajectory logging live.
 
     Needs a recording provider and message capture on, which the
@@ -51,6 +51,25 @@ def logging_agent_over(
     """
     client = scripted_chat(responses)
     client.conversation_id = conversation_id
-    agent = Commons(client, source, log=True, **options)
+    agent = new_agent(client, source, log=True, **options)
     assert agent._tracing, "trajectory logging is not live"
     return agent
+
+
+def new_agent(
+    client: Any,
+    data_sources: Any,
+    semantic_layer: Any = None,
+    context_layer: Any = None,
+    *,
+    instructions: str | None = None,
+    **options: Any,
+) -> Agent:
+    """An agent over a commons built from these layers."""
+    commons = Commons(
+        data_sources=data_sources,
+        semantic_layer=semantic_layer,
+        context_layer=context_layer,
+        instructions=instructions,
+    )
+    return Agent(client, commons, **options)

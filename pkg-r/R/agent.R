@@ -274,11 +274,13 @@ Commons <- R6::R6Class(
       sources <- state$sources
       private$commons_obj <- commons
       private$sources <- sources
-      private$context_layer <- state$context_layer
+      # Read from the sources as they are now: a semantic model read since
+      # the commons object was built adds members and context.
+      private$context_layer <- commons_context_layer(state)
       private$first_touch <- new.env(parent = emptyenv())
       private$definitions <- state$definitions
-      private$semantic_models <- state$semantic_models
-      private$calculations <- state$calculations
+      private$semantic_models <- semantic_models_registry(sources)
+      private$calculations <- calculations_registry(sources)
       private$registry <- state$registry
       private$fn_sources <- state$fn_sources
       private$measure_provenance <- state$measure_provenance

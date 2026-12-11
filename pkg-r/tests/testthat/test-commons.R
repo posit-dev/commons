@@ -226,15 +226,20 @@ test_that("$metrics() accepts `where` as a string or unnamed triples", {
   })
 })
 
-test_that("`where` strings reject malformed conditions", {
-  expect_equal(
-    as_where_triples("\"region\" = 'EMEA' AND revenue > 0"),
-    as_where_triples("region = 'EMEA' AND revenue > 0")
-  )
-  expect_error(as_where_triples("a = 1 AND "), class = "rlang_error")
-  expect_error(as_where_triples("a = 1AND b = 2"), class = "rlang_error")
-  expect_error(as_where_triples("\"a = 1"), class = "rlang_error")
-  expect_error(as_where_triples("a\" = 1"), class = "rlang_error")
+test_that("`where` strings parse as the shared fixture says", {
+  fixture <- shared_fixture("where-strings")
+  expect_gt(length(fixture$parse), 0)
+  expect_gt(length(fixture$invalid), 0)
+  for (case in fixture$parse) {
+    expect_equal(as_where_triples(case$where), case$triples, info = case$name)
+  }
+  for (case in fixture$invalid) {
+    expect_error(
+      as_where_triples(case$where),
+      class = "rlang_error",
+      info = case$name
+    )
+  }
 })
 
 test_that("missing calculations and metrics don't list empty alternatives", {
@@ -246,21 +251,21 @@ test_that("missing calculations and metrics don't list empty alternatives", {
   })
 })
 
-test_that("$metrics() preserves quoted numeric strings in where", {
-  sales <- data.frame(region = c("001", "1"), revenue = c(10, 20))
-  tr <- commons(
-    data_sources = data_source(
-      sales = sales,
-      dictionary = local_definitions_dict(c(
-        "      - name: n_orders",
-        "        expr: ROW_COUNT()"
-      ))
-    )
-  )
+test_that("$metrics() filters by a where string as the shared fixture says", {
+  spec <- shared_fixture("where-strings")$metrics
+  expect_gt(length(spec$cases), 0)
+  dictionary <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(spec$dictionary, dictionary)
+  items <- as.data.frame(lapply(spec$rows, unlist))
+  tr <- commons(data_sources = data_source(items = items, dictionary = dictionary))
 
-  expect_equal(tr$metrics("n_orders", where = "region = '001'")$n_orders, 1)
-  expect_equal(tr$metrics("n_orders", where = "region = '1'")$n_orders, 1)
-  expect_equal(tr$metrics("n_orders", where = "region = 1")$n_orders, 2)
+  for (case in spec$cases) {
+    expect_equal(
+      tr$metrics("total", where = case$where)$total,
+      case$total,
+      info = case$name
+    )
+  }
 })
 
 test_that("parsed where literals retain quoting for native semantic metrics", {

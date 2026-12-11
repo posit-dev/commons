@@ -41,7 +41,7 @@ Reconcile new evidence with earlier assumptions and decisions as it appears. Sur
 ## Workflow
 
 1. **Orient to commons.** Before scaffolding, identify the installed commons version (`importlib.metadata.version("commons")`) and locate the corresponding package source when available. Read the relevant commons documentation and skill references, then inspect the implementation, examples, and tests for the APIs the agent will use. At minimum, examine:
-   - `commons.Commons()`, `commons.data_source()`, `commons.semantic_layer()`, `commons.measure()`, and `commons.context_layer()`;
+   - `commons.Commons()`, `commons.Agent()`, `commons.data_source()`, `commons.semantic_layer()`, `commons.measure()`, and `commons.context_layer()`;
    - `commons.ui.theme()` and `commons.ui.server()`, including per-session construction;
    - measure loading and data-dictionary behavior; and
    - dependency and deployment expectations for a commons app.
@@ -99,7 +99,7 @@ Reconcile new evidence with earlier assumptions and decisions as it appears. Sur
 
 9. **Revisit the assembled design.** Review the dictionaries, measures, governed definitions, and free-text context together against the confirmed scope, intended questions, source mapping, and data flow. Check for contradictions, duplication, unsupported claims, missing provenance, and information stored in the wrong layer. Reconsider the dictionary, semantic layer, and context layer design now that the extracted artifacts are visible. Fix routine problems directly and raise only changes that affect trust or business meaning. Update the agent instruction file only when a change affects its durable guidance.
 
-10. **Complete the agent.** Fill in `requirements.txt`, `agent.py`, and `app.py`. Ensure each Shiny session receives a fresh agent, as required by `commons.ui.server()`. Construct it inside the server function, calling reusable construction code from `agent.py`; do not pass one module-level agent to every session. `commons.ui.app(agent)` shares one agent across every session, so use it only for local development. Ask the user which model provider the agent should use, since that decides where their data is sent; if one is already configured, recommend it. Enable thinking in the chatlas chat passed to `commons.Commons()`, for example with the `reasoning` argument of `chatlas.ChatAnthropic()`.
+10. **Complete the agent.** Fill in `requirements.txt`, `agent.py`, and `app.py`. Ensure each Shiny session receives a fresh agent, as required by `commons.ui.server()`. Construct it inside the server function, calling reusable construction code from `agent.py`; do not pass one module-level agent to every session. `commons.ui.app(agent)` shares one agent across every session, so use it only for local development. Ask the user which model provider the agent should use, since that decides where their data is sent; if one is already configured, recommend it. Enable thinking in the chatlas chat passed to `commons.Agent()`, for example with the `reasoning` argument of `chatlas.ChatAnthropic()`.
 
     A commons chat app installs `commons[shiny]`, or `commons[shiny,tracing]` when the agent logs conversations with `log=True`; without the `tracing` extra, `log=True` warns and records nothing. List it in `requirements.txt`, along with every package the app imports directly, the SDK of the model provider (for example `anthropic`, which chatlas does not install), and the libraries the agent's own Python code should be able to use, such as pandas and matplotlib. The agent writes Python at runtime, and its code can import only what is installed in the app's environment, so a deployment tool cannot discover those libraries from the app's source. Do not rely on transitive dependencies.
 
@@ -149,7 +149,7 @@ Reconcile new evidence with earlier assumptions and decisions as it appears. Sur
     )
     ```
 
-    Adapt `build_agent()` and the deploy command to the project; add `--exclude` patterns for scratch files and local data that should not be bundled. When the agent uses `commons.Commons(log=True)`, the agent turns on message-content capture and the content's trace setting itself; tell the user that logging starts after the deployed content restarts, and that the Connect administrator must enable OpenTelemetry and content instrumentation.
+    Adapt `build_agent()` and the deploy command to the project; add `--exclude` patterns for scratch files and local data that should not be bundled. When the agent uses `commons.Agent(log=True)`, the agent turns on message-content capture and the content's trace setting itself; tell the user that logging starts after the deployed content restarts, and that the Connect administrator must enable OpenTelemetry and content instrumentation.
 
     Verify that the agent starts, that representative context searches retrieve the intended guidance, and that it can answer a few representative questions. Check that it reaches for each extracted measure, as described at the end of extraction step 9.
 

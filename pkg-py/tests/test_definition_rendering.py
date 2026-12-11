@@ -14,7 +14,7 @@ from commons._definitions import (
 )
 from commons._definitions._registry import _gist
 
-from ._shared import load_shared_fixture
+from ._shared import load_shared_fixture, method_form
 
 SPEC = load_shared_fixture("definition-rendering")
 RECORDS = SPEC["records"]["values"]
@@ -90,3 +90,17 @@ def test_the_index_matches_the_shared_contract(case: dict) -> None:
 
     assert index_text(registry, case["cap_chars"]) == case["text"]
     assert index_overflows(registry, case["cap_chars"]) is case["overflows"]
+
+
+@pytest.mark.parametrize("case", cases("pool_text"), ids=lambda c: c["name"])
+def test_search_text_matches_the_shared_contract(case: dict) -> None:
+    """A definition found by search says how to use it, as a tool or a method.
+
+    The agent's model calls `call_metrics` and `run_sql`; a person using the
+    commons object calls `.metrics()` and `.run_sql()`.
+    """
+    from commons._pool import search_pool_text
+
+    registry = Registry([record(key) for key in case["records"]])
+    text = search_pool_text({}, registry, case["query"], methods=case["methods"])
+    assert text == method_form(case["text"])

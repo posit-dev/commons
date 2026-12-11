@@ -20,6 +20,8 @@ CASES = load_shared_fixture("where-literals")["cases"]
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
 def test_where_literal(case: dict[str, Any]) -> None:
     triple = {"column": "region", "op": "=", "value": case["value"]}
+    if "quoted" in case:
+        triple["quoted"] = case["quoted"]
     for dialect, literal in case["literals"].items():
         name = sqlglot_dialect(dialect)
         condition = _where_condition(triple, ["region"], name)

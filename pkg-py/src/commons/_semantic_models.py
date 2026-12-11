@@ -616,6 +616,7 @@ def metric_origin(
     definitions: Sequence[Any],
     rows: list[MemberRow],
     unread: Sequence[str] = (),
+    methods: bool = False,
 ) -> str:
     """Whether a metric name is a data-dict definition or a native metric.
 
@@ -646,7 +647,7 @@ def metric_origin(
             )
         )
         raise ValueError(
-            f"{name!r} is a {' or a '.join(kinds)}, not a metric.{_unread_text(unread)}"
+            f"{name!r} is a {' or a '.join(kinds)}, not a metric.{_unread_text(unread, methods)}"
         )
     available = [d.name for d in definitions if d.kind == "metric"] + [
         row.name for row in rows if row.kind == "metric"
@@ -658,7 +659,7 @@ def metric_origin(
     else:
         listed = "No trusted metrics are defined."
     raise ValueError(
-        f"No trusted metric is named {name!r}. {listed}{_unread_text(unread)}"
+        f"No trusted metric is named {name!r}. {listed}{_unread_text(unread, methods)}"
     )
 
 
@@ -666,18 +667,21 @@ def metric_origin(
 _UNREAD_SHOWN = 10
 
 
-def _unread_text(unread: Sequence[str]) -> str:
+def _unread_text(unread: Sequence[str], methods: bool = False) -> str:
     if not unread:
         return ""
     shown = list(unread)[:_UNREAD_SHOWN]
     more = len(unread) - len(shown)
     # Quoted as written: repr() would double a backslash in a label.
     listed = ", ".join(f"'{label}'" for label in shown) + (
-        f", and {more} more that search_pool finds" if more else ""
+        f", and {more} more that {'`.search()`' if methods else 'search_pool'} finds"
+        if more
+        else ""
     )
     return (
         f" Semantic models not read yet: {listed}. Name a metric on one as "
-        "`MODEL::metric`, or inspect one with describe_table."
+        "`MODEL::metric`, or inspect one with "
+        f"{'`.describe()`' if methods else 'describe_table'}."
     )
 
 
@@ -785,7 +789,9 @@ def _default_text(value: Any) -> str:
     return str(value)
 
 
-def parameters_pool_text(parameters: Mapping[str, TypedParameter]) -> str | None:
+def parameters_pool_text(
+    parameters: Mapping[str, TypedParameter], methods: bool = False
+) -> str | None:
     if not parameters:
         return None
     entries = []
@@ -797,7 +803,8 @@ def parameters_pool_text(parameters: Mapping[str, TypedParameter]) -> str | None
         )
         description = f": {parameter.description}" if parameter.description else ""
         entries.append(f"`{parameter.name}` ({parameter.type}{default}){description}")
-    return f"call_metrics arguments JSON: {', '.join(entries)}."
+    prefix = "`.metrics()` arguments" if methods else "call_metrics arguments JSON"
+    return f"{prefix}: {', '.join(entries)}."
 
 
 def member_pool_text(
@@ -805,8 +812,15 @@ def member_pool_text(
     rows: list[MemberRow],
     source_names: Sequence[str] = (),
     parameters: Mapping[str, TypedParameter] | None = None,
+    methods: bool = False,
 ) -> str:
+    """One native member as the pool shows it.
+
+    `methods` names the commons object's methods instead of the agent's tools.
+    """
     from ._pool import _prose_detail
+
+    call_metrics = "`.metrics()`" if methods else "call_metrics"
 
     reference = (
         row.name if len(member_candidates(row.name, rows)) == 1 else member_key(row)
@@ -815,19 +829,26 @@ def member_pool_text(
     lines = [f"{heading}\n{_prose_detail(row.description, None)}"]
     if row.source in source_names:
         lines.append(f"sources: {row.source}")
-    parameter_text = parameters_pool_text(parameters or {})
+    parameter_text = parameters_pool_text(parameters or {}, methods)
     if parameter_text:
         lines.append(parameter_text)
     if row.kind == "metric":
-        lines.append(f'Query with call_metrics (metrics = ["{reference}"]).')
+        query = (
+            f'`.metrics("{reference}")`'
+            if methods
+            else f'call_metrics (metrics = ["{reference}"])'
+        )
+        lines.append(f"Query with {query}.")
     elif row.kind == "dimension":
-        lines.append(f"Use as a call_metrics dimension: {reference}.")
+        lines.append(f"Use as a {call_metrics} dimension: {reference}.")
     if row.filter:
-        lines.append(f"May be applied as a call_metrics filter: {reference}.")
+        lines.append(f"May be applied as a {call_metrics} filter: {reference}.")
     return "\n".join(lines)
 
 
-def stub_pool_text(row: StubRow, source_names: Sequence[str] = ()) -> str:
+def stub_pool_text(
+    row: StubRow, source_names: Sequence[str] = (), methods: bool = False
+) -> str:
     from ._pool import _prose_detail
 
     backend = _BACKEND_NAMES.get(row.backend, "semantic model")
@@ -840,7 +861,8 @@ def stub_pool_text(row: StubRow, source_names: Sequence[str] = ()) -> str:
     return (
         f"### {row.model} --- {backend}\n"
         f"{_prose_detail(row.description, None)}{source}\n"
-        f"Inspect with `describe_table` to find {finds}."
+        f"Inspect with {'`.describe()`' if methods else '`describe_table`'} "
+        f"to find {finds}."
     )
 
 
@@ -930,7 +952,9 @@ def semantic_first_touch(source: Any, table: str) -> list[str]:
 
 
 def calculation_pool_text(
-    calculation: TrustedCalculation, source_names: Sequence[str] = ()
+    calculation: TrustedCalculation,
+    source_names: Sequence[str] = (),
+    methods: bool = False,
 ) -> str:
     source = (
         f"\nSource: `{calculation.source}`."
@@ -939,5 +963,10 @@ def calculation_pool_text(
     )
     return (
         f"### {calculation.key} --- trusted query\n{calculation.description}\n"
-        f"Arguments: none.{source}\nRun with `call_calculation`."
+        f"Arguments: none.{source}\nRun with "
+        + (
+            f'`.calculation("{calculation.key}")`.'
+            if methods
+            else "`call_calculation`."
+        )
     )

@@ -218,10 +218,9 @@ def client() -> chatlas.Chat:
     return chatlas.ChatAuto(os.getenv("CHATLAS_CHAT_PROVIDER_MODEL") or DEFAULT_MODEL)
 
 
-def agent() -> commons.Commons:
+def agent() -> commons.Agent:
     """The canopy agent, over all three layers."""
-    return commons.Commons(
-        client=client(),
+    canopy = commons.Commons(
         # Named, because a measure's `warehouse` argument is injected by name.
         data_sources={"warehouse": commons.data_source(stands=stands, surveys=surveys)},
         semantic_layer=commons.semantic_layer(
@@ -229,6 +228,7 @@ def agent() -> commons.Commons:
         ),
         context_layer=commons.context_layer(files=[shared_notes_file()]),
     )
+    return commons.Agent(client(), commons=canopy)
 
 
 QUESTIONS = [
@@ -243,7 +243,7 @@ QUESTIONS = [
 ]
 
 
-def tools_run(canopy: commons.Commons) -> list[str]:
+def tools_run(canopy: commons.Agent) -> list[str]:
     """Which tools the conversation has run, in order."""
     return [
         content.name
@@ -253,7 +253,7 @@ def tools_run(canopy: commons.Commons) -> list[str]:
     ]
 
 
-async def ask(canopy: commons.Commons, question: str) -> None:
+async def ask(canopy: commons.Agent, question: str) -> None:
     """Stream one answer, with a line naming each tool as it runs.
 
     `content="all"` is the mode a chat UI drives an agent through. Asking for
