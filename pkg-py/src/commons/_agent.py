@@ -15,7 +15,7 @@ import logging
 import warnings
 import weakref
 from collections.abc import AsyncGenerator, Mapping, Sequence
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, get_args
 
 from chatlas import Chat, StreamController, Tool, Turn, UserTurn
 from chatlas.types import ChatResponse, Content, SubmitInputArgsT
@@ -31,6 +31,7 @@ from ._citations import (
 from ._commons import Commons
 from ._data_source import DataSource
 from ._definitions import Registry
+from ._execution._backend import Network
 from ._execution._driver import Worker
 from ._execution._thread import WorkerThread
 from ._handles import HandleStore
@@ -58,6 +59,7 @@ from ._tracing import (
 __all__ = ["Agent"]
 
 EchoOptions = Literal["output", "all", "none", "text"]
+Mode = Literal["normal", "trusted only"]
 
 # How often a stream checks whether the stop button was pressed, in seconds.
 STOP_POLL_INTERVAL = 0.1
@@ -98,11 +100,12 @@ class Agent(Chat[Any, Any]):
     security boundary.
 
     `mode` is `"normal"` (the default) or `"trusted only"`. A trusted-only
-    agent has no `run_sql` or `run_python`: it answers only with trusted
-    calculations, says so when none answers the question, and shows no
-    provenance markers. It starts no Python process, so it needs no sandbox,
-    and it cannot be combined with `network="full"`. It needs at least one
-    measure, governed metric, or warehouse semantic model.
+    agent has no `run_sql` or `run_python` tools: it answers only with trusted
+    calculations, informs the user if there is no trusted calculation to answer
+    the question, and shows no provenance markers. It does not start a Python
+    process, so it needs no sandbox, and it cannot be combined with
+    `network="full"`. It needs at least one measure, governed metric,
+    or warehouse semantic model.
 
     `log` requests trajectory capture with OpenTelemetry (default `False`).
     It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
@@ -133,8 +136,8 @@ class Agent(Chat[Any, Any]):
         client: Chat,
         commons: Commons,
         *,
-        mode: Literal["normal", "trusted only"] = "normal",
-        network: Literal["none", "full"] = "none",
+        mode: Mode = "normal",
+        network: Network = "none",
         log: bool = False,
         share_with: Sequence[str] | None = None,
     ) -> None:
@@ -152,14 +155,8 @@ class Agent(Chat[Any, Any]):
                 "commons must be a Commons object, e.g. from "
                 f"commons.Commons(data_sources=...), not {type(commons).__name__}."
             )
-        if mode not in ("normal", "trusted only"):
-            raise ValueError(
-                f'mode must be one of "normal" or "trusted only", not {mode!r}.'
-            )
-        if network not in ("none", "full"):
-            raise ValueError(
-                f'network must be one of "none" or "full", not {network!r}.'
-            )
+        _check_choice("mode", mode, Mode)
+        _check_choice("network", network, Network)
         trusted_only = mode == "trusted only"
         if trusted_only and network == "full":
             raise ValueError(
@@ -265,7 +262,7 @@ class Agent(Chat[Any, Any]):
         tools: list[Tool],
         worker: Worker,
         context: ToolContext,
-        network: Literal["none", "full"],
+        network: Network,
     ) -> None:
         python = WorkerThread(worker)
         self._python = python
@@ -552,6 +549,13 @@ class Agent(Chat[Any, Any]):
     def _consume_restore_reminder(self, was_pending: bool) -> None:
         if was_pending:
             self._restore_reminder_pending = False
+
+
+def _check_choice(name: str, value: object, choices: Any) -> None:
+    allowed = get_args(choices)
+    if value not in allowed:
+        listed = " or ".join(f'"{choice}"' for choice in allowed)
+        raise ValueError(f"{name} must be one of {listed}, not {value!r}.")
 
 
 _TRUSTED_TOOLS = ("call_measure", "call_metrics", "call_calculation")
