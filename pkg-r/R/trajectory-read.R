@@ -45,7 +45,7 @@
 #'   oldest-first. Each conversation is a list with a `turns` field containing
 #'   a list of [ellmer::Turn]s and a `last_active` field containing a
 #'   `POSIXct` giving the time of the conversation's most recent chat activity.
-#'   The `user` field contains the authenticated Shiny session username from
+#'   The `user` field contains the Connect user GUID of the asker from
 #'   the earliest recorded non-title chat, when supplied by Connect, or
 #'   `NA_character_` when unavailable (including anonymous sessions and older
 #'   logs).

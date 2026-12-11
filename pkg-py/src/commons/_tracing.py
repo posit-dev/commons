@@ -16,6 +16,7 @@ records a provenance span with its provenance tag and citation decisions.
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
@@ -79,7 +80,8 @@ CAPTURE_VAR = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
 # `co.posit.r-package.commons`.
 TRACER_NAME = "co.posit.python-package.commons"
 
-# The span around one turn of a logging agent, and the session user it records.
+# The span around one turn of a logging agent, and the asker it records: the
+# Connect user GUID.
 TURN_SPAN = "commons_conversation_turn"
 USER_ATTRIBUTE = "commons.connect.user"
 
@@ -189,26 +191,78 @@ def as_current(span: Span | None) -> AbstractContextManager[Any]:
 
 _CURRENT_SESSION = object()
 
+# Connect sets this header on each request to content, with a token for the
+# visitor. Its `sub` claim is the visitor's user GUID.
+_SESSION_TOKEN_HEADER = "posit-connect-user-session-token"
+
+# The posit-sdk module that serves A2A requests. It is read only when the
+# application has imported it, so commons has no dependency on posit-sdk.
+_A2A_MODULE = "posit.connect.external.a2a"
+
 
 def trajectory_user(session: object | None = _CURRENT_SESSION) -> str | None:
-    """The authenticated user of ``session``, by default the current Shiny one.
+    """The Connect user GUID of the asker, or None when there is none.
 
-    Only a non-empty string counts. A module's scope reports the user of the
-    session it belongs to. Shiny is consulted only when something has
-    imported it already, so an agent without the ``shiny`` extra imports
-    nothing.
+    On an A2A request this is the visitor of the request. Otherwise it is the
+    user of ``session``, by default the current Shiny one, taken from the
+    session token that Connect sends. The user name that Shiny reports is
+    never used, so the value is always a GUID. Shiny and posit-sdk are
+    consulted only when something has imported them already, so an agent
+    without either imports nothing.
     """
+    return _a2a_asker() or _session_asker(session)
+
+
+def _a2a_asker() -> str | None:
+    module = sys.modules.get(_A2A_MODULE)
+    current_request = getattr(module, "current_request", None)
+    if not callable(current_request):
+        return None
+    visitor_guid = getattr(current_request(), "visitor_guid", None)
+    return visitor_guid if isinstance(visitor_guid, str) and visitor_guid else None
+
+
+def _session_asker(session: object | None) -> str | None:
     if session is _CURRENT_SESSION:
         session = None
         if "shiny" in sys.modules:
             from shiny.session import get_current_session
 
             session = get_current_session()
+    # A module's scope has no request of its own; its root session does.
     root_scope = getattr(session, "root_scope", None)
     if callable(root_scope):
         session = root_scope()
-    user = getattr(session, "user", None)
-    return user if isinstance(user, str) and user else None
+    headers = getattr(getattr(session, "http_conn", None), "headers", None)
+    if headers is None:
+        return None
+    return _guid_of_session_token(headers.get(_SESSION_TOKEN_HEADER))
+
+
+def _guid_of_session_token(token: object) -> str | None:
+    """The `sub` claim of a Connect session token, or None if it has none.
+
+    The signature is not checked. Connect strips any copy of this header that
+    a client sends and sets its own, and the app is reachable only through
+    the Connect proxy, so the header value is Connect's. posit-sdk reads the
+    token the same way.
+    """
+    if not isinstance(token, str):
+        return None
+    segments = token.split(".")
+    if len(segments) != 3:
+        return None
+    payload = segments[1]
+    try:
+        claims = json.loads(
+            base64.b64decode(
+                payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True
+            )
+        )
+    except (ValueError, RecursionError):
+        return None
+    sub = claims.get("sub") if isinstance(claims, dict) else None
+    return sub if isinstance(sub, str) and sub else None
 
 
 def check_trajectory_arguments(log: object, share_with: Sequence[str] | None) -> None:

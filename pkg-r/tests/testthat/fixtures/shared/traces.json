@@ -146,18 +146,31 @@
     ]
   },
   "conversation_turn": {
-    "description": "The span each package opens around one turn when trajectory logging is live. The turn's chat spans descend from it. It records the authenticated session user when there is one, set when the span starts. `session_user` is what the session reports; `module` true means the turn runs in a Shiny module's scope of that session, which reports the same user. `recorded` null means the attribute is absent.",
+    "description": "The span each package opens around one turn when trajectory logging is live. The turn's chat spans descend from it. It records the asker, the Connect user GUID, when there is one, set when the span starts. The GUID is the `sub` claim of the `Posit-Connect-User-Session-Token` header of the session's request. The package reads the claim without checking the token signature. `token` is that header value; a case without `token` has no header. `session_user` is what the session reports as its user: Connect sends a username there, so it is never the asker. `module` true means the turn runs in a Shiny module's scope of that session, which reports the same header. `recorded` null means the attribute is absent.",
     "span": "commons_conversation_turn",
     "user_attribute": "commons.connect.user",
     "conversation_attribute": "gen_ai.conversation.id",
     "user_cases": [
       { "name": "no session", "session": false, "recorded": null },
       { "name": "an anonymous session", "session_user": null, "recorded": null },
-      { "name": "an empty user", "session_user": "", "recorded": null },
-      { "name": "a user that is not a string", "session_user": 1, "recorded": null },
-      { "name": "several users", "session_user": ["alice", "bob"], "recorded": null },
-      { "name": "an authenticated user", "session_user": "alice", "recorded": "alice" },
-      { "name": "a module session", "session_user": "alice", "module": true, "recorded": "alice" }
+      { "name": "a username without a token", "session_user": "alice", "recorded": null },
+      { "name": "a Connect user token", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJpc3MiOiJjb25uZWN0Iiwic3ViIjoiN2YzYzJhMTAtNWI4ZS00ZDIxLTljNDMtMGExYjJjM2Q0ZTVmIiwiam9iIjoiMSJ9.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f" },
+      { "name": "a token beside a username", "session_user": "alice", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYifQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f" },
+      { "name": "a module session", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYifQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "module": true, "recorded": "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f" },
+      { "name": "a payload that needs two padding characters", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYifQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f" },
+      { "name": "a payload that needs one padding character and uses - and _", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYiLCJ4IjoiPz8_Pj4-In0.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": "7f3c2a10-5b8e-4d21-9c43-0a1b2c3d4e5f" },
+      { "name": "an empty token", "token": "", "recorded": null },
+      { "name": "a token of two segments", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYifQ", "recorded": null },
+      { "name": "a token of four segments", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiI3ZjNjMmExMC01YjhlLTRkMjEtOWM0My0wYTFiMmMzZDRlNWYifQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9.extra", "recorded": null },
+      { "name": "a payload that is not base64", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.!!!!.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a payload with a character outside the base64url alphabet", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJpc3Mi!OiJjb25uZWN0Iiwic3ViIjoiN2YzYzJhMTAtNWI4ZS00ZDIxLTljNDMtMGExYjJjM2Q0ZTVmIiwiam9iIjoiMSJ9.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a payload with a trailing character outside the base64url alphabet", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJpc3MiOiJjb25uZWN0Iiwic3ViIjoiN2YzYzJhMTAtNWI4ZS00ZDIxLTljNDMtMGExYjJjM2Q0ZTVmIiwiam9iIjoiMSJ9!.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a payload that is not JSON", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.bm90IGpzb24.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a payload that is not an object", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.WyJhIl0.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a payload without a sub", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJpc3MiOiJjb25uZWN0In0.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "an empty sub", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOiIifQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a sub that is a number", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOjQyfQ.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null },
+      { "name": "a sub that is null", "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCIsInN1YiI6ImhlYWRlci1ndWlkIn0.eyJzdWIiOm51bGx9.eyJzdWIiOiJzaWduYXR1cmUtZ3VpZCJ9", "recorded": null }
     ]
   },
   "provenance": {

@@ -52,7 +52,7 @@
 #'
 #'   Once the agent is deployed and serving traffic, you can read conversation
 #'   histories back into R with [trajectory_read()]. Logging also records the
-#'   authenticated Shiny session user, when supplied by Connect, for attribution.
+#'   Connect user GUID of the asker, when supplied by Connect, for attribution.
 #' @param share_with An optional character vector of Connect usernames granted
 #'   access to this content's trajectories when running on Posit Connect.
 #'   Reading traces requires editor-level access, so named users are added as

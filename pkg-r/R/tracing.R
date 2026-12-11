@@ -205,14 +205,40 @@ local_conversation_turn_span <- function(
   invisible(span)
 }
 
+# The asker of a turn: the Connect user GUID, which is the `sub` claim of the
+# session token that Connect sends with each request. The user name that Shiny
+# reports is never used, so the value is always a GUID. `NA_character_` when
+# the session has no token or the token has no usable `sub`.
 trajectory_user <- function(
   session = if (is_installed("shiny")) shiny::getDefaultReactiveDomain()
 ) {
-  user <- session$user
-  if (!rlang::is_string(user) || !nzchar(user)) {
+  guid_of_session_token(session$request$HTTP_POSIT_CONNECT_USER_SESSION_TOKEN)
+}
+
+# The token signature is not checked. Connect strips any copy of this header
+# that a client sends and sets its own, and the app is reachable only through
+# the Connect proxy, so the header value is Connect's.
+guid_of_session_token <- function(token) {
+  if (!rlang::is_string(token)) {
     return(NA_character_)
   }
-  user
+  parts <- regmatches(token, regexec("^[^.]*\\.([^.]*)\\.[^.]*$", token))[[1]]
+  if (length(parts) == 0 || !grepl("^[A-Za-z0-9_+/-]*={0,2}$", parts[[2]])) {
+    return(NA_character_)
+  }
+  payload <- chartr("-_", "+/", sub("=+$", "", parts[[2]]))
+  payload <- paste0(payload, strrep("=", -nchar(payload) %% 4))
+  sub <- tryCatch(
+    jsonlite::fromJSON(
+      rawToChar(jsonlite::base64_dec(payload)),
+      simplifyVector = FALSE
+    )[["sub"]],
+    error = function(cnd) NULL
+  )
+  if (!rlang::is_string(sub) || !nzchar(sub)) {
+    return(NA_character_)
+  }
+  sub
 }
 
 # ellmer reads this semconv setting when its namespace loads. Refresh its cache

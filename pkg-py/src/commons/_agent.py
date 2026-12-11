@@ -105,7 +105,7 @@ class Agent(Chat[Any, Any]):
     with `OpenTelemetry.Enabled` and `OpenTelemetry.AllowContentInstrumentation`
     set to `true` by a server administrator. Elsewhere, the agent records only
     when a tracer provider is already installed. Logging also records the
-    authenticated Shiny session user, when Connect supplies one, for
+    Connect user GUID of the asker, when Connect supplies one, for
     attribution. `share_with` is a sequence of Connect usernames granted
     access to this content's trajectories once logging is live. Reading
     traces needs editor-level access, so the named users are added as
