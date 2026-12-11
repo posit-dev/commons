@@ -59,7 +59,7 @@ it returns is not an instance of `Commons`, so an `isinstance` check
 fails, and a subclass of `Commons` called this way returns a plain
 `Agent`. mypy reports this form as an error.
 
-Agent(client: 'Chat', commons: 'Commons', *, mode: "Literal['normal', 'trusted only']" = 'normal', network: "Literal['none', 'full']" = 'none', log: 'bool' = False, share_with: 'Sequence[str] | None' = None) -> 'None'
+Agent(client: 'Chat', commons: 'Commons', *, mode: 'Mode' = 'normal', network: 'Network' = 'none', log: 'bool' = False, share_with: 'Sequence[str] | None' = None) -> 'None'
 
 A trustworthy agent that answers questions about its data.
 
@@ -93,11 +93,12 @@ limited checks instead. Warning! These checks are not intended to be a
 security boundary.
 
 `mode` is `"normal"` (the default) or `"trusted only"`. A trusted-only
-agent has no `run_sql` or `run_python`: it answers only with trusted
-calculations, says so when none answers the question, and shows no
-provenance markers. It starts no Python process, so it needs no sandbox,
-and it cannot be combined with `network="full"`. It needs at least one
-measure, governed metric, or warehouse semantic model.
+agent has no `run_sql` or `run_python` tools: it answers only with trusted
+calculations, informs the user if there is no trusted calculation to answer
+the question, and shows no provenance markers. It does not start a Python
+process, so it needs no sandbox, and it cannot be combined with
+`network="full"`. It needs at least one measure, governed metric,
+or warehouse semantic model.
 
 `log` requests trajectory capture with OpenTelemetry (default `False`).
 It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
@@ -770,7 +771,7 @@ The table below lists how each provenance outcome can occur:
 
 The agent does not decide the provenance outcome. `commons` derives it from the tools the agent called and the citations it made.
 
-To turn off the lower-trust path altogether, use `commons.Agent(client, commons=..., mode="trusted only")`. In this mode, the agent can't write its own SQL or Python code; it answers only with trusted calculations. If no trusted calculation answers a question, it tells the user so. Since every answer comes from a trusted calculation, answers have no provenance markers. The agent needs at least one trusted calculation, and it starts no Python process, so it also works on a host that cannot sandbox one.
+To turn off the lower-trust path altogether, use `commons.Agent(client, commons=..., mode="trusted only")`. In this mode, the agent can't write its own SQL or Python code; it answers only with trusted calculations. If no trusted calculation answers a question, it tells the user so. Since every answer comes from a trusted calculation, answers have no provenance markers. The agent needs at least one trusted calculation, and it starts no Python process, so it also works on a host unable to provide a secure sandbox.
 
 [^mixed-answer]: An answer that uses both a trusted calculation and custom SQL or Python gets the outcome for custom code: `Cited` or `Untrusted`, never `Trusted`.
 
@@ -1131,7 +1132,7 @@ A `commons` agent is a `chatlas.Chat` object with a system prompt and a set of t
 
 We assume that a model might make any request allowed by its tools. Application security should therefore not depend on the model following an instruction like “never reveal sensitive data.” Instead, only give an agent access to data that the current user of the application is allowed to see. The system prompt, tool arguments, and tool results are also sent to the model provider. The agent must therefore not have access to data that you [do not trust that provider to process](https://posit.co/blog/trust-llm-tools).
 
-An agent created with `Agent(mode="trusted only")` has neither `run_sql` nor `run_python`. It can run only trusted calculations and inspect table schemas, so the SQL and Python code execution sections below don't apply to it.
+An agent created with `Agent(mode="trusted only")` has neither the `run_sql` nor `run_python` tools. It can run only trusted calculations and read the context and schemas it is given, so the SQL and Python code execution sections below don't apply to it.
 
 ## SQL code execution
 
