@@ -37,6 +37,7 @@ __all__ = [
     "set_access",
     "share_audience",
     "share_deploy",
+    "share_error_message",
     "share_open",
     "visitor_role",
 ]
@@ -66,6 +67,13 @@ class ShareError(RuntimeError):
     def __init__(self, reason: str) -> None:
         super().__init__(SHARE_ERROR_MESSAGES[reason])
         self.reason = reason
+
+
+def share_error_message(err: BaseException) -> str:
+    """What a viewer reads when a share fails: the reason, when it is one."""
+    if isinstance(err, ShareError):
+        return str(err)
+    return "Couldn't share to Posit Connect. Try again."
 
 
 @dataclass
