@@ -59,7 +59,7 @@ _Action = Literal["citation", "aside", "artifact", "drop", "close"]
 
 # Matched as patterns rather than by lowercasing the buffer: Python's str.lower()
 # can change a string's length, which would shift every position that follows.
-# Case folds for ASCII letters only, so a dotless or dotted I is not an `i`.
+# Case folds ASCII letters only, so non-ASCII letters never match a tag.
 _FOLD = re.IGNORECASE | re.ASCII
 _LITERALS = {
     literal: re.compile(re.escape(literal), _FOLD)

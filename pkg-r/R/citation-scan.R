@@ -331,8 +331,8 @@ find_text_event <- function(buf, at_line_start) {
   candidates[[which.min(vapply(candidates, function(c) c$pos, integer(1)))]]
 }
 
-# Case folds for ASCII letters only, as the open-tag patterns do, so a dotless
-# or dotted I is not an `i` and `I` is not a dotless `ı`, whatever the locale.
+# Case folds ASCII letters only, as the open-tag patterns do, so non-ASCII
+# letters never match a tag, whatever the locale.
 ascii_lower <- function(x) {
   chartr(paste(LETTERS, collapse = ""), paste(letters, collapse = ""), x)
 }
