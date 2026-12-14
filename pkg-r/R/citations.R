@@ -208,14 +208,7 @@ commons_icon_url <- function(file) {
   if (is.null(commons_icon_path(file))) {
     return(NULL)
   }
-  dep <- commons_icons_dependency()
-  paste0(
-    dep$name,
-    "-",
-    dep$version,
-    "/",
-    utils::URLencode(file, reserved = TRUE)
-  )
+  paste0(commons_icons_prefix(), "/", utils::URLencode(file, reserved = TRUE))
 }
 
 # Escape ampersands first to avoid re-escaping generated entities.

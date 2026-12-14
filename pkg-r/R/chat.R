@@ -133,6 +133,7 @@ commons_server <- function(id, client, ...) {
   )
 
   prewarm_on_idle(client)
+  register_commons_icons()
 
   chat <- shinychat::chat_server(id, client = client, ...)
   share_input <- share_server(
@@ -221,6 +222,19 @@ commons_chat_dependency <- function() {
     stylesheet = c("commons-chat.css", "commons-artifact.css"),
     all_files = TRUE
   )
+}
+
+# Shiny serves a dependency only from a process that has rendered a page
+# including it, which a restarted app or another worker may not have, but
+# answers streamed to that page still link to the icons.
+register_commons_icons <- function() {
+  dep <- commons_icons_dependency()
+  shiny::addResourcePath(commons_icons_prefix(), dep$src$file)
+}
+
+commons_icons_prefix <- function() {
+  dep <- commons_icons_dependency()
+  paste0(dep$name, "-", dep$version)
 }
 
 # Icon URLs are written into answers, which saved conversations replay after
