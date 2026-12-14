@@ -144,3 +144,26 @@ test_that("the rendered marker carries its icon from the asset bundle", {
   expect_no_match(untrusted, "data:image", fixed = TRUE)
   expect_match(trusted, "<commons-provenance-info", fixed = TRUE)
 })
+
+test_that("saved turns show the provenance marker after the reply", {
+  aside <- provenance_aside("A")
+  turns <- list(
+    ellmer::UserTurn(list(ellmer::ContentText("How many?"))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Checking."))),
+    ellmer::UserTurn(list(ellmer::ContentText("Earlier."))),
+    ellmer::AssistantTurn(list(
+      ellmer::ContentText("There are 4."),
+      ellmer::ContentText("Done.")
+    ))
+  )
+
+  projected <- project_turns_display(turns, 3L, list(), aside = aside)
+  contents <- projected[[4]]@contents
+  expect_identical(contents[[1]], turns[[4]]@contents[[1]])
+  expect_true(S7::S7_inherits(contents[[2]], ContentProjectedText))
+  expect_identical(contents[[2]]@text, "Done.")
+  expect_identical(shinychat::contents_shinychat(contents[[2]]), paste0("Done.", aside))
+  expect_identical(projected[1:3], turns[1:3])
+
+  expect_identical(project_turns_display(turns, 3L, list()), turns)
+})
