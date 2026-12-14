@@ -1,6 +1,23 @@
 # Changelog
 
+## commons 0.2.1
+
+- Trust badges now show more reliably across conversation refreshes,
+  reloads, and shares
+  ([\#581](https://github.com/posit-dev/commons/issues/581)).
+
+- Adjacent code cells in a document share one “Code” fold, in the drawer
+  and in shared copies
+  ([\#542](https://github.com/posit-dev/commons/issues/542)).
+
+- [`trajectory_read()`](https://posit-dev.github.io/commons/r/reference/trajectory_read.md)
+  now refuses a project’s deployment record unless it names
+  `CONNECT_SERVER` or, when that is unset, a server registered with
+  rsconnect ([\#550](https://github.com/posit-dev/commons/issues/550)).
+
 ## commons 0.2.0
+
+CRAN release: 2026-11-17
 
 commons 0.2.0 introduces three big features in addition to a number of
 minor improvements and big fixes.
