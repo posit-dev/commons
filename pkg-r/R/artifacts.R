@@ -181,17 +181,19 @@ artifact_materialize <- function(store, id) {
 }
 
 # What a saved conversation keeps of its documents: each one's title and the
-# source of every version, enough to render it again after a restore.
+# source of every version, enough to render it again after a restore, and the
+# thumbnail its link showed, which only a render could otherwise recover.
 artifact_store_values <- function(store) {
   saved <- lapply(rlang::set_names(ls(store$artifacts)), function(id) {
     artifact <- store$artifacts[[id]]
     if (length(artifact$versions) == 0) {
       return(NULL)
     }
-    list(
+    drop_nulls(list(
       title = artifact$title,
-      sources = lapply(artifact$versions, `[[`, "source")
-    )
+      sources = lapply(artifact$versions, `[[`, "source"),
+      thumbnail = artifact$thumbnail
+    ))
   })
   pending <- as.list(store$pending)
   c(drop_nulls(saved), pending[setdiff(names(pending), names(saved))])
@@ -216,16 +218,26 @@ artifact_store_restore <- function(store, values) {
       !rlang::is_string(id) ||
         !rlang::is_string(entry$title) ||
         length(sources) == 0 ||
-        !is.null(store$artifacts[[id]]) ||
-        !is.null(store$pending[[id]])
+        !is.null(store$artifacts[[id]])
     ) {
       next
     }
-    assign(
-      id,
-      list(title = entry$title, sources = as.list(sources)),
-      envir = store$pending
-    )
+    # A document the turns already restored keeps the versions they wrote, and
+    # takes the saved thumbnail only if it was drawn from the same version.
+    restored <- store$pending[[id]] %||%
+      list(title = entry$title, sources = as.list(sources))
+    latest <- restored$sources[[length(restored$sources)]]
+    if (is_thumbnail(entry$thumbnail) && identical(latest, sources[[length(sources)]])) {
+      restored$thumbnail <- entry$thumbnail
+    }
+    assign(id, restored, envir = store$pending)
+    if (!is.null(restored$thumbnail)) {
+      artifact_notify(store, list(
+        type = "thumbnail",
+        id = id,
+        src = restored$thumbnail
+      ))
+    }
   }
   invisible(store)
 }
@@ -333,6 +345,7 @@ artifact_ensure <- function(store, id) {
         pending$sources,
         function(source) list(source = source, dir = NA_character_)
       )
+      artifact$thumbnail <- pending$thumbnail
     }
     artifact$units <- list()
     artifact$html <- character()
@@ -671,6 +684,10 @@ artifact_thumbnail <- function(units) {
     }
   }
   NULL
+}
+
+is_thumbnail <- function(x) {
+  rlang::is_string(x) && startsWith(x, "data:image/png;base64,")
 }
 
 # --- documents -----------------------------------------------------------------
