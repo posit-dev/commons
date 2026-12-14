@@ -2,6 +2,10 @@
 
 ## commons (development version)
 
+- Trust badges now show more reliably across conversation refreshes,
+  reloads, and shares
+  ([\#581](https://github.com/posit-dev/commons/issues/581)).
+
 - Adjacent code cells in a document share one “Code” fold, in the drawer
   and in shared copies.
 
