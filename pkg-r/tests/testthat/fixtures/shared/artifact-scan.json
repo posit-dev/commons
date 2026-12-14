@@ -126,6 +126,57 @@
       ]
     },
     {
+      "name": "case folding is ASCII only",
+      "why": "Neither a dotless 'ı' nor a dotted 'İ' is an 'i', so neither tag is reserved markup and the text stays as written.",
+      "text": "Before.\n<artıfact>body</artİfact>\nAfter.",
+      "expected_text": "Before.\n<artıfact>body</artİfact>\nAfter.",
+      "events": []
+    },
+    {
+      "name": "a dotted capital I does not open an artifact",
+      "why": "The open tag is prose, so only the stray close tag after it is dropped.",
+      "text": "Before.\n<artİfact id=\"a\">body</artifact>\nAfter.",
+      "expected_text": "Before.\n<artİfact id=\"a\">body\nAfter.",
+      "events": []
+    },
+    {
+      "name": "an attribute name must match exactly",
+      "why": "'identifier' is an unknown attribute, not the id, so the header has no id.",
+      "text": "<artifact identifier=\"abc\">b</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
+      "name": "a repeated attribute keeps its first value",
+      "why": "The id names a directory, so one header must give one id however the attributes repeat. Attribute names fold case, so 'ID' and 'id' are the same attribute.",
+      "text": "<artifact ID=\"a\" title=\"T\" id=\"b\" Title=\"U\">b</artifact>",
+      "expected_text": "[artifact:a]",
+      "events": [
+        {
+          "type": "open",
+          "id": "a",
+          "title": "T"
+        },
+        {
+          "type": "delta",
+          "id": "a",
+          "text": "b"
+        },
+        {
+          "type": "close",
+          "id": "a",
+          "title": "T",
+          "body": "b"
+        }
+      ]
+    },
+    {
       "name": "an open tag mid-line is prose",
       "why": "Like a citation, an artifact starts only at the beginning of a line, so a mention in a sentence is not one.",
       "text": "Use <artifact id=\"a\"> to start.",
@@ -224,6 +275,19 @@
       ]
     },
     {
+      "name": "an uppercase bare open tag is swallowed like a lowercase one",
+      "why": "The bare tag ends at its own '>', so the text after the element's close tag is shown.",
+      "text": "Before.\n<ARTIFACT>body</artifact>\nAfter.",
+      "expected_text": "Before.\n\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
       "name": "an id that is not a lowercase slug is malformed",
       "why": "The id names a directory, so it is restricted to lowercase letters, digits, and single hyphens.",
       "text": "<artifact id=\"Sales Report\">body</artifact>",
@@ -263,6 +327,32 @@
       ]
     },
     {
+      "name": "a header that breaks before the close tag keeps the text after it",
+      "why": "The '>' that ends the close tag is not the header's, so the discard still finds that close tag, whatever the chunking.",
+      "text": "<artifact id=\"a\"\n</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
+      "name": "a header past the cap keeps the text after its close tag",
+      "why": "The first '>' ends the close tag, past the header cap; the discard still finds that close tag, whatever the chunking.",
+      "text": "<artifact id=\"a\" title=\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
       "name": "an artifact left open at the end of the stream is reported",
       "why": "Incomplete documents are never committed; the handler hears why.",
       "text": "Start.\n<artifact id=\"a\">partial body",
@@ -276,6 +366,19 @@
         {
           "type": "error",
           "id": "a",
+          "reason": "unclosed"
+        }
+      ]
+    },
+    {
+      "name": "a stream that ends inside an open tag is reported",
+      "why": "A header that never closed names no artifact, so only the text before it is shown.",
+      "text": "Start.\n<artifact id=\"a\"",
+      "expected_text": "Start.\n",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
           "reason": "unclosed"
         }
       ]

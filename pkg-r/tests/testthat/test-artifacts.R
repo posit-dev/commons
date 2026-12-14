@@ -44,15 +44,20 @@ test_that("documents are validated as the shared cases say", {
   }
 })
 
-test_that("a streamed source waits until it can tell whether frontmatter opens it", {
-  for (prefix in c("", "\n", "-", "--", "---", "---\ntitle: A")) {
+test_that("a streamed source splits as the shared cases say", {
+  spec <- shared_fixture("artifact-edit")$streamed
+  expect_gt(length(spec$undecided), 0)
+  expect_gt(length(spec$decided), 0)
+  for (prefix in spec$undecided) {
     expect_null(split_artifact_source(prefix, complete = FALSE), label = prefix)
   }
-  expect_identical(
-    split_artifact_source("# Sales", complete = FALSE),
-    list(yaml = "", body = "# Sales")
-  )
-  expect_identical(split_artifact_source("---\ntitle: A\n---\nB")$body, "B")
+  for (case in spec$decided) {
+    expect_identical(
+      split_artifact_source(case$source, complete = case$complete),
+      list(yaml = case$yaml, body = case$body),
+      label = case$source
+    )
+  }
 })
 
 test_that("a document without frontmatter takes the tag's title", {
