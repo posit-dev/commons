@@ -223,22 +223,20 @@ test_that("people search lists users and groups together", {
   expect_identical(vapply(found, `[[`, "", "type"), c("user", "user", "group"))
 })
 
-# shinychat_title() reads shinychat internals; skipped on CRAN so shinychat's
-# reverse dependency checks don't fail.
-test_that("a conversation is shared under the title shinychat gave it", {
-  skip_on_cran()
-  session <- shiny::MockShinySession$new()
-  record <- function(...) {
-    key <- session$ns("chat.history-controller")
-    session$userData$shinychat <- rlang::list2(!!key := list(record = list(...)))
-  }
+test_that("a conversation titled with its first message is shared under the app's name", {
+  question <- "What were bird counts by region last year,\n  and how do they compare?"
+  turns <- list(
+    ellmer::UserTurn(list(ellmer::ContentText(question))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Here they are.")))
+  )
 
-  expect_null(shinychat_title("chat", session))
-  record(title = "What do you know about?")
-  expect_null(shinychat_title("chat", session))
-  record(title = "Bird counts by region", title_source = "llm")
-  expect_identical(shinychat_title("chat", session), "Bird counts by region")
-  expect_null(shinychat_title("chat", NULL))
+  expect_null(shared_conversation_title(question, turns))
+  expect_null(shared_conversation_title("What were bird counts by regi...", turns))
+  expect_identical(
+    shared_conversation_title("Bird counts by region", turns),
+    "Bird counts by region"
+  )
+  expect_null(shared_conversation_title(NULL, turns))
 })
 
 test_that("the people search offers only those who can open the app", {
