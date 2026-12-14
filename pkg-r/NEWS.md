@@ -1,4 +1,4 @@
-# commons (development version)
+# commons 0.2.1
 
 * Trust badges now show more reliably across conversation refreshes, reloads, and shares (#581).
 
