@@ -414,7 +414,8 @@ share_server <- function(id, client, chat, session) {
     } else if (length(client$get_turns()) == 0) {
       share_modal("Share this conversation", "There's nothing to share yet.")
     } else {
-      offer(share_conversation_target(shinychat_title(id, session)))
+      title <- shared_conversation_title(chat$history$title(), client$get_turns())
+      offer(share_conversation_target(title))
     }
   })
 
@@ -670,26 +671,16 @@ share_conversation_target <- function(title = NULL) {
   )
 }
 
-# The title shinychat gave the conversation, from the model or a rename.
-# Reads shinychat internals as a workaround until it exposes the title:
-# https://github.com/posit-dev/shinychat/issues/471
-shinychat_title <- function(id, session) {
-  # Any change to those internals falls back to the default title rather than
-  # erroring in the observer, which would end the session.
-  tryCatch(
-    {
-      record <- utils::getFromNamespace("get_session_chat_bookmark_info", "shinychat")(
-        session,
-        paste0(id, ".history-controller")
-      )$record
-      # Without a `title_source`, the title is a placeholder: the first message.
-      if (is.null(record$title_source) || !rlang::is_string(record$title)) {
-        return(NULL)
-      }
-      record$title
-    },
-    error = function(e) NULL
-  )
+# shinychat titles a conversation with its first message until the model or a
+# rename gives it a real title; that stand-in falls back to the app's name.
+shared_conversation_title <- function(title, turns) {
+  first <- first_user_text(turns)
+  if (is.null(title) || is.null(first)) {
+    return(title)
+  }
+  start <- sub("(\\.\\.\\.|\u2026)$", "", trimws(gsub("\\s+", " ", title)))
+  start <- substr(start, 1, 30)
+  if (startsWith(first, start)) NULL else title
 }
 
 share_document_target <- function(artifact) {

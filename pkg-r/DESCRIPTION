@@ -45,7 +45,7 @@ Imports:
     roxygen2,
     S7,
     sass,
-    shinychat (>= 0.5.0),
+    shinychat (>= 0.5.1),
     utils,
     yaml
 Suggests:
