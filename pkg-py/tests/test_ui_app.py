@@ -69,6 +69,14 @@ def test_the_toolbar_can_be_turned_off_for_anyone_else() -> None:
     assert 'id="chat"' in html
 
 
+def test_the_page_has_a_drawer_wide_enough_for_documents() -> None:
+    html = rendered(commons.ui.app(agent()))["html"]
+
+    # Documents open in the drawer, and shinychat's default width is too
+    # narrow to read one.
+    assert '<shiny-chat-drawer width="640px"' in html
+
+
 def test_the_client_has_to_be_a_commons_agent() -> None:
     # Refused when the app is built, not when the first visitor arrives, as
     # `commons_app()` does.
