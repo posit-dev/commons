@@ -1,5 +1,5 @@
-# Sharing's markup, titles, footer, and manifest are cross-language
-# contracts: the cases live in tests/shared/share.json. Do not restate a case
+# Sharing's markup, titles, footer, manifest, copy reuse, and audience are
+# cross-language contracts: the cases live in tests/shared/share.json. Do not restate a case
 # here; add it to the fixture.
 
 share_script <- function() {
@@ -108,4 +108,96 @@ test_that("a static bundle's manifest follows the shared fixture", {
   manifest <- jsonlite::read_json(file.path(dir, "manifest.json"))
   expect_identical(manifest[c("version", "metadata")], spec$expected[c("version", "metadata")])
   expect_identical(manifest$files[order(names(manifest$files))], spec$expected$files[order(names(spec$expected$files))])
+})
+
+test_that("sharing again follows the shared fixture", {
+  spec <- shared_fixture("share")$copies
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    local({
+      connect <- local_fake_connect()
+      connect$content$earlier <- list(
+        guid = "earlier",
+        title = "Orders",
+        access_type = "acl",
+        owner_guid = case$copy_owner %||% "ada"
+      )
+      if (!is.null(case$copy_status)) {
+        connect$fail[["GET content/earlier"]] <- as.integer(case$copy_status)
+      }
+      if (!is.null(case$role)) {
+        connect$users$ada$user_role <- case$role
+      }
+      if (isTRUE(case$session_expired)) {
+        connect$fail[["POST oauth/integrations/credentials"]] <- "session"
+      }
+
+      out <- tryCatch(
+        list(value = sync_promise(
+          connect_share_open("session-token", "publisher", "Orders", guid = "earlier")
+        )),
+        error = function(err) list(error = err)
+      )
+
+      if (case$expected == "refused") {
+        expect_s3_class(out$error, "commons_share_error")
+        expect_match(
+          conditionMessage(out$error),
+          share_error_messages[[case$reason]],
+          fixed = TRUE,
+          label = case$name
+        )
+      } else if (case$expected == "failed") {
+        expect_false(is.null(out$error), label = case$name)
+        expect_false(inherits(out$error, "commons_share_error"), label = case$name)
+      } else {
+        reused <- case$expected == "reused"
+        expect_identical(out$value$created, !reused, label = case$name)
+        expect_identical(out$value$content$guid == "earlier", reused, label = case$name)
+      }
+      expect_false(is.null(connect$content$earlier), label = case$name)
+      expect_identical(
+        sum(connect$requests == "POST content"),
+        as.integer(case$expected == "replaced"),
+        label = case$name
+      )
+    })
+  }
+})
+
+test_that("the app's audience follows the shared fixture", {
+  spec <- shared_fixture("share")$audience
+  expect_gt(length(spec$cases), 0)
+  directory <- spec$directory
+  user <- function(guid) {
+    name <- directory$users[[guid]]
+    list(guid = guid, username = tolower(name), first_name = name, last_name = "", email = paste0(tolower(name), "@example.com"))
+  }
+  httr2::local_mocked_responses(function(req) {
+    parts <- strsplit(sub("^/__api__/v1/", "", httr2::url_parse(req$url)$path), "/", fixed = TRUE)[[1]]
+    if (parts[1] == "users" && !is.null(directory$users[[parts[2]]])) {
+      return(json_response(req, user(parts[2])))
+    }
+    group <- if (parts[1] == "groups") directory$groups[[parts[2]]]
+    if (!is.null(group) && length(parts) == 2) {
+      return(json_response(req, list(guid = parts[2], name = group$name)))
+    }
+    if (!is.null(group) && identical(parts[3], "members")) {
+      return(json_response(req, list(results = lapply(group$members, user))))
+    }
+    json_response(req, list(error = "not found"), 404L)
+  })
+  client <- list(server = "https://connect.example.com", api_key = "owner-key")
+
+  for (case in spec$cases) {
+    people <- sync_promise(connect_app_people(client, case$access))
+    if (is.null(case$expected)) {
+      expect_null(people, label = case$name)
+    } else {
+      guids <- vapply(people, `[[`, "", "guid")
+      expect_setequal(guids, unlist(case$expected))
+      expect_length(guids, length(case$expected))
+    }
+  }
 })

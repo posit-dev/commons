@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
@@ -103,11 +103,21 @@ class ConnectError(RuntimeError):
 
     ``status_code`` is ``None`` when there is no failing status: the request
     never got a response, or the response had a shape commons cannot read.
+    ``response`` is the failing response when commons keeps it. It can be
+    ``None`` even when Connect answered, as for a 401 or 403 from a trace or
+    job request.
     """
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        response: httpx.Response | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.response = response
 
 
 class ConnectClient:
@@ -161,16 +171,24 @@ class ConnectClient:
         *path: str,
         params: dict[str, Any] | None = None,
         json: Any = None,
+        data: dict[str, str] | None = None,
+        content: bytes | None = None,
+        content_type: str | None = None,
+        accept: Collection[int] = (),
         versioned: bool = True,
     ) -> httpx.Response:
         """Perform a request against ``/__api__/v1/<path>``.
 
+        ``data`` sends a form, and ``content`` raw bytes of ``content_type``.
         ``versioned=False`` drops the ``v1``, for the few endpoints outside
         the versioned API.
 
         Raises ``ConnectError`` when the request fails in transit or the
-        status is anything other than 2xx.
+        status is anything other than 2xx or one of ``accept``.
         """
+        headers = {"Authorization": f"Key {self.api_key}"}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
         prefix = ("__api__", "v1") if versioned else ("__api__",)
         route = "/" + "/".join((*prefix, *path))
         # Messages name the path only: the request carries the API key in a
@@ -182,18 +200,21 @@ class ConnectClient:
                 url,
                 params=params,
                 json=json,
-                headers={"Authorization": f"Key {self.api_key}"},
+                data=data,
+                content=content,
+                headers=headers,
             )
         except (httpx.RequestError, httpx.InvalidURL) as error:
             raise ConnectError(
                 f"Could not reach Posit Connect for {method} {route}: "
                 f"{type(error).__name__}"
             ) from error
-        if not response.is_success:
+        if not response.is_success and response.status_code not in accept:
             raise ConnectError(
                 f"Posit Connect returned {response.status_code} for "
                 f"{method} {url.path}",
                 status_code=response.status_code,
+                response=response,
             )
         return response
 

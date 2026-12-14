@@ -1,9 +1,9 @@
-"""A shared copy's markup, titles, footer, and manifest follow the contract in
-``tests/shared/share.json``, which both packages read.
+"""A shared copy's markup, titles, footer, manifest, and reuse match the contract.
 
 The browser script ships with both packages, so a server whose markup differs
-shows no share buttons and raises no error. Add a case to that file rather than
-here.
+shows no share buttons and raises no error. A copy replaced when it should be
+reused orphans the links people already have. The cases live in
+``tests/shared/share.json``; add a case there rather than here.
 """
 
 from __future__ import annotations
@@ -13,7 +13,17 @@ import re
 from datetime import date
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from commons._connect import ConnectClient
+from commons._connect_share import (
+    SHARE_ERROR_MESSAGES,
+    ShareError,
+    app_people,
+    share_open,
+)
 from commons._share import (
     clean_share_title,
     share_fallback_title,
@@ -23,6 +33,7 @@ from commons._share import (
     truncate_title,
     write_static_manifest,
 )
+from tests._share_fake import SERVER, share_connect
 from tests._shared import load_shared_fixture
 
 SPEC = load_shared_fixture("share")
@@ -99,3 +110,84 @@ def test_a_static_bundles_manifest_follows_the_shared_fixture(tmp_path: Path) ->
     assert manifest["version"] == spec["expected"]["version"]
     assert manifest["metadata"] == spec["expected"]["metadata"]
     assert manifest["files"] == spec["expected"]["files"]
+
+
+@pytest.mark.parametrize("case", SPEC["copies"]["cases"], ids=lambda case: case["name"])
+def test_sharing_again_follows_the_shared_fixture(
+    monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.content["earlier"] = {
+        "guid": "earlier",
+        "title": "Orders",
+        "access_type": "acl",
+        "owner_guid": case.get("copy_owner", "ada"),
+    }
+    # The viewer can read the copy, so only its owner decides.
+    connect.permissions["earlier"] = [
+        {"id": "p0", "principal_guid": "ada", "principal_type": "user"}
+    ]
+    if "copy_status" in case:
+        connect.fail["GET content/earlier"] = case["copy_status"]
+    if "role" in case:
+        connect.users["ada"]["user_role"] = case["role"]
+    if case.get("session_expired"):
+        connect.fail["POST oauth/integrations/credentials"] = "session"
+
+    def share() -> Any:
+        return share_open("session-token", "publisher", "Orders", guid="earlier")
+
+    if case["expected"] == "refused":
+        with pytest.raises(ShareError) as refused:
+            share()
+        assert refused.value.reason == case["reason"]
+        assert str(refused.value) == SHARE_ERROR_MESSAGES[case["reason"]]
+    elif case["expected"] == "failed":
+        with pytest.raises(Exception) as failed:
+            share()
+        assert not isinstance(failed.value, ShareError)
+    else:
+        opened = share()
+        reused = case["expected"] == "reused"
+        assert opened.created is not reused
+        assert (opened.content["guid"] == "earlier") is reused
+    assert "earlier" in connect.content
+    created = [r for r in connect.requests if r == "POST content"]
+    assert len(created) == (case["expected"] == "replaced")
+
+
+@pytest.mark.parametrize(
+    "case", SPEC["audience"]["cases"], ids=lambda case: case["name"]
+)
+def test_the_apps_audience_follows_the_shared_fixture(
+    monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
+) -> None:
+    directory = SPEC["audience"]["directory"]
+    connect = share_connect(monkeypatch)
+    connect.users = {
+        guid: {
+            "guid": guid,
+            "username": name.lower(),
+            "first_name": name,
+            "last_name": "",
+            "email": f"{name.lower()}@example.com",
+        }
+        for guid, name in directory["users"].items()
+    }
+    connect.groups = {
+        guid: {"guid": guid, "name": group["name"]}
+        for guid, group in directory["groups"].items()
+    }
+    connect.members = {
+        guid: group["members"] for guid, group in directory["groups"].items()
+    }
+
+    with ConnectClient(SERVER, "owner-key") as client:
+        people = app_people(client, case["access"])
+
+    if case["expected"] is None:
+        assert people is None
+    else:
+        assert people is not None
+        assert sorted(p["guid"] for p in people) == sorted(case["expected"])
+        assert len(people) == len(case["expected"])
