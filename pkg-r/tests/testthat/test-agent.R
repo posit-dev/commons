@@ -418,6 +418,8 @@ test_that("prewarm() with an on-disk cache records a persistent store build", {
 })
 
 test_that("prewarm() warms board pins in the background without loading them", {
+  # Starting another R process from a test worker can fail on CRAN (#583).
+  skip_on_cran()
   skip_if_not_installed("pins")
 
   board <- board_with_pins(

@@ -606,6 +606,8 @@ test_that("prewarm_downloads() downloads best-effort, tolerating a bad pin", {
 })
 
 test_that("source_prewarm() downloads pins in its background process", {
+  # Starting another R process from a test worker can fail on CRAN (#583).
+  skip_on_cran()
   skip_if_not_installed("pins")
 
   board <- board_with_pins("team-orders" = data.frame(id = 1:3))
@@ -619,6 +621,7 @@ test_that("source_prewarm() downloads pins in its background process", {
 })
 
 test_that("source_prewarm() spawns at most one live process per source", {
+  skip_on_cran()
   skip_if_not_installed("pins")
 
   local_mocked_bindings(
