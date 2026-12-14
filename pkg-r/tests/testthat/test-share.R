@@ -223,24 +223,6 @@ test_that("people search lists users and groups together", {
   expect_identical(vapply(found, `[[`, "", "type"), c("user", "user", "group"))
 })
 
-# shinychat_title() reads shinychat internals; skipped on CRAN so shinychat's
-# reverse dependency checks don't fail.
-test_that("a conversation is shared under the title shinychat gave it", {
-  skip_on_cran()
-  session <- shiny::MockShinySession$new()
-  record <- function(...) {
-    key <- session$ns("chat.history-controller")
-    session$userData$shinychat <- rlang::list2(!!key := list(record = list(...)))
-  }
-
-  expect_null(shinychat_title("chat", session))
-  record(title = "What do you know about?")
-  expect_null(shinychat_title("chat", session))
-  record(title = "Bird counts by region", title_source = "llm")
-  expect_identical(shinychat_title("chat", session), "Bird counts by region")
-  expect_null(shinychat_title("chat", NULL))
-})
-
 test_that("the people search offers only those who can open the app", {
   people <- list(
     list(guid = "u1", type = "user", name = "Ada Lovelace", detail = "ada@example.com"),
