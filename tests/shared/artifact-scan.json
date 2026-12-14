@@ -126,6 +126,57 @@
       ]
     },
     {
+      "name": "case folding is ASCII only",
+      "why": "Neither a dotless 'ı' nor a dotted 'İ' is an 'i', so neither tag is reserved markup and the text stays as written.",
+      "text": "Before.\n<artıfact>body</artİfact>\nAfter.",
+      "expected_text": "Before.\n<artıfact>body</artİfact>\nAfter.",
+      "events": []
+    },
+    {
+      "name": "a dotted capital I does not open an artifact",
+      "why": "The open tag is prose, so only the stray close tag after it is dropped.",
+      "text": "Before.\n<artİfact id=\"a\">body</artifact>\nAfter.",
+      "expected_text": "Before.\n<artİfact id=\"a\">body\nAfter.",
+      "events": []
+    },
+    {
+      "name": "an attribute name must match exactly",
+      "why": "'identifier' is an unknown attribute, not the id, so the header has no id.",
+      "text": "<artifact identifier=\"abc\">b</artifact>\nAfter.",
+      "expected_text": "\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
+      "name": "a repeated attribute keeps its first value",
+      "why": "The id names a directory, so one header must give one id however the attributes repeat.",
+      "text": "<artifact id=\"a\" title=\"T\" id=\"b\" title=\"U\">b</artifact>",
+      "expected_text": "[artifact:a]",
+      "events": [
+        {
+          "type": "open",
+          "id": "a",
+          "title": "T"
+        },
+        {
+          "type": "delta",
+          "id": "a",
+          "text": "b"
+        },
+        {
+          "type": "close",
+          "id": "a",
+          "title": "T",
+          "body": "b"
+        }
+      ]
+    },
+    {
       "name": "an open tag mid-line is prose",
       "why": "Like a citation, an artifact starts only at the beginning of a line, so a mention in a sentence is not one.",
       "text": "Use <artifact id=\"a\"> to start.",

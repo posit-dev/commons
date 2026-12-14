@@ -331,8 +331,14 @@ find_text_event <- function(buf, at_line_start) {
   candidates[[which.min(vapply(candidates, function(c) c$pos, integer(1)))]]
 }
 
+# Case folds for ASCII letters only, as the open-tag patterns do, so a dotless
+# or dotted I is not an `i` whatever the locale.
+ascii_lower <- function(x) {
+  chartr(paste(LETTERS, collapse = ""), paste(letters, collapse = ""), x)
+}
+
 find_ci <- function(buf, literal) {
-  pos <- regexpr(tolower(literal), tolower(buf), fixed = TRUE)
+  pos <- regexpr(ascii_lower(literal), ascii_lower(buf), fixed = TRUE)
   if (pos == -1) NA_integer_ else as.integer(pos)
 }
 
@@ -404,12 +410,12 @@ longest_valid_suffix <- function(buf, literal, anchor_ok) {
 }
 
 is_ci_prefix <- function(suffix, literal, len) {
-  identical(tolower(suffix), tolower(substr(literal, 1, len)))
+  identical(ascii_lower(suffix), ascii_lower(substr(literal, 1, len)))
 }
 
 # The header is everything between `<artifact` and `>`: quoted
 # attributes only. An id is required and becomes a directory name, so it is a
-# lowercase slug.
+# lowercase slug. A repeated attribute keeps its first value.
 parse_artifact_attributes <- function(header) {
   pattern <- "([A-Za-z][A-Za-z0-9_-]*)[ \t]*=[ \t]*(\"[^\"]*\"|'[^']*')"
   found <- regmatches(header, gregexpr(pattern, header, perl = TRUE))[[1]]
@@ -421,11 +427,11 @@ parse_artifact_attributes <- function(header) {
   values <- sub(pattern, "\\2", found, perl = TRUE)
   values <- substr(values, 2L, nchar(values) - 1L)
   attrs <- as.list(rlang::set_names(values, names))
-  id <- attrs$id
+  id <- attrs[["id"]]
   if (!is_artifact_id(id)) {
     return(NULL)
   }
-  title <- trimws(attrs$title %||% "")
+  title <- trimws(attrs[["title"]] %||% "")
   list(id = id, title = if (nzchar(title)) title else id)
 }
 

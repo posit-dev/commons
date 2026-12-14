@@ -57,11 +57,12 @@ ArtifactHandler = Callable[[dict[str, Any]], str | None]
 _Mode = Literal["text", "citation", "discard", "artifact_header", "artifact"]
 _Action = Literal["citation", "aside", "artifact", "drop", "close"]
 
-# Matched as patterns rather than by lowercasing the buffer, as R does: Python's
-# str.lower() can change a string's length, which would shift every position that
-# follows, while R's tolower() preserves it.
+# Matched as patterns rather than by lowercasing the buffer: Python's str.lower()
+# can change a string's length, which would shift every position that follows.
+# Case folds for ASCII letters only, so a dotless or dotted I is not an `i`.
+_FOLD = re.IGNORECASE | re.ASCII
 _LITERALS = {
-    literal: re.compile(re.escape(literal), re.IGNORECASE)
+    literal: re.compile(re.escape(literal), _FOLD)
     for literal in (
         CITATION_OPEN,
         CITATION_CLOSE,
@@ -74,7 +75,7 @@ _LITERALS = {
 }
 _PREFIXES = {
     literal: [
-        re.compile(re.escape(literal[:length]) + r"\Z", re.IGNORECASE)
+        re.compile(re.escape(literal[:length]) + r"\Z", _FOLD)
         for length in range(len(literal))
     ]
     for literal in _LITERALS
@@ -84,8 +85,8 @@ _PREFIXES = {
 # starts mid-line and one for a buffer that starts a line.
 _ANCHORED = {
     literal: (
-        re.compile(r"(?<=\n)" + re.escape(literal), re.IGNORECASE),
-        re.compile(r"(?:^|(?<=\n))" + re.escape(literal), re.IGNORECASE),
+        re.compile(r"(?<=\n)" + re.escape(literal), _FOLD),
+        re.compile(r"(?:^|(?<=\n))" + re.escape(literal), _FOLD),
     )
     for literal in (CITATION_OPEN, ARTIFACT_OPEN, ARTIFACT_OPEN_BARE)
 }
@@ -97,14 +98,14 @@ def parse_artifact_attributes(header: str) -> dict[str, str] | None:
     """The id and title in an artifact's open tag, or None when it is malformed.
 
     The header is quoted attributes only. An id is required and names a
-    directory, so it is a lowercase slug; the title defaults to it.
+    directory, so it is a lowercase slug; the title defaults to it. A repeated
+    attribute keeps its first value.
     """
     if _ATTRIBUTE.sub("", header).strip(" \t"):
         return None
-    attrs = {
-        match.group(1).lower(): match.group(2)[1:-1]
-        for match in _ATTRIBUTE.finditer(header)
-    }
+    attrs: dict[str, str] = {}
+    for match in _ATTRIBUTE.finditer(header):
+        attrs.setdefault(match.group(1).lower(), match.group(2)[1:-1])
     artifact_id = attrs.get("id")
     if not is_artifact_id(artifact_id):
         return None
