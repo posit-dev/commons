@@ -205,6 +205,14 @@ message_dependencies <- function(messages) {
 }
 
 conversation_title <- function(turns) {
+  text <- first_user_text(turns)
+  if (is.null(text)) {
+    return("Conversation")
+  }
+  truncate_title(text)
+}
+
+first_user_text <- function(turns) {
   for (turn in turns) {
     if (!S7::S7_inherits(turn, ellmer::UserTurn)) {
       next
@@ -218,10 +226,10 @@ conversation_title <- function(turns) {
       collapse = " "
     )))
     if (nzchar(text)) {
-      return(truncate_title(text))
+      return(text)
     }
   }
-  "Conversation"
+  NULL
 }
 
 truncate_title <- function(text, max_chars = 80) {

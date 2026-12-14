@@ -223,6 +223,22 @@ test_that("people search lists users and groups together", {
   expect_identical(vapply(found, `[[`, "", "type"), c("user", "user", "group"))
 })
 
+test_that("a conversation titled with its first message is shared under the app's name", {
+  question <- "What were bird counts by region last year,\n  and how do they compare?"
+  turns <- list(
+    ellmer::UserTurn(list(ellmer::ContentText(question))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Here they are.")))
+  )
+
+  expect_null(shared_conversation_title(question, turns))
+  expect_null(shared_conversation_title("What were bird counts by regi...", turns))
+  expect_identical(
+    shared_conversation_title("Bird counts by region", turns),
+    "Bird counts by region"
+  )
+  expect_null(shared_conversation_title(NULL, turns))
+})
+
 test_that("the people search offers only those who can open the app", {
   people <- list(
     list(guid = "u1", type = "user", name = "Ada Lovelace", detail = "ada@example.com"),

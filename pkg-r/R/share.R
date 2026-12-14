@@ -414,7 +414,8 @@ share_server <- function(id, client, chat, session) {
     } else if (length(client$get_turns()) == 0) {
       share_modal("Share this conversation", "There's nothing to share yet.")
     } else {
-      offer(share_conversation_target(chat$history$title()))
+      title <- shared_conversation_title(chat$history$title(), client$get_turns())
+      offer(share_conversation_target(title))
     }
   })
 
@@ -668,6 +669,18 @@ share_conversation_target <- function(title = NULL) {
     heading = "Share this conversation",
     title = if (!is.null(title)) share_title(title)
   )
+}
+
+# shinychat titles a conversation with its first message until the model or a
+# rename gives it a real title; that stand-in falls back to the app's name.
+shared_conversation_title <- function(title, turns) {
+  first <- first_user_text(turns)
+  if (is.null(title) || is.null(first)) {
+    return(title)
+  }
+  start <- sub("(\\.\\.\\.|\u2026)$", "", trimws(gsub("\\s+", " ", title)))
+  start <- substr(start, 1, 30)
+  if (startsWith(first, start)) NULL else title
 }
 
 share_document_target <- function(artifact) {
