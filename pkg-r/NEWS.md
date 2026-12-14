@@ -1,6 +1,6 @@
 # commons (development version)
 
-* Trust badges now show more reliably across conversations refreshes, reloads, and shares (#581).
+* Trust badges now show more reliably across conversation refreshes, reloads, and shares (#581).
 
 * Adjacent code cells in a document share one "Code" fold, in the drawer and in shared copies.
 
