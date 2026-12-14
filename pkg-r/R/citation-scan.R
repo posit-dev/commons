@@ -95,7 +95,7 @@ citation_scanner <- function(corpus = list(), on_artifact = NULL) {
         } else if (identical(event$mode, "artifact")) {
           mode <<- "artifact_header"
           # The bare literal has already consumed the header's closing `>`.
-          if (identical(tolower(literal), ARTIFACT_OPEN_BARE)) {
+          if (identical(ascii_lower(literal), ARTIFACT_OPEN_BARE)) {
             buf <<- paste0(">", buf)
           }
         } else {
@@ -332,7 +332,7 @@ find_text_event <- function(buf, at_line_start) {
 }
 
 # Case folds for ASCII letters only, as the open-tag patterns do, so a dotless
-# or dotted I is not an `i` whatever the locale.
+# or dotted I is not an `i` and `I` is not a dotless `ı`, whatever the locale.
 ascii_lower <- function(x) {
   chartr(paste(LETTERS, collapse = ""), paste(letters, collapse = ""), x)
 }
@@ -423,7 +423,7 @@ parse_artifact_attributes <- function(header) {
   if (grepl("[^ \t]", leftover)) {
     return(NULL)
   }
-  names <- tolower(sub(pattern, "\\1", found, perl = TRUE))
+  names <- ascii_lower(sub(pattern, "\\1", found, perl = TRUE))
   values <- sub(pattern, "\\2", found, perl = TRUE)
   values <- substr(values, 2L, nchar(values) - 1L)
   attrs <- as.list(rlang::set_names(values, names))

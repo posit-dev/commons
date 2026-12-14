@@ -154,8 +154,8 @@
     },
     {
       "name": "a repeated attribute keeps its first value",
-      "why": "The id names a directory, so one header must give one id however the attributes repeat.",
-      "text": "<artifact id=\"a\" title=\"T\" id=\"b\" title=\"U\">b</artifact>",
+      "why": "The id names a directory, so one header must give one id however the attributes repeat. Attribute names fold case, so 'ID' and 'id' are the same attribute.",
+      "text": "<artifact ID=\"a\" title=\"T\" id=\"b\" Title=\"U\">b</artifact>",
       "expected_text": "[artifact:a]",
       "events": [
         {
@@ -265,6 +265,19 @@
       "name": "a bare open tag has no id and is swallowed",
       "why": "An id is required, so the element is malformed; its body is never shown.",
       "text": "Before.\n<artifact>body</artifact>\nAfter.",
+      "expected_text": "Before.\n\nAfter.",
+      "events": [
+        {
+          "type": "error",
+          "id": null,
+          "reason": "malformed"
+        }
+      ]
+    },
+    {
+      "name": "an uppercase bare open tag is swallowed like a lowercase one",
+      "why": "The bare tag ends at its own '>', so the text after the element's close tag is shown.",
+      "text": "Before.\n<ARTIFACT>body</artifact>\nAfter.",
       "expected_text": "Before.\n\nAfter.",
       "events": [
         {
