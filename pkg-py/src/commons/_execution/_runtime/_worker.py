@@ -24,6 +24,7 @@ code never runs before then.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import signal
@@ -173,10 +174,54 @@ def _send(message: _protocol.Message) -> None:
 # there would lose the reply or the session.
 _in_call = False
 
+# Whether a request to the driver is being written. An interrupt then waits
+# until the line is out, because half a line would poison the channel.
+_sending = False
+_interrupt_pending = False
+
+# The protocol channel's read side, opened once ``main`` starts.
+_calls = None
+
+_request_ids = itertools.count(1)
+
 
 def _on_interrupt(signum: int, frame: object) -> None:
-    if _in_call:
+    global _interrupt_pending
+    if _sending:
+        _interrupt_pending = True
+    elif _in_call:
         raise KeyboardInterrupt
+
+
+def _host_request(method, arguments=None):
+    """Ask the driver to run ``method`` on the host, and return its answer.
+
+    Seeded into the session as ``_commons_request``. The call that asks
+    waits here for the driver's reply, which is the next line on the
+    channel: the driver sends nothing else while a call is in flight.
+    """
+    global _sending, _interrupt_pending
+    if _calls is None:
+        raise RuntimeError("the host cannot be reached")
+    request_id = f"r{next(_request_ids)}"
+    message = _protocol.Request(id=request_id, method=str(method), arguments=arguments)
+    _sending, _interrupt_pending = True, False
+    try:
+        _send(message)
+    finally:
+        _sending = False
+    if _interrupt_pending and _in_call:
+        _interrupt_pending = False
+        raise KeyboardInterrupt
+    line = _calls.readline()
+    if not line:
+        raise RuntimeError("the host closed the channel")
+    reply = _protocol.decode_message(line)
+    if not isinstance(reply, _protocol.Reply) or reply.id != request_id:
+        raise RuntimeError("the host answered a different request")
+    if reply.error:
+        raise RuntimeError(reply.error)
+    return reply.value
 
 
 # Seeded into the session namespace at startup. Harvested measure sources
@@ -416,12 +461,13 @@ def main() -> None:
     # The namespace is the session: the same mapping on every call, so a
     # name one call binds is visible to the next. It is seeded before the
     # ready announcement, while a failure can still reach fd 2.
-    namespace: dict = {"__name__": "__main__"}
+    namespace: dict = {"__name__": "__main__", "_commons_request": _host_request}
     exec(compile(_DEFINE_SOURCE, "<worker>", "exec"), namespace)  # noqa: S102
     _send(_protocol.Ready())
     _silence_stderr()
 
-    calls = os.fdopen(_PROTOCOL_IN, "rb")
+    global _calls
+    calls = _calls = os.fdopen(_PROTOCOL_IN, "rb")
     while True:
         line = calls.readline()
         if not line:

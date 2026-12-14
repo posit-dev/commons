@@ -151,26 +151,44 @@ test_that("the saved document keeps its commons calls", {
     fixed = TRUE
   )
 })
-test_that("documents split into prose blocks and cells as they arrive", {
-  body <- paste0(
-    "Intro with `r n`.\n\n::: {.callout-note}\nA note.\n\nStill the note.\n:::\n\n",
-    "```{r}\n#| label: totals\nsum(x)\n```\n\nAfter."
-  )
-  pieces <- segment_artifact_body(body)
-  expect_identical(
-    vapply(pieces, `[[`, character(1), "kind"),
-    c("prose", "prose", "cell", "prose")
-  )
-  expect_identical(pieces[[3]]$label, "totals")
-  units <- artifact_units(pieces)
-  expect_identical(
-    vapply(units, `[[`, character(1), "text"),
-    c("n", "```{r}\n#| label: totals\nsum(x)\n```")
-  )
-
-  partial <- segment_artifact_body("Done.\n\n```{r}\nsum(x)\n``", complete = FALSE)
-  expect_false(partial[[2]]$complete)
-  expect_length(artifact_units(partial), 0)
+test_that("documents split into pieces and units as the shared cases say", {
+  spec <- shared_fixture("artifact-segment")
+  expect_gt(length(spec$cases), 0)
+  fill <- function(text) {
+    text <- gsub("{{engine}}", "r", text, fixed = TRUE)
+    text <- gsub("{{other}}", "python", text, fixed = TRUE)
+    text <- gsub("{{other_inline}}", "{python}", text, fixed = TRUE)
+    gsub("{{inline}}", "r", text, fixed = TRUE)
+  }
+  for (case in spec$cases) {
+    pieces <- segment_artifact_body(fill(case$body), complete = case$complete)
+    got <- lapply(pieces, function(piece) {
+      out <- list(kind = piece$kind)
+      if (piece$kind == "cell") {
+        out$engine <- piece$engine
+        out["label"] <- list(piece$label)
+      }
+      out$complete <- piece$complete
+      out
+    })
+    want <- lapply(case$pieces, function(piece) {
+      out <- list(kind = piece$kind)
+      if (piece$kind == "cell") {
+        out$engine <- fill(piece$engine)
+        out["label"] <- list(piece$label)
+      }
+      out$complete <- piece$complete
+      out
+    })
+    expect_identical(got, want, info = case$name)
+    units <- lapply(artifact_units(pieces), function(u) {
+      list(kind = u$kind, text = u$text)
+    })
+    want_units <- lapply(case$units, function(u) {
+      list(kind = u$kind, text = fill(u$text))
+    })
+    expect_identical(units, want_units, info = case$name)
+  }
 })
 
 test_that("callouts keep their Markdown", {
@@ -180,6 +198,14 @@ test_that("callouts keep their Markdown", {
   expect_match(html, "<div class=\"callout callout-warning\">", fixed = TRUE)
   expect_match(html, "<p class=\"callout-title\">Careful</p>", fixed = TRUE)
   expect_match(html, "<strong>samples</strong>", fixed = TRUE)
+})
+
+test_that("a callout shown in a code fence stays literal", {
+  html <- markdown_fragment_html(convert_divs(
+    "```markdown\n::: {.callout-note}\nHi.\n:::\n```"
+  ))
+  expect_false(grepl("<div", html, fixed = TRUE))
+  expect_match(html, "::: {.callout-note}", fixed = TRUE)
 })
 
 test_that("adjacent cells share one code fold", {
@@ -456,6 +482,14 @@ test_that("a saved document can't navigate or submit on its own", {
   expect_no_match(page, "<(meta http-equiv=\"refresh\"|base|form)", ignore.case = TRUE)
   expect_match(page, "<button>Send</button>", fixed = TRUE)
   expect_match(page, "form-action 'none'; base-uri 'none'", fixed = TRUE)
+})
+
+test_that("a navigation tag split by another can't rejoin into a working one", {
+  html <- markdown_fragment_html(
+    "<div><me<meta>ta http-equiv=\"refresh\" content=\"0;url=https://x/\"></div>\n"
+  )
+
+  expect_no_match(html, "<meta", ignore.case = TRUE)
 })
 
 test_that("embedding a figure respects the document's sandbox", {

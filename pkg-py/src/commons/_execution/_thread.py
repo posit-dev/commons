@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import threading
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 from .._handles import HandleStore
 from ._driver import Failure, Worker
@@ -29,6 +31,8 @@ _STOPPED = Failure(message="the user stopped this call before it finished.")
 
 _Reply = Result | Error | Failure
 
+_T = TypeVar("_T")
+
 
 class WorkerThread:
     """Runs ``worker`` in a background thread, which starts on the first call."""
@@ -41,8 +45,8 @@ class WorkerThread:
         # begins, and so cancelled by it, or refused as closed.
         self._lock = threading.Lock()
         self._closed = False
-        self._calls: set[concurrent.futures.Future[_Reply]] = set()
-        self._stopped: set[concurrent.futures.Future[_Reply]] = set()
+        self._calls: set[concurrent.futures.Future[Any]] = set()
+        self._stopped: set[concurrent.futures.Future[Any]] = set()
 
     async def run(self, code: str, handles: HandleStore | None = None) -> _Reply:
         """Run ``code`` without blocking the caller's event loop.
@@ -84,6 +88,17 @@ class WorkerThread:
             # caller does, rather than leaving it to run out its timeout.
             future.cancel()
             raise
+
+    def schedule(
+        self, step: Callable[[Worker], Awaitable[_T]]
+    ) -> concurrent.futures.Future[_T] | None:
+        """Run ``step(worker)`` on the worker's loop, or return ``None`` once closed.
+
+        For a caller that decides on the worker's loop whether to run code,
+        or what code to run, such as a document that runs its cells in
+        order. ``close()`` and ``stop_calls()`` cancel it like any call.
+        """
+        return self._schedule(step)
 
     def stop_calls(self) -> None:
         """Cancel the calls in flight, as the chat's stop button asks.
@@ -149,20 +164,27 @@ class WorkerThread:
         self, code: str, handles: HandleStore | None
     ) -> concurrent.futures.Future[_Reply] | None:
         """Queue ``code`` on the worker's loop, or return ``None`` once closed."""
+        # The store is read from the worker's thread while the caller
+        # waits. A store only grows, and each read is one dict operation.
+        return self._schedule(lambda worker: worker.run(code, handles))
+
+    def _schedule(
+        self, step: Callable[[Worker], Awaitable[_T]]
+    ) -> concurrent.futures.Future[_T] | None:
         with self._lock:
             if self._closed:
                 return None
             loop = self._ensure_loop()
-            # The store is read from the worker's thread while the caller
-            # waits. A store only grows, and each read is one dict operation.
-            future = asyncio.run_coroutine_threadsafe(
-                self._worker.run(code, handles), loop
-            )
+
+            async def run() -> _T:
+                return await step(self._worker)
+
+            future = asyncio.run_coroutine_threadsafe(run(), loop)
             self._calls.add(future)
         future.add_done_callback(self._forget)
         return future
 
-    def _forget(self, future: concurrent.futures.Future[_Reply]) -> None:
+    def _forget(self, future: concurrent.futures.Future[Any]) -> None:
         """Drop a finished call from the set that ``close()`` cancels."""
         with self._lock:
             self._calls.discard(future)
