@@ -468,6 +468,107 @@ test_that("a streamed document opens in the drawer and reopens from its chip", {
   app$wait_for_js(paste0("!!", frame), timeout = 30 * 1000)
 })
 
+test_that("a document's chip keeps its thumbnail when the conversation reloads", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+  skip_if_ellmer_streaming_hooks_unavailable()
+
+  history_dir <- withr::local_tempdir()
+  withr::local_envvar(COMMONS_TEST_HISTORY_DIR = history_dir)
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("artifact-stream"),
+    name = "artifact-restore",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
+  )
+  withr::defer(app$stop())
+
+  app$run_js("document.querySelector('#chat [role=textbox]').focus();")
+  app$get_chromote_session()$Input$insertText(text = "Write the orders report.")
+  send <- "document.querySelector('#chat .shiny-chat-btn-send')"
+  app$wait_for_js(paste0(send, ".dataset.state === 'ready'"))
+  app$run_js(paste0(send, ".click();"))
+
+  chip_image <- paste0(
+    "document.querySelector('commons-artifact-link')",
+    "?.shadowRoot.querySelector('.shot img')"
+  )
+  app$wait_for_js(paste0("!!", chip_image), timeout = 60 * 1000)
+  thumbnail <- app$get_js(paste0(chip_image, ".src"))
+
+  # The thumbnail is saved once the response settles.
+  saved <- function() {
+    records <- list.files(history_dir, "record\\.json$", recursive = TRUE, full.names = TRUE)
+    length(records) > 0 && any(grepl(thumbnail, readLines(records[[1]], warn = FALSE), fixed = TRUE))
+  }
+  deadline <- Sys.time() + 30
+  while (!saved() && Sys.time() < deadline) {
+    Sys.sleep(0.2)
+  }
+  expect_true(saved())
+
+  # The flag tells the reloaded page from the one before it.
+  app$run_js("window.beforeReload = true;")
+  app$get_chromote_session()$Page$reload()
+  app$wait_for_js(
+    paste0("!window.beforeReload && !!", chip_image),
+    timeout = 30 * 1000
+  )
+  expect_identical(app$get_js(paste0(chip_image, ".src")), thumbnail)
+})
+
+test_that("the provenance marker survives a reload", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+  skip_if_ellmer_streaming_hooks_unavailable()
+
+  history_dir <- withr::local_tempdir()
+  withr::local_envvar(COMMONS_TEST_HISTORY_DIR = history_dir)
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("provenance-restore"),
+    name = "provenance-restore",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
+  )
+  withr::defer(app$stop())
+
+  app$run_js("document.querySelector('#chat [role=textbox]').focus();")
+  app$get_chromote_session()$Input$insertText(text = "How many orders?")
+  send <- "document.querySelector('#chat .shiny-chat-btn-send')"
+  app$wait_for_js(paste0(send, ".dataset.state === 'ready'"))
+  app$run_js(paste0(send, ".click();"))
+
+  pills <- paste0(
+    "document.querySelectorAll(",
+    "'button.shiny-aside-pill[aria-label=\"Trusted\"]').length"
+  )
+  app$wait_for_js(paste0(pills, " === 1"), timeout = 60 * 1000)
+
+  # The marker is saved once the response settles.
+  saved <- function() {
+    files <- list.files(history_dir, recursive = TRUE, full.names = TRUE)
+    any(grepl("shiny-aside", unlist(lapply(files, readLines, warn = FALSE)), fixed = TRUE))
+  }
+  deadline <- Sys.time() + 30
+  while (!saved() && Sys.time() < deadline) {
+    Sys.sleep(0.2)
+  }
+  expect_true(saved())
+
+  # The flag tells the reloaded page from the one before it.
+  app$run_js("window.beforeReload = true;")
+  app$get_chromote_session()$Page$reload()
+  app$wait_for_js(
+    "!window.beforeReload && document.querySelector('#chat')?.innerText.includes('There are 4 orders.')",
+    timeout = 30 * 1000
+  )
+  expect_identical(app$get_js(pills), 1L)
+})
+
 test_that("the provenance marker renders after any final block", {
   skip_on_cran()
   skip_if_not_installed("shinytest2")

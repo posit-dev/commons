@@ -47,6 +47,26 @@ test_that("commons_server runs under shiny::testServer without error", {
   succeed()
 })
 
+test_that("a commons_server session serves the provenance icons itself", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("shinychat")
+
+  prefix <- commons_icons_prefix()
+  if (prefix %in% names(shiny::resourcePaths())) {
+    shiny::removeResourcePath(prefix)
+  }
+  shiny::testServer(
+    function(input, output, session) {
+      commons_server("chat", client = test_agent())
+    },
+    {
+      icon <- sub(paste0("^", prefix, "/"), "", commons_icon_url("trusted-icon.svg"))
+      dir <- unname(shiny::resourcePaths()[prefix])
+      expect_true(file.exists(file.path(dir, icon)))
+    }
+  )
+})
+
 test_that("commons_server queues a restore reminder when history is restored", {
   # Drives shinychat internals; skipped on CRAN so shinychat's reverse
   # dependency checks don't fail.

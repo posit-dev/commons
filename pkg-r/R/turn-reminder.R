@@ -46,7 +46,13 @@ S7::method(contents_shinychat, ContentProjectedText) <- function(content) {
   content@display
 }
 
-project_turns_display <- function(turns, from, corpus, artifacts = NULL) {
+project_turns_display <- function(
+  turns,
+  from,
+  corpus,
+  artifacts = NULL,
+  aside = ""
+) {
   on_artifact <- function(event) {
     if (identical(event$type, "close")) {
       artifact_turn_link(artifacts, event)
@@ -70,6 +76,42 @@ project_turns_display <- function(turns, from, corpus, artifacts = NULL) {
       ContentProjectedText(text = content@text, display = display)
     })
   }
+  if (nzchar(aside)) {
+    turns <- append_display_aside(turns, from, aside)
+  }
+  turns
+}
+
+# The provenance marker streams after the reply rather than as part of a turn,
+# so it goes on the display of the reply's last text.
+append_display_aside <- function(turns, from, aside) {
+  assistant <- Filter(
+    function(i) S7::S7_inherits(turns[[i]], ellmer::AssistantTurn),
+    seq_along(turns)[seq_along(turns) >= from]
+  )
+  if (length(assistant) == 0) {
+    return(turns)
+  }
+  i <- assistant[[length(assistant)]]
+  contents <- turns[[i]]@contents
+  texts <- Filter(
+    function(j) S7::S7_inherits(contents[[j]], ellmer::ContentText),
+    seq_along(contents)
+  )
+  if (length(texts) == 0) {
+    return(turns)
+  }
+  j <- texts[[length(texts)]]
+  content <- contents[[j]]
+  if (S7::S7_inherits(content, ContentProjectedText)) {
+    content@display <- paste0(content@display, aside)
+  } else {
+    content <- ContentProjectedText(
+      text = content@text,
+      display = paste0(content@text, aside)
+    )
+  }
+  turns[[i]]@contents[[j]] <- content
   turns
 }
 

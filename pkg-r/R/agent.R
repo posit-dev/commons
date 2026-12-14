@@ -509,13 +509,6 @@ Commons <- R6::R6Class(
             yield(if (as_content) ellmer::ContentText(gap) else gap)
           }
         }
-        replace_turns(project_turns_display(
-          self$get_turns(),
-          from_index,
-          corpus,
-          artifact_store
-        ))
-
         decisions <- scanner$decisions()
         verified <- any(vapply(
           decisions,
@@ -542,6 +535,13 @@ Commons <- R6::R6Class(
           display_tag <- NA_character_
         }
         aside <- provenance_aside(display_tag)
+        replace_turns(project_turns_display(
+          turns,
+          from_index,
+          corpus,
+          artifact_store,
+          aside = aside
+        ))
         if (nzchar(aside)) {
           yield(if (as_content) ellmer::ContentText(aside) else aside)
         }

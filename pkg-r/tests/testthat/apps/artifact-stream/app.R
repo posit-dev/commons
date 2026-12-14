@@ -79,14 +79,29 @@ agent <- agent(
 
 ui <- shinychat::page_chat("Artifacts", id = "chat", theme = commons_theme())
 
-server <- function(input, output, session) {
-  chat <- commons_server("chat", agent, history = FALSE)
-  session$onFlushed(
-    function() {
-      chat$update_user_input("Write the orders report.", submit = TRUE)
-    },
-    once = TRUE
+# A test that reloads the conversation saves its history here.
+history_dir <- Sys.getenv("COMMONS_TEST_HISTORY_DIR")
+history <- if (nzchar(history_dir)) {
+  shinychat::history_options(
+    restore_mode = "url",
+    store = shinychat::FileConversationStore$new(history_dir),
+    title = NULL
   )
+} else {
+  FALSE
+}
+server <- function(input, output, session) {
+  chat <- commons_server("chat", agent, history = history)
+  # With history, the message box waits for it to load, so that test asks
+  # through the message box instead.
+  if (isFALSE(history)) {
+    session$onFlushed(
+      function() {
+        chat$update_user_input("Write the orders report.", submit = TRUE)
+      },
+      once = TRUE
+    )
+  }
 }
 
 shiny::shinyApp(ui, server)
