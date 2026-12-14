@@ -123,7 +123,7 @@ def test_every_exported_name_resolves() -> None:
 # ---- the acceptance bar ----------------------------------------------------
 
 
-async def test_a_measure_covered_question_comes_back_verified(
+async def test_a_measure_covered_question_comes_back_trusted(
     agent_layers: dict[str, Any],
 ) -> None:
     built = agent(

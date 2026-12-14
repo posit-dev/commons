@@ -33,7 +33,7 @@ format:
 <div class="fork">
 <div class="tier trusted fragment" data-fragment-index="1">(High trust)</div>
 <div class="arrow oblique up fragment" data-fragment-index="1">→</div>
-<div class="row fragment" data-fragment-index="1"><span class="pill-wrap"><span class="pill high">Call measure</span><span class="tag tag-trusted fragment" data-fragment-index="2"><img src="figures/trusted-icon.svg" class="tag-icon" alt="">Verified answer</span></span></div>
+<div class="row fragment" data-fragment-index="1"><span class="pill-wrap"><span class="pill high">Call measure</span><span class="tag tag-trusted fragment" data-fragment-index="2"><img src="figures/trusted-icon.svg" class="tag-icon" alt="">Trusted answer</span></span></div>
 
 <div class="trunk-cell fragment" data-fragment-index="1"><span class="pill trunk">Search measures</span></div>
 <div></div>

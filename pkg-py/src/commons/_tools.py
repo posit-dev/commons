@@ -447,7 +447,7 @@ def _finish_measure_result(
     An errored result keeps only the title. The model is sent the error
     rather than the value, so anything added to the value would never arrive,
     and the tag would let a calculation that failed promote the answer that
-    follows it to a verified one.
+    follows it to a trusted one.
     """
     extra = dict(result.extra or {})
     data = extra.pop("data", None)

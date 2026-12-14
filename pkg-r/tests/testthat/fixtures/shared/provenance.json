@@ -17,19 +17,19 @@
         "expected": null
       },
       {
-        "name": "a governed calculation alone is A",
+        "name": "a trusted calculation alone is A",
         "tags": ["A"],
         "verified": false,
         "expected": "A"
       },
       {
-        "name": "a governed calculation stays A when a citation verified",
+        "name": "a trusted calculation stays A when a citation verified",
         "tags": ["A"],
         "verified": true,
         "expected": "A"
       },
       {
-        "name": "repeated governed calculations are still A",
+        "name": "repeated trusted calculations are still A",
         "tags": ["A", "A"],
         "verified": false,
         "expected": "A"
@@ -102,7 +102,7 @@
         "expected": []
       },
       {
-        "name": "untagged tool results do not disqualify a governed calculation",
+        "name": "untagged tool results do not disqualify a trusted calculation",
         "turns": [
           {
             "role": "user",
