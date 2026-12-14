@@ -83,7 +83,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-1c1e4e470d6edd3e7fd9697329341a28.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-060bb7a8a8d4c53fdaf081ccad6b884f.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -381,7 +381,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 <p>The agent does not decide the provenance outcome. <code>commons</code> derives it from the tools the agent called and the citations it made.</p>
-<p>To turn off the lower-trust path altogether, use <code>commons.Agent(client, commons=..., mode="trusted only")</code>. In this mode, the agent can’t write its own SQL or Python code; it answers only with trusted calculations. If no trusted calculation answers a question, it tells the user so. Since every answer comes from a trusted calculation, answers have no provenance markers. The agent needs at least one trusted calculation, and it starts no Python process, so it also works on a host that cannot sandbox one.</p>
+<p>To turn off the lower-trust path altogether, use <code>commons.Agent(client, commons=..., mode="trusted only")</code>. In this mode, the agent can’t write its own SQL or Python code; it answers only with trusted calculations. If no trusted calculation answers a question, it tells the user so. Since every answer comes from a trusted calculation, answers have no provenance markers. The agent needs at least one trusted calculation, and it starts no Python process, so it also works on a host unable to provide a secure sandbox.</p>
 </section>
 <section id="information-layers" class="level1">
 <h1>Information layers</h1>
