@@ -56,6 +56,14 @@
       "divs": true,
       "contains": ["<div class=\"callout callout-note\">"],
       "excludes": []
+    },
+    {
+      "name": "a callout after a shorter fence inside a longer one stays an example",
+      "why": "The shorter fence does not close the longer one, so the callout is still part of the example.",
+      "markdown": "````markdown\n```\n\n::: {.callout-note}\nHi.\n:::\n````",
+      "divs": true,
+      "contains": ["::: {.callout-note}"],
+      "excludes": ["<div class=\"callout"]
     }
   ],
   "tables": [
@@ -114,6 +122,13 @@
       "pieces": ["<div>\n<meta http-equiv=refresh content=\"0;url=https://x/\"", "<p>Next.</p>", "<div>\n<style", "<p>Last.</p>"],
       "contains": ["Next.", "Last."],
       "excludes": ["<meta http-equiv=refresh", "<style\n"]
+    },
+    {
+      "name": "removing a tag cannot join the text around it into another",
+      "why": "Text on either side of a removed tag would otherwise form a tag the page must not run.",
+      "pieces": ["<p>x <scr<meta>ipt>alert(1)</script></p>"],
+      "contains": ["alert(1)"],
+      "excludes": ["<script"]
     }
   ]
 }

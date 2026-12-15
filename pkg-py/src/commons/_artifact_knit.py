@@ -423,7 +423,9 @@ def markdown_fragment_html(markdown: str) -> str:
 
 def _safe_html(text: str) -> str:
     """``text`` with the raw tags a document must not use escaped or removed."""
-    return strip_navigation_tags(filter_raw_tags(text))
+    # Stripping first, so removing a tag cannot join the pieces around it
+    # into a tag the filter would have escaped.
+    return filter_raw_tags(strip_navigation_tags(text))
 
 
 # The raw HTML tags GitHub Flavored Markdown escapes, as R's commonmark does:

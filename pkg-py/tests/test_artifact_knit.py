@@ -30,7 +30,7 @@ from commons._artifact_knit import (
     resolve_artifact_input,
 )
 from commons._execution._driver import Worker
-from commons._execution._protocol import Result
+from commons._execution._protocol import Result, decode_value, encode_value
 from commons._execution._sandbox import protection_mode
 
 try:
@@ -643,7 +643,7 @@ def test_missing_values_show_as_missing() -> None:
     from commons._artifact_knit import _value_markdown
 
     frame = pd.DataFrame(
-        {"when": pd.to_datetime(["2020-01-01", None]), "x": [1.5, float("nan")]}
+        {"when": [pd.Timestamp("2020-01-01"), pd.NaT], "x": [1.5, float("nan")]}
     )
     assert "| NA | NA |" in _value_markdown(frame)
 
@@ -656,6 +656,9 @@ def test_a_table_with_no_columns_still_counts_its_rows(kind: str) -> None:
     table = pa.table({"a": [1, 2]}).select([])
     value = table if kind == "arrow" else pd.DataFrame(index=range(2))
     assert _value_markdown(value).strip() == "A table of 2 rows and no columns."
+    # A cell's value reaches the document through the worker protocol.
+    crossed = decode_value(encode_value(value))
+    assert _value_markdown(crossed).strip() == "A table of 2 rows and no columns."
 
 
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:

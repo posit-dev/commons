@@ -775,7 +775,9 @@ artifact_document_html <- function(title, pieces) {
     "base-uri 'none'\"><title>",
     html_escape(title),
     "</title><style>\n", css, "\n</style></head><body><main>\n",
-    strip_navigation_tags(filter_raw_tags(paste(pieces, collapse = "\n"))),
+    # Stripping first, so removing a tag cannot join the pieces around it
+    # into a tag the filter would have escaped.
+    filter_raw_tags(strip_navigation_tags(paste(pieces, collapse = "\n"))),
     "\n</main></body></html>\n"
   )
 }
