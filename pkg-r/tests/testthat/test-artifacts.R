@@ -212,6 +212,16 @@ test_that("document HTML keeps and drops what the shared cases say", {
   }
 })
 
+test_that("a cell that never closes is reported when the document ends", {
+  pieces <- segment_artifact_body("Intro.\n\n```{r}\nx <- 1\n", complete = TRUE)
+  expect_identical(
+    artifact_unclosed_cell(pieces),
+    "Cell 1 has no closing fence, so it did not run."
+  )
+  closed <- segment_artifact_body("```{r}\nx <- 1\n```\n", complete = TRUE)
+  expect_null(artifact_unclosed_cell(closed))
+})
+
 test_that("adjacent cells share one code fold", {
   fold <- function(code) {
     markdown_fragment_html(paste0(
@@ -662,6 +672,25 @@ test_that("clearing a closed stream cancels its render and its callbacks", {
     "title: New",
     fixed = TRUE
   )
+})
+
+test_that("editing a cell runs the units after it again", {
+  skip_if_no_sandbox()
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  artifact <- new.env(parent = emptyenv())
+  artifact$id <- "doc"
+  artifact$title <- "Doc"
+  run <- new_artifact_run(store, artifact)
+  withr::defer(artifact_run_close(run))
+  first <- "---\ntitle: Doc\n---\n\n```{r}\nx <- 1\n```\n\nValue `r x`.\n"
+
+  wait_for_promise(artifact_run_finish(run, first))
+  result <- wait_for_promise(
+    artifact_run_finish(run, sub("x <- 1", "x <- 2", first, fixed = TRUE))
+  )
+
+  expect_length(result$errors, 0)
+  expect_match(paste(result$html, collapse = ""), "Value 2.", fixed = TRUE)
 })
 
 test_that("clearing a conversation also cancels an edit's render", {

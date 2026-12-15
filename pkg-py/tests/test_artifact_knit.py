@@ -9,6 +9,7 @@ check.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
 import time
@@ -21,12 +22,14 @@ import pytest
 
 from commons import Commons, data_source
 from commons._artifact_knit import (
+    KNIT_INIT,
     ArtifactRun,
     KnitOutcome,
     merge_code_folds,
     resolve_artifact_input,
 )
 from commons._execution._driver import Worker
+from commons._execution._protocol import Result
 from commons._execution._sandbox import protection_mode
 
 try:
@@ -195,7 +198,7 @@ def test_a_pandas_table_reaches_the_document_with_its_index_and_exact_integers()
     outcome = knit(
         "```{python}\nt = commons.metrics(['n'])\n"
         "print(t['n'].tolist(), t['m'].tolist(), t.index.tolist())\n```\n",
-        _ValueCommons(frame),
+        _FakeCommons(frame),
     )
 
     assert outcome.errors == []
@@ -242,7 +245,7 @@ def test_a_pandas_value_keeps_every_column_exact_in_the_document(value: Any) -> 
     outcome = knit(
         "```{python}\nt = commons.metrics(['n'])\nprint(t['n'].tolist())\n"
         "print(t.iloc[:, 0].tolist())\n```\n",
-        _ValueCommons(value),
+        _FakeCommons(value),
     )
 
     assert outcome.errors == []
@@ -261,6 +264,7 @@ def test_a_commons_call_the_host_refuses_is_the_cells_error(
     )
 
     assert len(outcome.errors) == 1
+    assert "`commons.run_sql()` failed:" in outcome.errors[0]
     assert "disallowed operation: DELETE" in outcome.errors[0]
 
 
@@ -502,7 +506,7 @@ def test_a_long_double_a_float_would_round_is_refused() -> None:
     if float(third) == third:
         pytest.skip("this platform's long double is a float")
     with pytest.raises(ValueError, match="neither a table nor a value"):
-        resolve_artifact_input(_ValueCommons([third]), "metrics", {})
+        resolve_artifact_input(_FakeCommons([third]), "metrics", {})
 
 
 @pytest.mark.parametrize("shape", [(), (1,)])
@@ -510,14 +514,14 @@ def test_a_numpy_array_is_refused_rather_than_unwrapped(shape: tuple[int, ...]) 
     import numpy as np
 
     with pytest.raises(ValueError, match="neither a table nor a value"):
-        resolve_artifact_input(_ValueCommons(np.full(shape, 3)), "metrics", {})
+        resolve_artifact_input(_FakeCommons(np.full(shape, 3)), "metrics", {})
 
 
 def test_a_decimal_with_more_digits_than_json_allows_is_refused() -> None:
     from decimal import Decimal
 
     with pytest.raises(ValueError, match="neither a table nor a value"):
-        resolve_artifact_input(_ValueCommons(Decimal("1e1000000000")), "metrics", {})
+        resolve_artifact_input(_FakeCommons(Decimal("1e1000000000")), "metrics", {})
 
 
 def test_a_numpy_date_is_refused_rather_than_made_a_number() -> None:
@@ -525,7 +529,7 @@ def test_a_numpy_date_is_refused_rather_than_made_a_number() -> None:
 
     with pytest.raises(ValueError, match="neither a table nor a value"):
         resolve_artifact_input(
-            _ValueCommons(np.datetime64("2026-01-01T00:00:00.000000000")),
+            _FakeCommons(np.datetime64("2026-01-01T00:00:00.000000000")),
             "metrics",
             {},
         )
@@ -536,9 +540,9 @@ def test_an_answer_is_refused_only_when_its_reply_passes_the_channel_limit() -> 
 
     # Larger than half the limit, which still fits.
     fits = "x" * (STREAM_LIMIT * 3 // 5)
-    assert resolve_artifact_input(_ValueCommons(fits), "metrics", {}) == fits
+    assert resolve_artifact_input(_FakeCommons(fits), "metrics", {}) == fits
     with pytest.raises(ValueError, match="can't be sent"):
-        resolve_artifact_input(_ValueCommons("x" * STREAM_LIMIT), "metrics", {})
+        resolve_artifact_input(_FakeCommons("x" * STREAM_LIMIT), "metrics", {})
 
 
 def test_a_decimal_keeps_its_sign_infinity_and_every_digit() -> None:
@@ -546,7 +550,7 @@ def test_a_decimal_keeps_its_sign_infinity_and_every_digit() -> None:
     from decimal import Decimal
 
     value = resolve_artifact_input(
-        _ValueCommons(
+        _FakeCommons(
             [Decimal("-0.00"), Decimal("Infinity"), Decimal(9007199254740993)]
         ),
         "metrics",
@@ -582,8 +586,8 @@ def test_a_measures_plot_reaches_documents_as_its_data(tmp_path: Path) -> None:
     assert value.column("n").to_pylist() == [1, 2]
 
 
-class _ValueCommons:
-    """A `commons` whose metrics answer with a fixed value."""
+class _FakeCommons:
+    """A fake `commons` whose metrics answer with a fixed value."""
 
     def __init__(self, value: Any) -> None:
         self.value = value
@@ -626,6 +630,10 @@ def test_a_table_cell_shows_its_markup_as_text() -> None:
 
 
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:
+    """A block that grows chunk by chunk must not keep every rendering it had.
+
+    The cache is checked directly, since a memory bound shows nowhere else.
+    """
     run = ArtifactRun("report", "Report", resolve=lambda m, a: None, notify=Recorder())
     words = ""
     for word in ["One", "two", "three", "four"]:
@@ -633,3 +641,177 @@ def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:
         run.update(f"First.\n\nSecond{words}", complete=False)
     run.cancel()
     assert len(run._cache) == 2
+
+
+class _FakeWorker:
+    """A fake session: ``block`` waits until cancelled, anything else answers 1."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        pass
+
+    async def run(self, code: str, handles: Any = None) -> Result:
+        if code.strip() == "block":
+            await asyncio.sleep(100)
+        return Result(id="c", value=1)
+
+    async def aclose(self) -> None:
+        pass
+
+
+def test_cancelling_a_long_queue_still_settles_the_run() -> None:
+    """Every queued unit settles at once on a cancel, and the outcome must still arrive."""
+    units = " ".join(f"`{{python}} {i}`" for i in range(1000))
+    source = f"```{{python}}\nblock\n```\n\n{units}\n"
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda m, a: None,
+        notify=Recorder(),
+        worker=_FakeWorker,
+    )
+    run.update(source)
+    outcome = run.finish(source)
+    run.cancel()
+    assert outcome.result(timeout=10).errors == []
+
+
+@needs_worker
+def test_a_cell_past_the_time_limit_is_its_error_and_the_session_keeps_its_variables() -> (
+    None
+):
+    """The model reads which cell ran out of time, and later cells still see earlier work."""
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda m, a: None,
+        notify=Recorder(),
+        worker=lambda **kwargs: Worker(call_timeout=1, interrupt_grace=2, **kwargs),
+    )
+    source = (
+        "```{python}\nx = 5\n```\n\n```{python}\nwhile True:\n    pass\n```\n\n"
+        "Value `{python} x`.\n"
+    )
+    try:
+        outcome = run.finish(source).result(timeout=60)
+    finally:
+        run.close()
+
+    assert len(outcome.errors) == 1
+    assert outcome.errors[0].startswith("Cell 2:")
+    assert "time limit" in outcome.errors[0]
+    assert "Value 5." in "\n".join(outcome.html)
+
+
+@needs_worker
+def test_editing_a_cell_runs_the_units_after_it_again() -> None:
+    """A later unit may read what the edited cell defines, so its value must follow."""
+    recorder = Recorder()
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda m, a: None,
+        notify=recorder,
+        worker=quick_worker,
+    )
+
+    def shown(text: str) -> bool:
+        with recorder.lock:
+            return any(
+                text in piece["html"]
+                for event in recorder.events
+                if event["type"] == "pieces"
+                for piece in event["pieces"]
+            )
+
+    try:
+        run.update("```{python}\nx = 1\n```\n\nValue `{python} x`.\n")
+        deadline = time.monotonic() + 60
+        while not shown("Value 1.") and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert shown("Value 1.")
+        outcome = run.finish("```{python}\nx = 2\n```\n\nValue `{python} x`.\n")
+        outcome = outcome.result(timeout=60)
+    finally:
+        run.close()
+
+    assert outcome.errors == []
+    assert "Value 2." in "\n".join(outcome.html)
+
+
+def test_a_cell_that_never_closes_is_reported() -> None:
+    """A finished document whose last cell has no closing fence ran none of it."""
+    outcome = knit("Intro.\n\n```{python}\nx = 1\n")
+
+    assert outcome.errors == ["Cell 1 has no closing fence, so it did not run."]
+    assert "commons-cell-error" in "\n".join(outcome.html)
+
+
+@needs_worker
+def test_an_inline_expression_may_have_extra_spaces() -> None:
+    """Python reads leading spaces as an indent, which a writer does not mean."""
+    outcome = knit("Value `{python}  1 + 1`.\n")
+
+    assert outcome.errors == []
+    assert "Value 2." in "\n".join(outcome.html)
+
+
+def test_documents_calls_on_one_commons_take_turns() -> None:
+    """A data source's connection is not safe to use from two threads at once."""
+
+    class _SlowCommons:
+        """A fake `commons` that records how many calls overlap."""
+
+        def __init__(self) -> None:
+            self.active = 0
+            self.most = 0
+            self.lock = threading.Lock()
+
+        def run_sql(self, query: str, source: Any = None) -> int:
+            with self.lock:
+                self.active += 1
+                self.most = max(self.most, self.active)
+            time.sleep(0.05)
+            with self.lock:
+                self.active -= 1
+            return 1
+
+    commons = _SlowCommons()
+    threads = [
+        threading.Thread(
+            target=resolve_artifact_input, args=(commons, "run_sql", {"query": "x"})
+        )
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert commons.most == 1
+
+
+def _document_pandas(table: pa.Table) -> pd.DataFrame:
+    """``table`` as the document's ``commons`` turns it into pandas."""
+    namespace: dict[str, Any] = {"_commons_request": None}
+    exec(KNIT_INIT, namespace)  # noqa: S102 - the module's own source
+    return namespace["_as_pandas"](table, pd)
+
+
+def test_a_column_named_like_the_index_keeps_its_own_values() -> None:
+    """pandas stores the index after the data, so the last column of the name is the index."""
+    frame = pd.DataFrame(
+        {"k": [1.5, 2.5], "n": pd.array([9007199254740993, None], dtype="Int64")}
+    ).set_axis(pd.Index([7, 8], name="k"))
+    out = _document_pandas(pa.Table.from_pandas(frame))
+
+    assert out.iloc[:, 0].tolist() == [1.5, 2.5]
+    assert out["n"].tolist()[0] == 9007199254740993
+    assert out.index.tolist() == [7, 8]
+
+
+def test_an_integer_index_with_nulls_stays_exact() -> None:
+    frame = pd.DataFrame({"v": [1.5, 2.5]}).set_axis(
+        pd.Index(pd.array([2**60 + 1, None], dtype="Int64"), name="k")
+    )
+    out = _document_pandas(pa.Table.from_pandas(frame))
+
+    assert out.index[0] == 2**60 + 1

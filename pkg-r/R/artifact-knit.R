@@ -76,15 +76,22 @@ artifact_run_update <- function(run, source, complete = FALSE) {
   body <- split_artifact_source(source)$body
   pieces <- segment_artifact_body(body, complete = complete)
   units <- artifact_units(pieces)
+  # A changed unit runs again, and so does every unit after it, since they
+  # may read what it defined.
+  changed <- FALSE
   for (i in seq_along(units)) {
     if (i > run$queued) {
       run$units[[i]] <- c(units[[i]], list(status = "pending"))
       run$queued <- i
       artifact_run_queue(run, i)
-    } else if (!identical(run$units[[i]]$text, units[[i]]$text)) {
+    } else if (changed || !identical(run$units[[i]]$text, units[[i]]$text)) {
+      changed <- TRUE
       run$units[[i]] <- c(units[[i]], list(status = "pending"))
       artifact_run_queue(run, i)
     }
+  }
+  if (complete) {
+    run$unclosed <- artifact_unclosed_cell(pieces)
   }
   run$pieces <- segment_with_units(pieces, units)
   artifact_run_emit(run)
@@ -177,14 +184,19 @@ artifact_run_queue <- function(run, i) {
     if (run$cancelled || !identical(run$units[[i]]$status, "pending")) {
       return(NULL)
     }
+    unit <- run$units[[i]]
     ran <- promises::then(promises::promise_resolve(NULL), function(...) {
-      artifact_run_unit(run, run$units[[i]])
+      artifact_run_unit(run, unit)
     })
     ran <- promises::catch(ran, function(err) {
       artifact_run_close(run)
       artifact_unit_failure(conditionMessage(err))
     })
     promises::then(ran, function(result) {
+      # A unit edited while it ran is queued again with its new text.
+      if (!identical(run$units[[i]]$text, unit$text)) {
+        return(NULL)
+      }
       run$units[[i]] <- c(
         run$units[[i]][c("kind", "text", "engine", "label", "ordinal")],
         result
@@ -310,7 +322,7 @@ worker_runtime_call <- function(worker, name, args) {
 
 artifact_run_errors <- function(run) {
   failed <- Filter(function(u) identical(u$status, "error"), run$units)
-  vapply(
+  errors <- vapply(
     failed,
     function(u) {
       where <- if (u$kind == "cell") {
@@ -326,6 +338,18 @@ artifact_run_errors <- function(run) {
     },
     character(1)
   )
+  c(errors, run$unclosed)
+}
+
+# The error for a finished document's cell that never closed, if any.
+artifact_unclosed_cell <- function(pieces) {
+  cells <- Filter(function(piece) piece$kind == "cell", pieces)
+  for (k in seq_along(cells)) {
+    if (!isTRUE(cells[[k]]$complete)) {
+      return(sprintf("Cell %d has no closing fence, so it did not run.", k))
+    }
+  }
+  NULL
 }
 
 artifact_run_status <- function(run, status, error = NULL) {
@@ -377,6 +401,9 @@ artifact_piece_html <- function(run, piece) {
   if (piece$kind == "cell") {
     unit <- if (!is.null(piece[["unit"]])) run$units[[piece[["unit"]]]]
     if (is.null(unit)) {
+      if (!is.null(run$unclosed)) {
+        return(artifact_error_html(run$unclosed))
+      }
       return(artifact_pending_html("Writing code\u2026"))
     }
     if (identical(unit$status, "pending")) {
