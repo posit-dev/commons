@@ -672,7 +672,9 @@ div_open_html <- function(line) {
 
 markdown_fragment_html <- function(markdown) {
   html <- commonmark::markdown_html(markdown, extensions = TRUE, footnotes = TRUE)
-  strip_navigation_tags(html)
+  # Filtered again after stripping, so removing a tag cannot join the text
+  # around it into a tag commonmark's own filter passed.
+  filter_raw_tags(strip_navigation_tags(html))
 }
 
 # A <meta> refresh, <base>, or <form> can send a reader's browser, and the

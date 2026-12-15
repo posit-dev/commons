@@ -26,6 +26,14 @@
       "excludes": ["<meta"]
     },
     {
+      "name": "removing a navigation tag cannot rejoin a filtered one",
+      "why": "Text on either side of a removed tag would otherwise form a style tag that hides the report.",
+      "markdown": "<div>\n<sty<meta>le>body{display:none}</sty<meta>le>\n</div>",
+      "divs": false,
+      "contains": ["body{display:none}"],
+      "excludes": ["<style"]
+    },
+    {
       "name": "tags that restyle or swallow the page are shown as text",
       "why": "A style tag can restyle the whole page, and a textarea hides every piece after it.",
       "markdown": "<div>\n<style>body{display:none}</style>\n<textarea>\n</div>\n",
