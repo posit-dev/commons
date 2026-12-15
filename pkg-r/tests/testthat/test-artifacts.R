@@ -223,6 +223,18 @@ test_that("document HTML keeps and drops what the shared cases say", {
   }
 })
 
+test_that("a list-column's values show their text as written", {
+  worker <- new.env()
+  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
+  frame <- data.frame(id = 1)
+  frame$x <- list(c("**100**", "<b>x</b>"))
+
+  html <- markdown_fragment_html(worker$worker_table_markdown(frame))
+
+  expect_match(html, "**100**, &lt;b&gt;x&lt;/b&gt;", fixed = TRUE)
+  expect_no_match(html, "<strong>|<b>")
+})
+
 test_that("adjacent cells share one code fold", {
   fold <- function(code) {
     markdown_fragment_html(paste0(

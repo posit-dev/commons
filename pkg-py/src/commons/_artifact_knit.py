@@ -592,20 +592,30 @@ def _is_table(value: Any) -> bool:
     )
 
 
-def _table_rows(value: Any) -> list[dict[str, Any]] | None:
-    """A frame's rows, from whichever frame library it came from."""
-    if hasattr(value, "to_pylist"):
-        rows = value.to_pylist()
-    elif hasattr(value, "to_dicts"):
-        rows = value.to_dicts()
-    elif hasattr(value, "to_dict"):
-        try:
-            rows = value.to_dict(orient="records")
-        except TypeError:
-            return None
-    else:
+def _table_cells(value: Any) -> tuple[list[Any], list[list[Any]]] | None:
+    """A frame's column names and its rows, each a list in column order.
+
+    Positions rather than names place each value, so columns that share a
+    name each keep their own.
+    """
+    if _is_instance(value, "pandas", "DataFrame"):
+        rows = value.itertuples(index=False, name=None)
+        return list(value.columns), [list(row) for row in rows]
+    if hasattr(value, "column_names") and hasattr(value, "columns"):  # Arrow
+        columns = [column.to_pylist() for column in value.columns]
+        return list(value.column_names), [list(row) for row in zip(*columns)]
+    if hasattr(value, "rows") and hasattr(value, "columns"):  # polars
+        return list(value.columns), [list(row) for row in value.rows()]
+    if not hasattr(value, "to_dict"):
         return None
-    return rows if isinstance(rows, list) else None
+    try:
+        records = value.to_dict(orient="records")
+    except TypeError:
+        return None
+    if not isinstance(records, list):
+        return None
+    names = list(dict.fromkeys(key for record in records for key in record))
+    return names, [[record.get(name) for name in names] for record in records]
 
 
 def _value_markdown(value: Any) -> str:
@@ -615,9 +625,10 @@ def _value_markdown(value: Any) -> str:
     if isinstance(value, OpaqueValue):
         return _code_block(value.text)
     if _is_table(value):
-        rows = _table_rows(_shown_frame(_head(value, TABLE_ROWS)))
-        if rows is not None:
-            table = _table_markdown(rows)
+        cells = _table_cells(_shown_frame(_head(value, TABLE_ROWS)))
+        if cells is not None:
+            names, rows = cells
+            table = _table_markdown(names, rows)
             hidden = _row_count(value) - len(rows)
             if hidden > 0:
                 table += f"\n\n{hidden} more rows not shown"
@@ -630,21 +641,20 @@ _PUNCTUATION = re.compile(r"([!-/:-@\[-`{-~])")
 _LINE_BREAK = re.compile(r"\r\n|[\r\n]")
 
 
-def _literal(value: Any) -> str:
-    """A table cell's text as written, neither markup nor Markdown."""
-    return _PUNCTUATION.sub(r"\\\1", _LINE_BREAK.sub(" ", render_value(value)))
+def _literal(text: str) -> str:
+    """``text`` as written, neither markup nor Markdown, on one line."""
+    return _PUNCTUATION.sub(r"\\\1", _LINE_BREAK.sub(" ", text))
 
 
-def _table_markdown(rows: list[dict[str, Any]]) -> str:
+def _table_markdown(names: list[Any], rows: list[list[Any]]) -> str:
     if not rows:
         return "No rows."
-    columns = list(dict.fromkeys(key for row in rows for key in row))
     lines = [
-        "| " + " | ".join(_literal(column) for column in columns) + " |",
-        "|" + "|".join("---" for _ in columns) + "|",
+        "| " + " | ".join(_literal(str(name)) for name in names) + " |",
+        "|" + "|".join("---" for _ in names) + "|",
     ]
     lines.extend(
-        "| " + " | ".join(_literal(row.get(column)) for column in columns) + " |"
+        "| " + " | ".join(_literal(render_value(cell)) for cell in row) + " |"
         for row in rows
     )
     return "\n".join(lines)
@@ -661,7 +671,6 @@ def _shown_frame(value: Any) -> Any:
         value.columns = [
             " ".join(str(part) for part in name if str(part)) for name in value.columns
         ]
-        value = _deduplicated_columns(value)
     index = value.index
     default = (
         isinstance(index, pandas.RangeIndex)
@@ -671,7 +680,7 @@ def _shown_frame(value: Any) -> Any:
     )
     if default:
         return value
-    return _deduplicated_columns(value.reset_index(allow_duplicates=True))
+    return value.reset_index(allow_duplicates=True)
 
 
 def _head(value: Any, n: int) -> Any:

@@ -730,6 +730,10 @@ worker_knit_init <- function(dir) {
 worker_table_markdown <- function(x) {
   literal <- function(text) gsub("([!-/:-@[-`{}~])", "\\\\\\1", text, perl = TRUE)
   x <- utils::head(as.data.frame(x), 50)
+  nested <- vapply(x, is.list, logical(1))
+  x[nested] <- lapply(x[nested], function(col) {
+    vapply(col, function(value) paste(as.character(value), collapse = ", "), character(1))
+  })
   text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
   x[text] <- lapply(x[text], function(col) literal(as.character(col)))
   names(x) <- literal(names(x))

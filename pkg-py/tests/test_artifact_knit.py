@@ -631,9 +631,20 @@ def test_column_names_that_meet_when_flattened_each_keep_a_column() -> None:
     """Two header rows can join into one name, and each column's values must still show."""
     from commons._artifact_knit import _value_markdown
 
-    frame = pd.DataFrame({("sales", "sum"): [1], ("sales sum", ""): [2]})
+    frame = pd.DataFrame(
+        {("sales", "sum"): [1], ("sales sum", ""): [2], ("sales sum", ".1"): [3]}
+    )
     markdown = _value_markdown(frame)
-    assert "| 1 | 2 |" in markdown
+    assert "| 1 | 2 | 3 |" in markdown
+
+
+def test_numeric_column_names_show_in_full() -> None:
+    """Two names that round alike must still tell their columns apart."""
+    from commons._artifact_knit import _value_markdown
+
+    markdown = _value_markdown(pd.DataFrame({1.00000001: [1], 1.00000002: [2]}))
+    assert "1\\.00000001" in markdown
+    assert "1\\.00000002" in markdown
 
 
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:
