@@ -249,6 +249,24 @@
           "text": "y"
         }
       ]
+    },
+    {
+      "name": "an expression opened in a fence cannot reach past it",
+      "why": "An unfinished expression shown in fenced code must not swallow the opening backtick of a real one after the fence.",
+      "body": "~~~\n`{{inline}} unfinished\n~~~\nRun `{{inline}} 1`.\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "inline",
+          "text": "1"
+        }
+      ]
     }
   ]
 }

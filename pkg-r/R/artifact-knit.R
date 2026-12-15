@@ -509,22 +509,30 @@ fenced_lines <- function(lines) {
 }
 
 # The inline expressions in prose `text` outside fenced code, shaped as
-# `gregexpr()` returns them.
+# `gregexpr()` returns them. Each run of lines outside a fence is searched on
+# its own, so an expression can neither start in fenced code nor reach into it.
 inline_matches <- function(text) {
-  matches <- gregexpr(INLINE_PATTERN, text, perl = TRUE)[[1]]
-  if (matches[[1]] == -1L) {
-    return(matches)
-  }
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
-  starts <- cumsum(c(1L, nchar(lines) + 1L))
-  keep <- !fenced_lines(lines)[findInterval(as.integer(matches), starts)]
-  if (!any(keep)) {
+  starts <- cumsum(c(1L, nchar(lines) + 1L))[seq_along(lines)]
+  ends <- starts + nchar(lines) - 1L
+  runs <- rle(fenced_lines(lines))
+  last <- cumsum(runs$lengths)
+  first <- last - runs$lengths + 1L
+  at <- integer()
+  len <- integer()
+  for (k in which(!runs$values)) {
+    from <- starts[[first[[k]]]]
+    region <- substr(text, from, ends[[last[[k]]]])
+    found <- gregexpr(INLINE_PATTERN, region, perl = TRUE)[[1]]
+    if (found[[1]] != -1L) {
+      at <- c(at, as.integer(found) + from - 1L)
+      len <- c(len, attr(found, "match.length"))
+    }
+  }
+  if (!length(at)) {
     return(structure(-1L, match.length = -1L))
   }
-  structure(
-    as.integer(matches)[keep],
-    match.length = attr(matches, "match.length")[keep]
-  )
+  structure(at, match.length = len)
 }
 
 # Units run in document order, so the sequence stops at the first cell that

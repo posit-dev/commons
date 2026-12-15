@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import bisect
 import concurrent.futures
 import html
 import json
@@ -303,16 +302,26 @@ def fenced_lines(lines: Sequence[str]) -> list[bool]:
 
 
 def inline_matches(text: str) -> list[re.Match[str]]:
-    """The inline expressions in prose ``text`` outside fenced code."""
+    """The inline expressions in prose ``text`` outside fenced code.
+
+    Each run of lines outside a fence is searched on its own, so an
+    expression can neither start in fenced code nor reach into it.
+    """
     lines = text.split("\n")
-    fenced = fenced_lines(lines)
-    starts = [0]
-    for line in lines[:-1]:
-        starts.append(starts[-1] + len(line) + 1)
+    regions: list[tuple[int, int]] = []
+    start = 0
+    for line, fenced in zip(lines, fenced_lines(lines)):
+        end = start + len(line)
+        if not fenced:
+            if regions and regions[-1][1] == start - 1:
+                regions[-1] = (regions[-1][0], end)
+            else:
+                regions.append((start, end))
+        start = end + 1
     return [
         match
-        for match in INLINE_PATTERN.finditer(text)
-        if not fenced[bisect.bisect_right(starts, match.start()) - 1]
+        for first, last in regions
+        for match in INLINE_PATTERN.finditer(text, first, last)
     ]
 
 
