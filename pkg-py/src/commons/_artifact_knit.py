@@ -62,6 +62,7 @@ __all__ = [
     "KnitOutcome",
     "artifact_document_html",
     "artifact_units",
+    "ask_host",
     "markdown_fragment_html",
     "merge_code_folds",
     "resolve_artifact_input",
@@ -600,7 +601,7 @@ def _table_cells(value: Any) -> tuple[list[Any], list[list[Any]]] | None:
     """
     if _is_instance(value, "pandas", "DataFrame"):
         rows = value.itertuples(index=False, name=None)
-        return list(value.columns), [list(row) for row in rows]
+        return list(value.columns), [[_scalar(cell) for cell in row] for row in rows]
     if hasattr(value, "column_names") and hasattr(value, "columns"):  # Arrow
         columns = [column.to_pylist() for column in value.columns]
         return list(value.column_names), [list(row) for row in zip(*columns)]
@@ -618,6 +619,17 @@ def _table_cells(value: Any) -> tuple[list[Any], list[list[Any]]] | None:
     return names, [[record.get(name) for name in names] for record in records]
 
 
+def _scalar(value: Any) -> Any:
+    """A pandas cell as Python's own value: ``None`` for a missing one."""
+    numpy = sys.modules.get("numpy")
+    if numpy is not None and isinstance(value, numpy.generic):
+        value = value.item()
+    pandas = sys.modules.get("pandas")
+    if pandas is not None and value is pandas.NA:
+        return None
+    return value
+
+
 def _value_markdown(value: Any) -> str:
     """The Markdown that shows a cell's value, or ``""`` when there is none."""
     if value is None:
@@ -628,6 +640,8 @@ def _value_markdown(value: Any) -> str:
         cells = _table_cells(_shown_frame(_head(value, TABLE_ROWS)))
         if cells is not None:
             names, rows = cells
+            if not names:
+                return f"\nA table of {_row_count(value)} rows and no columns.\n\n"
             table = _table_markdown(names, rows)
             hidden = _row_count(value) - len(rows)
             if hidden > 0:
@@ -1151,19 +1165,7 @@ class ArtifactRun:
         if self._thread is None:
 
             async def on_request(method: str, arguments: Any) -> Any:
-                # The thread sees this context, so `resolve` can tell that
-                # the request was given up while it waited its turn.
-                abandoned = threading.Event()
-                ABANDONED.set(abandoned)
-                try:
-                    return await asyncio.to_thread(self._resolve, method, arguments)
-                except asyncio.CancelledError:
-                    abandoned.set()
-                    raise
-                except Exception as exc:
-                    raise RuntimeError(
-                        f"`commons.{method}()` failed: {exc or type(exc).__name__}"
-                    ) from exc
+                return await ask_host(self._resolve, method, arguments)
 
             self._thread = WorkerThread(
                 self._make_worker(network=self._network, on_request=on_request)
@@ -1281,6 +1283,26 @@ class ArtifactRun:
             cached = markdown_fragment_html(convert_divs(text))
         used[text] = cached
         return cached
+
+
+async def ask_host(resolve: Resolve, method: str, arguments: Any) -> Any:
+    """Answer a document's request with ``resolve``, on a worker thread.
+
+    The thread sees this context, so ``resolve`` can tell that the request
+    was given up, by a cancel or the host's time limit, while it waited
+    its turn.
+    """
+    abandoned = threading.Event()
+    ABANDONED.set(abandoned)
+    try:
+        return await asyncio.to_thread(resolve, method, arguments)
+    except asyncio.CancelledError:
+        abandoned.set()
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            f"`commons.{method}()` failed: {exc or type(exc).__name__}"
+        ) from exc
 
 
 def unclosed_cell(pieces: Sequence[dict[str, Any]]) -> int | None:

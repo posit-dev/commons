@@ -358,20 +358,24 @@ class Worker:
         self, session: WorkerSession, request: Request, budget: float
     ) -> None:
         """Run ``request`` on the host within ``budget`` seconds, and send the reply."""
+        exhausted = (
+            f"the host took more than {self._host_timeout:g} "
+            "seconds in all to answer this code's requests."
+        )
         if self._on_request is None:
             answer = Reply(id=request.id, error="this session cannot reach the host.")
+        elif budget <= 0:
+            # Spent already, so the handler never starts a query.
+            answer = Reply(id=request.id, error=exhausted)
         else:
-            limit = asyncio.timeout(max(0.0, budget))
+            limit = asyncio.timeout(budget)
             try:
                 async with limit:
                     value = await self._on_request(request.method, request.arguments)
                 answer = Reply(id=request.id, value=value)
             except Exception as exc:  # noqa: BLE001 - the call reports it
                 if isinstance(exc, TimeoutError) and limit.expired():
-                    message = (
-                        f"the host took more than {self._host_timeout:g} "
-                        "seconds in all to answer this code's requests."
-                    )
+                    message = exhausted
                 else:
                     message = str(exc) or type(exc).__name__
                 answer = Reply(id=request.id, error=message)

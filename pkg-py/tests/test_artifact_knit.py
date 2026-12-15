@@ -22,10 +22,10 @@ import pytest
 
 from commons import Commons, data_source
 from commons._artifact_knit import (
-    ABANDONED,
     KNIT_INIT,
     ArtifactRun,
     KnitOutcome,
+    ask_host,
     merge_code_folds,
     resolve_artifact_input,
 )
@@ -618,15 +618,6 @@ def test_a_grouped_table_shows_the_labels_of_its_rows() -> None:
     assert "| region | x mean | x sum |" in stats
 
 
-def test_a_list_in_a_table_cell_shows_its_markup_as_text() -> None:
-    """A nested value is shown as its text, which is escaped like any other."""
-    from commons._artifact_knit import _value_markdown, markdown_fragment_html
-
-    html = markdown_fragment_html(_value_markdown(pd.DataFrame({"t": [["<b>x</b>"]]})))
-    assert "<b>" not in html
-    assert "&lt;b&gt;x&lt;/b&gt;" in html
-
-
 def test_column_names_that_meet_when_flattened_each_keep_a_column() -> None:
     """Two header rows can join into one name, and each column's values must still show."""
     from commons._artifact_knit import _value_markdown
@@ -853,22 +844,41 @@ def test_an_unhashable_commons_can_still_answer() -> None:
 
 
 def test_a_call_the_document_gave_up_on_never_starts() -> None:
-    """A request that timed out while it waited its turn must not hold a connection."""
-    calls = []
+    """A request cancelled while it waited its turn must not hold a connection."""
+    release = threading.Event()
+    started = threading.Event()
+    calls: list[str] = []
 
-    class _CountingCommons:
-        """A fake `commons` that records its calls."""
+    class _BlockingCommons:
+        """A fake `commons` whose first query waits until released."""
 
         def run_sql(self, query: str, source: Any = None) -> int:
             calls.append(query)
+            if query == "first":
+                started.set()
+                release.wait(10)
             return 1
 
-    abandoned = threading.Event()
-    abandoned.set()
-    token = ABANDONED.set(abandoned)
-    try:
-        with pytest.raises(ValueError, match="stopped waiting"):
-            resolve_artifact_input(_CountingCommons(), "run_sql", {"query": "x"})
-    finally:
-        ABANDONED.reset(token)
-    assert calls == []
+    commons = _BlockingCommons()
+
+    def resolve(method: str, arguments: Any) -> Any:
+        return resolve_artifact_input(commons, method, arguments)
+
+    async def scenario() -> None:
+        first = asyncio.ensure_future(ask_host(resolve, "run_sql", {"query": "first"}))
+        await asyncio.to_thread(started.wait, 10)
+        second = asyncio.ensure_future(
+            ask_host(resolve, "run_sql", {"query": "second"})
+        )
+        await asyncio.sleep(0.2)
+        second.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await second
+        release.set()
+        assert await first == 1
+        # The cancelled request's thread takes the lock, sees it was given
+        # up, and returns without querying.
+        await asyncio.sleep(0.5)
+
+    asyncio.run(scenario())
+    assert calls == ["first"]

@@ -1291,3 +1291,24 @@ def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):
     monkeypatch.setattr(_worker, "_request_ids", itertools.count(5))
     monkeypatch.setattr(_worker, "_send", lambda message: None)
     assert _worker._host_request("measure", {}) == "fresh"
+
+
+async def test_a_request_after_the_host_limit_is_spent_never_reaches_the_host():
+    # The handler would start a query nobody is left to wait for.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append(method)
+        await asyncio.sleep(0.6)
+        return 1
+
+    async with make_worker(on_request=answer, host_timeout=0.5) as worker:
+        reply = await worker.run(
+            "for _ in range(2):\n"
+            "    try:\n"
+            "        _commons_request('run_sql', {})\n"
+            "    except RuntimeError:\n"
+            "        pass"
+        )
+        assert isinstance(reply, Result), reply
+        assert asked == ["run_sql"]

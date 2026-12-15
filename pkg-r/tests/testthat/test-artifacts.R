@@ -188,8 +188,9 @@ test_that("documents split into pieces and units as the shared cases say", {
       list(kind = u$kind, text = fill(u$text))
     })
     expect_identical(units, want_units, info = case$name)
-    if (!is.null(case$unclosed_cell)) {
-      expect_identical(artifact_unclosed_cell(pieces), as.integer(case$unclosed_cell), info = case$name)
+    if ("unclosed_cell" %in% names(case)) {
+      want <- if (!is.null(case$unclosed_cell)) as.integer(case$unclosed_cell)
+      expect_identical(artifact_unclosed_cell(pieces), want, info = case$name)
     }
   }
 })
@@ -214,25 +215,18 @@ test_that("document HTML keeps and drops what the shared cases say", {
   worker <- new.env()
   sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
   for (case in spec$tables) {
-    frame <- data.frame(x = unlist(case$cells))
+    cells <- case$cells
+    frame <- if (any(vapply(cells, is.list, logical(1)))) {
+      data.frame(x = I(lapply(cells, unlist)))
+    } else {
+      data.frame(x = unlist(cells))
+    }
     names(frame) <- case$header
     check(markdown_fragment_html(worker$worker_table_markdown(frame)), case)
   }
   for (case in spec$documents) {
     check(artifact_document_html("Probe", unlist(case$pieces)), case)
   }
-})
-
-test_that("a list-column's values show their text as written", {
-  worker <- new.env()
-  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
-  frame <- data.frame(id = 1)
-  frame$x <- list(c("**100**", "<b>x</b>"))
-
-  html <- markdown_fragment_html(worker$worker_table_markdown(frame))
-
-  expect_match(html, "**100**, &lt;b&gt;x&lt;/b&gt;", fixed = TRUE)
-  expect_no_match(html, "<strong>|<b>")
 })
 
 test_that("adjacent cells share one code fold", {
@@ -685,6 +679,21 @@ test_that("clearing a closed stream cancels its render and its callbacks", {
     "title: New",
     fixed = TRUE
   )
+})
+
+test_that("a finished document's unclosed cell is its error", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  artifact <- new.env(parent = emptyenv())
+  artifact$id <- "doc"
+  artifact$title <- "Doc"
+  run <- new_artifact_run(store, artifact)
+
+  result <- wait_for_promise(
+    artifact_run_finish(run, "---\ntitle: Doc\n---\n\nIntro.\n\n```{r}\nx <- 1\n")
+  )
+
+  expect_identical(result$errors, "Cell 1 has no closing fence, so it did not run.")
+  expect_match(paste(result$html, collapse = ""), "commons-cell-error", fixed = TRUE)
 })
 
 test_that("editing a cell runs the units after it again", {

@@ -1,5 +1,5 @@
 {
-  "description": "What a document's HTML may and may not keep, whichever Markdown renderer made it. A fragment case renders 'markdown' as one piece, after converting ::: divs when 'divs' is true. A table case renders a one-column table, named 'header' and holding 'cells', the way a cell's data frame value is shown. A document case joins 'pieces', which are already HTML, into a standalone page. 'contains' and 'excludes' are substrings of the result, matched ignoring case, since the two renderers write different HTML around them.",
+  "description": "What a document's HTML may and may not keep, whichever Markdown renderer made it. A fragment case renders 'markdown' as one piece, after converting ::: divs when 'divs' is true. A table case renders a one-column table, named 'header' and holding 'cells', the way a cell's data frame value is shown; a cell that is a list is a list in that column. A document case joins 'pieces', which are already HTML, into a standalone page. 'contains' and 'excludes' are substrings of the result, matched ignoring case, since the two renderers write different HTML around them.",
   "fragments": [
     {
       "name": "navigation tags are removed and a form's contents stay",
@@ -74,6 +74,22 @@
       "cells": ["[Revenue](https://example.com)", "**100**", "a | b"],
       "contains": ["[Revenue](https://example.com)", "**100**", "a | b"],
       "excludes": ["<a ", "<strong>"]
+    },
+    {
+      "name": "a line break in a cell stays in its row",
+      "why": "A break would end the table's row and move the rest of the value out of its column.",
+      "header": "x",
+      "cells": ["first\nsecond"],
+      "contains": ["first second"],
+      "excludes": []
+    },
+    {
+      "name": "a nested value shows its text as written",
+      "why": "A cell can hold a list, R's list-column or Python's list, and its items are data too.",
+      "header": "x",
+      "cells": [["**100**", "<b>x</b>"]],
+      "contains": ["**100**", "&lt;b&gt;x&lt;/b&gt;"],
+      "excludes": ["<strong>", "<b>"]
     }
   ],
   "documents": [

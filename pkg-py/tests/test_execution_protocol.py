@@ -1589,3 +1589,13 @@ def test_a_reply_with_extra_fields_is_refused():
 def test_a_request_without_a_method_is_refused():
     with pytest.raises(ProtocolError, match="method"):
         decode_message(b'{"type": "request", "id": "r1"}\n')
+
+
+def test_renamed_duplicate_columns_miss_every_existing_name():
+    # `a`, `a`, `a.1` must not become two `a.1`, which Arrow refuses.
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame([[1, 2, 3]], columns=["a", "a", "a.1"])
+    crossed = decode_message(encode_message(Result(id="c1", value=frame)))
+    assert isinstance(crossed, Result)
+    assert list(crossed.value.columns) == ["a", "a.2", "a.1"]
+    assert crossed.value.iloc[0].tolist() == [1, 2, 3]

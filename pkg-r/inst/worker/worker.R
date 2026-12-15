@@ -735,7 +735,9 @@ worker_table_markdown <- function(x) {
     vapply(col, function(value) paste(as.character(value), collapse = ", "), character(1))
   })
   text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
-  x[text] <- lapply(x[text], function(col) literal(as.character(col)))
+  x[text] <- lapply(x[text], function(col) {
+    literal(gsub("\r\n|[\r\n]", " ", as.character(col)))
+  })
   names(x) <- literal(names(x))
   if (.row_names_info(x) > 0L) {
     rownames(x) <- literal(rownames(x))

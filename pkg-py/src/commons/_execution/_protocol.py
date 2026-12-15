@@ -496,12 +496,23 @@ def _deduplicated_columns(frame: Any) -> Any:
     columns = list(frame.columns)
     if len(set(columns)) == len(columns):
         return frame
+    # A new name must also miss every name the frame already has, or
+    # `a`, `a`, `a.1` would still hold two `a.1`.
+    taken = set(columns)
     seen: dict[Any, int] = {}
     deduplicated = []
     for name in columns:
-        count = seen.get(name, 0)
-        seen[name] = count + 1
-        deduplicated.append(name if count == 0 else f"{name}.{count}")
+        if name not in seen:
+            seen[name] = 0
+            deduplicated.append(name)
+            continue
+        count = seen[name]
+        while f"{name}.{count + 1}" in taken:
+            count += 1
+        count += 1
+        seen[name] = count
+        taken.add(f"{name}.{count}")
+        deduplicated.append(f"{name}.{count}")
     frame = frame.copy()
     frame.columns = deduplicated
     return frame
