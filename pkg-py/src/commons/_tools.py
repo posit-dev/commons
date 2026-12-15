@@ -12,6 +12,7 @@ a live conversation to attach it to.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable, Collection, Mapping
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from chatlas import ContentToolResult, Tool
 from chatlas.types import ToolAnnotations
 
+from ._backends import DuckDBBackend
 from ._catalog import (
     CatalogAuthorizationError,
     Manifest,
@@ -553,11 +555,18 @@ def run_measure(
     # a board source has to have read its pins before that connection can
     # answer: the measure holds the connection, not the DataSource, so
     # the read-on-demand that query() does never fires for it.
-    for argument in injected:
-        source = sources.get(argument)
-        if source is not None:
+    with contextlib.ExitStack() as locks:
+        # Sorted, so measures sharing sources take their locks in one order.
+        for argument in sorted(injected):
+            source = sources.get(argument)
+            if source is None:
+                continue
             source.ensure_loaded()
-    return record, args, record.func(**args, **injected)
+            # A DuckDB connection serves one thread at a time, and the measure
+            # holds it directly rather than through the source's query().
+            if isinstance(source.backend, DuckDBBackend):
+                locks.enter_context(source.backend.lock)
+        return record, args, record.func(**args, **injected)
 
 
 def _parse_json_arguments(arguments: Any) -> dict[str, Any]:
