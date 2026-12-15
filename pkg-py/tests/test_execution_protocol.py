@@ -239,6 +239,23 @@ def test_columns_with_no_name_each_keep_their_data(missing: str):
     assert len(set(map(str, crossed.columns))) == 4
 
 
+@pytest.mark.parametrize(
+    "labels",
+    [[1, True], [b"a", "a"], [("a", 1), ("a", "1")]],
+    ids=["equal-in-pandas", "bytes", "tuples"],
+)
+def test_columns_that_arrow_would_name_alike_each_keep_their_data(labels: list):
+    """Labels that differ in pandas but share a field name in Arrow must still cross apart."""
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame(
+        [[1, 2]], columns=pd.Index(labels, dtype=object, tupleize_cols=False)
+    )
+    crossed = decode_value(encode_value(frame))
+    assert isinstance(crossed, pd.DataFrame)
+    assert crossed.iloc[0].tolist() == [1, 2]
+    assert len(set(crossed.columns)) == 2
+
+
 def test_a_pandas_series_arrives_as_a_one_column_frame():
     pd = pytest.importorskip("pandas")
     crossed = decode_value(encode_value(pd.Series([1, 2, 3], name="n")))

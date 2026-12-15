@@ -495,8 +495,8 @@ def _deduplicated_columns(frame: Any) -> Any:
     frame keeps that text, so labels such as ``NaN`` and ``"nan"`` that
     Arrow writes alike stay apart.
     """
-    names = [str(name) for name in frame.columns]
-    if len(set(names)) == len(names):
+    names = [_field_name(name) for name in frame.columns]
+    if len(set(names)) == len(names) and not frame.columns.duplicated().any():
         return frame
     # A new name must also miss every name the frame already has, or
     # `a`, `a`, `a.1` would still hold two `a.1`.
@@ -518,6 +518,15 @@ def _deduplicated_columns(frame: Any) -> Any:
     frame = frame.copy()
     frame.columns = deduplicated
     return frame
+
+
+def _field_name(label: Any) -> str:
+    """The field name Arrow gives a pandas column label."""
+    if isinstance(label, bytes):
+        return label.decode()
+    if isinstance(label, tuple):
+        return str(tuple(_field_name(part) for part in label))
+    return str(label)
 
 
 # Annotated `Any` rather than `dict`, because the argument arrives off the

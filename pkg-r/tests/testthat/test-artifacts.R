@@ -229,6 +229,18 @@ test_that("document HTML keeps and drops what the shared cases say", {
   }
 })
 
+test_that("row names that match once their line breaks fold still show every row", {
+  worker <- new.env()
+  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
+  frame <- data.frame(v = c(10, 20), row.names = c("a\nb", "a b"))
+  rows <- strsplit(worker$worker_table_markdown(frame), "\n")[[1]]
+  expect_length(grep("^\\|a b +\\| +10\\|$", rows), 1)
+  expect_length(grep("^\\|a b +\\| +20\\|$", rows), 1)
+  expect_false(any(grepl("^\\|1 ", rows)))
+  plain <- worker$worker_table_markdown(data.frame(v = 1:2))
+  expect_false(grepl("|1  |", plain, fixed = TRUE))
+})
+
 test_that("adjacent cells share one code fold", {
   fold <- function(code) {
     markdown_fragment_html(paste0(
