@@ -521,12 +521,13 @@ def _deduplicated_columns(frame: Any) -> Any:
 
 
 def _field_name(label: Any) -> str:
-    """The field name Arrow gives a pandas column label."""
-    if isinstance(label, bytes):
-        return label.decode()
-    if isinstance(label, tuple):
-        return str(tuple(_field_name(part) for part in label))
-    return str(label)
+    """The field name Arrow gives a pandas column label, or its text."""
+    try:
+        from pyarrow.pandas_compat import _column_name_to_strings
+
+        return str(_column_name_to_strings(label))
+    except Exception:  # noqa: BLE001 - a label Arrow cannot name is renamed to its text
+        return str(label)
 
 
 # Annotated `Any` rather than `dict`, because the argument arrives off the
