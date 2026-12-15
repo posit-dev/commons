@@ -190,6 +190,65 @@
         }
       ],
       "units": []
+    },
+    {
+      "name": "a longer fence keeps a shorter one inside it",
+      "why": "A fence closes only on a run at least as long as the one that opened it, so a cell after an example that shows a fence still runs.",
+      "body": "````markdown\n```\n````\n\n```{{{engine}}}\nx\n```\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "```{{{engine}}}\nx\n```"
+        }
+      ]
+    },
+    {
+      "name": "a tilde fence does not close on backticks",
+      "why": "A fence closes only on its own character, so a cell shown inside a tilde fence is an example and does not run.",
+      "body": "~~~\n```{{{engine}}}\n```\n\nStill the example.\n~~~\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": []
+    },
+    {
+      "name": "an inline expression in fenced code does not run",
+      "why": "Fenced code shows its text as written, so only the expression outside the fence runs.",
+      "body": "```\n`{{inline}} x`\n```\n\nRun `{{inline}} y`.\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "inline",
+          "text": "y"
+        }
+      ]
     }
   ]
 }

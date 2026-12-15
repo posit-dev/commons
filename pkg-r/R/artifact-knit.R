@@ -450,12 +450,14 @@ segment_artifact_body <- function(body, complete = TRUE) {
       i <- j + 1L
       next
     }
-    if (grepl("^(`{3,}|~{3,})", line)) {
-      fence <- if (is.null(fence)) "open" else NULL
-    } else if (is.null(fence) && grepl("^:{3,}[ \t]*\\S", line)) {
-      divs <- divs + 1L
-    } else if (is.null(fence) && grepl("^:{3,}[ \t]*$", line)) {
-      divs <- max(0L, divs - 1L)
+    before <- fence
+    fence <- fence_after(line, fence)
+    if (is.null(before) && is.null(fence)) {
+      if (grepl("^:{3,}[ \t]*\\S", line)) {
+        divs <- divs + 1L
+      } else if (grepl("^:{3,}[ \t]*$", line)) {
+        divs <- max(0L, divs - 1L)
+      }
     }
     if (!nzchar(trimws(line)) && is.null(fence) && divs == 0L) {
       flush(line_done(i))
@@ -475,6 +477,54 @@ cell_label <- function(header, lines) {
   }
   option <- grep("^#\\|[ \t]*label:", lines, value = TRUE)
   if (length(option)) trimws(sub("^#\\|[ \t]*label:", "", option[[1]])) else NULL
+}
+
+# The fence open after `line`, given `fence`, the one open before it. A fence
+# closes only on the same character, at least as long as the run that opened
+# it, with nothing after it.
+fence_after <- function(line, fence) {
+  match <- regmatches(line, regexec("^ {0,3}(`{3,}|~{3,})(.*)$", line, perl = TRUE))[[1]]
+  if (!length(match)) {
+    return(fence)
+  }
+  run <- match[[2]]
+  rest <- match[[3]]
+  if (is.null(fence)) {
+    return(if (startsWith(run, "`") && grepl("`", rest, fixed = TRUE)) NULL else run)
+  }
+  same <- substr(run, 1L, 1L) == substr(fence, 1L, 1L)
+  if (same && nchar(run) >= nchar(fence) && !nzchar(trimws(rest))) NULL else fence
+}
+
+# Whether each line is part of fenced code, its fences included.
+fenced_lines <- function(lines) {
+  out <- logical(length(lines))
+  fence <- NULL
+  for (i in seq_along(lines)) {
+    before <- fence
+    fence <- fence_after(lines[[i]], fence)
+    out[[i]] <- !is.null(before) || !is.null(fence)
+  }
+  out
+}
+
+# The inline expressions in prose `text` outside fenced code, shaped as
+# `gregexpr()` returns them.
+inline_matches <- function(text) {
+  matches <- gregexpr(INLINE_PATTERN, text, perl = TRUE)[[1]]
+  if (matches[[1]] == -1L) {
+    return(matches)
+  }
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  starts <- cumsum(c(1L, nchar(lines) + 1L))
+  keep <- !fenced_lines(lines)[findInterval(as.integer(matches), starts)]
+  if (!any(keep)) {
+    return(structure(-1L, match.length = -1L))
+  }
+  structure(
+    as.integer(matches)[keep],
+    match.length = attr(matches, "match.length")[keep]
+  )
 }
 
 # Units run in document order, so the sequence stops at the first cell that
@@ -498,7 +548,12 @@ artifact_units <- function(pieces) {
         piece = p
       )
     } else {
-      found <- regmatches(piece$text, gregexpr(INLINE_PATTERN, piece$text, perl = TRUE))[[1]]
+      matches <- inline_matches(piece$text)
+      found <- if (matches[[1]] == -1L) {
+        character()
+      } else {
+        substring(piece$text, matches, matches + attr(matches, "match.length") - 1L)
+      }
       for (match in found) {
         units[[length(units) + 1L]] <- list(
           kind = "inline",
@@ -526,7 +581,7 @@ segment_with_units <- function(pieces, units) {
   }
   for (p in seq_along(pieces)) {
     if (pieces[[p]]$kind == "prose") {
-      pieces[[p]]$matches <- gregexpr(INLINE_PATTERN, pieces[[p]]$text, perl = TRUE)[[1]]
+      pieces[[p]]$matches <- inline_matches(pieces[[p]]$text)
     }
   }
   pieces
@@ -553,8 +608,7 @@ substitute_inline <- function(text, matches, values) {
 # between HTML blocks separated by blank lines is still parsed.
 convert_divs <- function(text) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
-  fence_line <- grepl("^(`{3,}|~{3,})", lines)
-  in_fence <- cumsum(fence_line) %% 2L == 1L
+  in_fence <- fenced_lines(lines)
   open <- !in_fence & grepl("^:{3,}[ \t]*\\S", lines)
   close <- !in_fence & grepl("^:{3,}[ \t]*$", lines)
   lines[open] <- vapply(lines[open], div_open_html, character(1))

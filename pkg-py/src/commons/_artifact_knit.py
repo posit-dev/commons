@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import bisect
 import concurrent.futures
 import html
 import json
@@ -72,7 +73,7 @@ ENGINE = "python"
 # Quarto's inline expression for a non-R engine: `{python} expr`.
 INLINE_PATTERN = re.compile(r"`\{python\} ([^`]+)`")
 CELL_OPEN = re.compile(r"^(`{3,})[ \t]*\{([A-Za-z][A-Za-z0-9_]*)([^}]*)\}[ \t]*$")
-_FENCE = re.compile(r"^(`{3,}|~{3,})")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _DIV_OPEN = re.compile(r"^:{3,}[ \t]*\S")
 _DIV_CLOSE = re.compile(r"^:{3,}[ \t]*$")
 _LABEL_OPTION = re.compile(r"^#\|[ \t]*label:")
@@ -216,7 +217,7 @@ def segment_artifact_body(body: str, complete: bool = True) -> list[dict[str, An
 
     pieces: list[dict[str, Any]] = []
     prose: list[str] = []
-    fence = False
+    fence: str | None = None
     divs = 0
 
     def flush(done: bool) -> None:
@@ -228,7 +229,7 @@ def segment_artifact_body(body: str, complete: bool = True) -> list[dict[str, An
     while i < n:
         line = lines[i]
         open_ = CELL_OPEN.match(line)
-        if open_ and not fence and line_done(i):
+        if open_ and fence is None and line_done(i):
             flush(True)
             close = re.compile(f"^`{{{len(open_.group(1))},}}[ \t]*$")
             j = i + 1
@@ -246,13 +247,14 @@ def segment_artifact_body(body: str, complete: bool = True) -> list[dict[str, An
             )
             i = j + 1
             continue
-        if _FENCE.match(line):
-            fence = not fence
-        elif not fence and _DIV_OPEN.match(line):
-            divs += 1
-        elif not fence and _DIV_CLOSE.match(line):
-            divs = max(0, divs - 1)
-        if not line.strip() and not fence and divs == 0:
+        before = fence
+        fence = fence_after(line, fence)
+        if before is None and fence is None:
+            if _DIV_OPEN.match(line):
+                divs += 1
+            elif _DIV_CLOSE.match(line):
+                divs = max(0, divs - 1)
+        if not line.strip() and fence is None and divs == 0:
             flush(line_done(i))
         else:
             prose.append(line)
@@ -270,6 +272,48 @@ def cell_label(header: str, lines: Sequence[str]) -> str | None:
         if _LABEL_OPTION.match(line):
             return _LABEL_OPTION.sub("", line, count=1).strip()
     return None
+
+
+def fence_after(line: str, fence: str | None) -> str | None:
+    """The fence open after ``line``, given ``fence``, the one open before it.
+
+    A fence closes only on the same character, at least as long as the run
+    that opened it, with nothing after it.
+    """
+    match = _FENCE.match(line)
+    if match is None:
+        return fence
+    run, rest = match.group(1), match.group(2)
+    if fence is None:
+        return None if run[0] == "`" and "`" in rest else run
+    if run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
+        return None
+    return fence
+
+
+def fenced_lines(lines: Sequence[str]) -> list[bool]:
+    """Whether each line is part of fenced code, its fences included."""
+    out = []
+    fence: str | None = None
+    for line in lines:
+        before = fence
+        fence = fence_after(line, fence)
+        out.append(before is not None or fence is not None)
+    return out
+
+
+def inline_matches(text: str) -> list[re.Match[str]]:
+    """The inline expressions in prose ``text`` outside fenced code."""
+    lines = text.split("\n")
+    fenced = fenced_lines(lines)
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    return [
+        match
+        for match in INLINE_PATTERN.finditer(text)
+        if not fenced[bisect.bisect_right(starts, match.start()) - 1]
+    ]
 
 
 def artifact_units(pieces: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -298,7 +342,7 @@ def artifact_units(pieces: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             units.extend(
                 {"kind": "inline", "text": match.group(1), "piece": p}
-                for match in INLINE_PATTERN.finditer(piece["text"])
+                for match in inline_matches(piece["text"])
             )
     return units
 
@@ -319,17 +363,12 @@ def _attach_units(
 
 def _substitute_inline(text: str, values: Sequence[str]) -> str:
     """``text`` with its first ``len(values)`` inline expressions replaced."""
-    replacements = iter(values)
-    remaining = len(values)
-
-    def substitute(match: re.Match[str]) -> str:
-        nonlocal remaining
-        if remaining == 0:
-            return match.group(0)
-        remaining -= 1
-        return next(replacements)
-
-    return INLINE_PATTERN.sub(substitute, text)
+    out = []
+    end = 0
+    for match, value in zip(inline_matches(text), values):
+        out += [text[end : match.start()], value]
+        end = match.end()
+    return "".join(out) + text[end:]
 
 
 def cell_code(text: str) -> str:
@@ -380,14 +419,10 @@ def convert_divs(text: str) -> str:
     """
     lines = text.split("\n")
     out = []
-    fence = False
-    for line in lines:
-        if _FENCE.match(line):
-            fence = not fence
-            out.append(line)
-        elif not fence and _DIV_OPEN.match(line):
+    for line, fenced in zip(lines, fenced_lines(lines)):
+        if not fenced and _DIV_OPEN.match(line):
             out.append(_div_open_html(line))
-        elif not fence and _DIV_CLOSE.match(line):
+        elif not fenced and _DIV_CLOSE.match(line):
             out.append("\n</div>\n")
         else:
             out.append(line)
