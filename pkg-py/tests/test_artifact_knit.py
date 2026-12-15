@@ -617,16 +617,22 @@ def test_a_grouped_table_shows_the_labels_of_its_rows() -> None:
     assert "| region | x mean | x sum |" in stats
 
 
-def test_a_table_cell_shows_its_markup_as_text() -> None:
-    """Query data must not become the page's markup."""
+def test_a_list_in_a_table_cell_shows_its_markup_as_text() -> None:
+    """A nested value is shown as its text, which is escaped like any other."""
     from commons._artifact_knit import _value_markdown, markdown_fragment_html
 
-    html = markdown_fragment_html(
-        _value_markdown(pd.DataFrame({"<b>t</b>": ["<img src=x onerror=1>"]}))
-    )
-    assert "<img" not in html
-    assert "&lt;img src=x onerror=1&gt;" in html
-    assert "&lt;b&gt;t&lt;/b&gt;" in html
+    html = markdown_fragment_html(_value_markdown(pd.DataFrame({"t": [["<b>x</b>"]]})))
+    assert "<b>" not in html
+    assert "&lt;b&gt;x&lt;/b&gt;" in html
+
+
+def test_column_names_that_meet_when_flattened_each_keep_a_column() -> None:
+    """Two header rows can join into one name, and each column's values must still show."""
+    from commons._artifact_knit import _value_markdown
+
+    frame = pd.DataFrame({("sales", "sum"): [1], ("sales sum", ""): [2]})
+    markdown = _value_markdown(frame)
+    assert "| 1 | 2 |" in markdown
 
 
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:

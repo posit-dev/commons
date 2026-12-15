@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from commons._artifact_knit import (
+    _value_markdown,
     artifact_document_html,
     convert_divs,
     markdown_fragment_html,
@@ -32,6 +34,7 @@ def check(html: str, case: dict[str, Any]) -> None:
 
 def test_the_fixture_has_cases() -> None:
     assert SPEC["fragments"]
+    assert SPEC["tables"]
     assert SPEC["documents"]
 
 
@@ -41,6 +44,12 @@ def test_fragments_render_as_the_shared_cases_say(case: dict[str, Any]) -> None:
     if case["divs"]:
         markdown = convert_divs(markdown)
     check(markdown_fragment_html(markdown), case)
+
+
+@pytest.mark.parametrize("case", SPEC["tables"], ids=lambda case: case["name"])
+def test_tables_render_as_the_shared_cases_say(case: dict[str, Any]) -> None:
+    frame = pd.DataFrame({case["header"]: case["cells"]})
+    check(markdown_fragment_html(_value_markdown(frame)), case)
 
 
 @pytest.mark.parametrize("case", SPEC["documents"], ids=lambda case: case["name"])

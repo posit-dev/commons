@@ -52,7 +52,7 @@ from ._execution._protocol import (
 )
 from ._execution._thread import WorkerThread
 from ._measure_results import _is_instance
-from ._rows import rows_to_markdown
+from ._rows import render_value
 
 __all__ = [
     "ARTIFACT_COMMONS_METHODS",
@@ -615,11 +615,7 @@ def _value_markdown(value: Any) -> str:
     if _is_table(value):
         rows = _table_rows(_shown_frame(_head(value, TABLE_ROWS)))
         if rows is not None:
-            rows = [
-                {html.escape(str(k)): _escaped(v) for k, v in row.items()}
-                for row in rows
-            ]
-            table = rows_to_markdown(rows, max_rows=TABLE_ROWS)
+            table = _table_markdown(rows)
             hidden = _row_count(value) - len(rows)
             if hidden > 0:
                 table += f"\n\n{hidden} more rows not shown"
@@ -627,9 +623,29 @@ def _value_markdown(value: Any) -> str:
     return _code_block(repr(value))
 
 
-def _escaped(value: Any) -> Any:
-    """A table cell's text with its markup shown as text."""
-    return html.escape(value) if isinstance(value, str) else value
+# A backslash before any ASCII punctuation mark makes it literal in Markdown.
+_PUNCTUATION = re.compile(r"([!-/:-@\[-`{-~])")
+_LINE_BREAK = re.compile(r"\r\n|[\r\n]")
+
+
+def _literal(value: Any) -> str:
+    """A table cell's text as written, neither markup nor Markdown."""
+    return _PUNCTUATION.sub(r"\\\1", _LINE_BREAK.sub(" ", render_value(value)))
+
+
+def _table_markdown(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "No rows."
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    lines = [
+        "| " + " | ".join(_literal(column) for column in columns) + " |",
+        "|" + "|".join("---" for _ in columns) + "|",
+    ]
+    lines.extend(
+        "| " + " | ".join(_literal(row.get(column)) for column in columns) + " |"
+        for row in rows
+    )
+    return "\n".join(lines)
 
 
 def _shown_frame(value: Any) -> Any:
@@ -643,6 +659,7 @@ def _shown_frame(value: Any) -> Any:
         value.columns = [
             " ".join(str(part) for part in name if str(part)) for name in value.columns
         ]
+        value = _deduplicated_columns(value)
     index = value.index
     default = (
         isinstance(index, pandas.RangeIndex)

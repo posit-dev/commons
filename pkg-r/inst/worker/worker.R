@@ -717,22 +717,26 @@ worker_knit_init <- function(dir) {
     "knit_print",
     "data.frame",
     function(x, ...) {
-      # Cell text is shown as text, not read as the page's markup.
-      x <- utils::head(as.data.frame(x), 50)
-      text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
-      x[text] <- lapply(x[text], function(col) escape(as.character(col)))
-      names(x) <- escape(names(x))
-      if (.row_names_info(x) > 0L) {
-        rownames(x) <- escape(rownames(x))
-      }
-      knitr::asis_output(paste(
-        c("", knitr::kable(x), "", ""),
-        collapse = "\n"
-      ))
+      knitr::asis_output(worker_table_markdown(x))
     },
     envir = asNamespace("knitr")
   )
   invisible(TRUE)
+}
+
+# A data frame's first rows as a Markdown table. A backslash before each ASCII
+# punctuation mark makes it literal, so a cell shows its text as written,
+# neither markup nor Markdown. kable writes `|` as an entity itself.
+worker_table_markdown <- function(x) {
+  literal <- function(text) gsub("([!-/:-@[-`{}~])", "\\\\\\1", text, perl = TRUE)
+  x <- utils::head(as.data.frame(x), 50)
+  text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
+  x[text] <- lapply(x[text], function(col) literal(as.character(col)))
+  names(x) <- literal(names(x))
+  if (.row_names_info(x) > 0L) {
+    rownames(x) <- literal(rownames(x))
+  }
+  paste(c("", knitr::kable(x), "", ""), collapse = "\n")
 }
 
 # A stand-in for the host's commons. Each method asks the host to run the

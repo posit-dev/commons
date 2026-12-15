@@ -1,5 +1,5 @@
 {
-  "description": "What a document's HTML may and may not keep, whichever Markdown renderer made it. A fragment case renders 'markdown' as one piece, after converting ::: divs when 'divs' is true. A document case joins 'pieces', which are already HTML, into a standalone page. 'contains' and 'excludes' are substrings of the result, matched ignoring case, since the two renderers write different HTML around them.",
+  "description": "What a document's HTML may and may not keep, whichever Markdown renderer made it. A fragment case renders 'markdown' as one piece, after converting ::: divs when 'divs' is true. A table case renders a one-column table, named 'header' and holding 'cells', the way a cell's data frame value is shown. A document case joins 'pieces', which are already HTML, into a standalone page. 'contains' and 'excludes' are substrings of the result, matched ignoring case, since the two renderers write different HTML around them.",
   "fragments": [
     {
       "name": "navigation tags are removed and a form's contents stay",
@@ -56,6 +56,24 @@
       "divs": true,
       "contains": ["<div class=\"callout callout-note\">"],
       "excludes": []
+    }
+  ],
+  "tables": [
+    {
+      "name": "a table cell's markup shows as text",
+      "why": "Query data must not become the page's markup, in a cell or in a column name.",
+      "header": "<b>t</b>",
+      "cells": ["<img src=x onerror=1>"],
+      "contains": ["&lt;img src=x onerror=1&gt;", "&lt;b&gt;t&lt;/b&gt;"],
+      "excludes": ["<img", "<b>"]
+    },
+    {
+      "name": "a table cell's Markdown shows as written",
+      "why": "A value that looks like a link or emphasis is data, and the reader must see it as the query returned it.",
+      "header": "x",
+      "cells": ["[Revenue](https://example.com)", "**100**", "a | b"],
+      "contains": ["[Revenue](https://example.com)", "**100**", "a | b"],
+      "excludes": ["<a ", "<strong>"]
     }
   ],
   "documents": [

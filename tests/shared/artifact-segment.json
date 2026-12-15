@@ -267,6 +267,24 @@
           "text": "1"
         }
       ]
+    },
+    {
+      "name": "an expression before a fence cannot reach into it",
+      "why": "An unfinished expression in prose must not take a backtick inside the fence that follows, so a real expression after the fence still runs.",
+      "body": "Before `{{inline}} unfinished\n~~~\n`\n~~~\nRun `{{inline}} 1`.\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "prose",
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "inline",
+          "text": "1"
+        }
+      ]
     }
   ]
 }

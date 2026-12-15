@@ -194,6 +194,7 @@ test_that("documents split into pieces and units as the shared cases say", {
 test_that("document HTML keeps and drops what the shared cases say", {
   spec <- shared_fixture("artifact-render")
   expect_gt(length(spec$fragments), 0)
+  expect_gt(length(spec$tables), 0)
   expect_gt(length(spec$documents), 0)
   check <- function(html, case) {
     for (text in case$contains) {
@@ -206,6 +207,13 @@ test_that("document HTML keeps and drops what the shared cases say", {
   for (case in spec$fragments) {
     markdown <- if (isTRUE(case$divs)) convert_divs(case$markdown) else case$markdown
     check(markdown_fragment_html(markdown), case)
+  }
+  worker <- new.env()
+  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
+  for (case in spec$tables) {
+    frame <- data.frame(x = unlist(case$cells))
+    names(frame) <- case$header
+    check(markdown_fragment_html(worker$worker_table_markdown(frame)), case)
   }
   for (case in spec$documents) {
     check(artifact_document_html("Probe", unlist(case$pieces)), case)
