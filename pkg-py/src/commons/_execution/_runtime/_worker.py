@@ -29,6 +29,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import warnings
 
 # The channel takeover runs before the sandbox, which needs the protocol fds
@@ -200,10 +201,17 @@ def _host_request(method, arguments=None):
     waits here for the driver's reply. The driver sends only replies while
     a call is in flight, and a reply to an earlier request, which an
     interrupt abandoned, is skipped.
+
+    Only the code a call runs may ask, on the main thread: any other
+    reader of the channel would take lines meant for the main loop.
     """
     global _sending, _interrupt_pending
     if _calls is None:
         raise RuntimeError("the host cannot be reached")
+    if not _in_call or threading.current_thread() is not threading.main_thread():
+        raise RuntimeError(
+            "the host can be reached only from the code a call runs, on its main thread"
+        )
     request_id = f"r{next(_request_ids)}"
     message = _protocol.Request(id=request_id, method=str(method), arguments=arguments)
     _sending, _interrupt_pending = True, False

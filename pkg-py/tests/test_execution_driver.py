@@ -369,7 +369,8 @@ async def test_a_child_ignoring_sigterm_does_not_outlive_the_close():
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" and not hasattr(os, "waitid"), reason="needs os.waitid or the macOS process table"
+    sys.platform != "darwin" and not hasattr(os, "waitid"),
+    reason="needs os.waitid or the macOS process table",
 )
 async def test_a_worker_that_stops_itself_is_killed_and_reported_as_a_crash():
     async with make_worker(call_timeout=30) as worker:
@@ -1135,7 +1136,9 @@ async def test_handles_too_large_for_one_message_all_reach_the_worker(monkeypatc
     store.register(frame.copy())
     async with make_worker() as worker:
         # A shrunk handle keeps its type's name, so a value is compared.
-        reply = await worker.run("int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store)
+        reply = await worker.run(
+            "int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store
+        )
         assert isinstance(reply, Result)
         last = int(frame["x"].iloc[-1])
         assert list(reply.value) == [last, last]
@@ -1181,6 +1184,38 @@ async def test_a_session_without_a_host_handler_is_told_so():
         assert isinstance(reply, Error)
         assert "cannot reach the host" in reply.message
         assert not worker.take_restart()
+
+
+async def test_only_the_calls_own_thread_can_ask_the_host():
+    # A thread the code starts would read the channel alongside the main
+    # loop, during the call or after it, and take the lines meant for it.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append(method)
+        return 1
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run(
+            "import threading\n"
+            "errors = []\n"
+            "def ask():\n"
+            "    try:\n"
+            "        _commons_request('measure', {})\n"
+            "    except RuntimeError as exc:\n"
+            "        errors.append(str(exc))\n"
+            "t = threading.Thread(target=ask)\n"
+            "t.start()\n"
+            "t.join()\n"
+            "errors"
+        )
+        assert isinstance(reply, Result), reply
+        assert len(reply.value) == 1
+        assert "main thread" in reply.value[0]
+        after = await worker.run("_commons_request('measure', {}) + 1")
+        assert isinstance(after, Result), after
+        assert after.value == 2
+        assert asked == ["measure"]
 
 
 async def test_the_time_limit_does_not_count_the_hosts_answer():
@@ -1290,6 +1325,7 @@ def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):
     monkeypatch.setattr(_worker, "_calls", io.BytesIO(lines))
     monkeypatch.setattr(_worker, "_request_ids", itertools.count(5))
     monkeypatch.setattr(_worker, "_send", lambda message: None)
+    monkeypatch.setattr(_worker, "_in_call", True)
     assert _worker._host_request("measure", {}) == "fresh"
 
 
