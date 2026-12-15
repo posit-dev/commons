@@ -23,8 +23,6 @@ from commons import Commons, data_source
 from commons._artifact_knit import (
     ArtifactRun,
     KnitOutcome,
-    convert_divs,
-    markdown_fragment_html,
     merge_code_folds,
     resolve_artifact_input,
 )
@@ -387,44 +385,6 @@ def test_a_document_can_call_only_the_trusted_calculations_and_sql(
     assert table.column("n").to_pylist() == [3]
 
 
-def test_navigation_tags_are_removed_from_the_page() -> None:
-    html = markdown_fragment_html(
-        '<meta http-equiv="refresh" content="0;url=https://example.com">\n\n'
-        '<base href="https://example.com/">\n\n'
-        '<form action="https://example.com"><input name="q"></form>\n'
-    )
-    assert "<meta" not in html
-    assert "<base" not in html
-    assert "<form" not in html
-    assert '<input name="q">' in html
-
-
-def test_a_navigation_tag_split_by_another_cannot_rejoin() -> None:
-    """Removing the inner tag must not leave a working outer one behind."""
-    html = markdown_fragment_html(
-        '<div><me<meta>ta http-equiv="refresh" content="0;url=https://x/"></div>\n'
-    )
-    assert "<meta" not in html.lower()
-
-
-def test_callouts_keep_their_markdown() -> None:
-    html = markdown_fragment_html(
-        convert_divs('::: {.callout-warning title="Careful"}\nSmall **samples**.\n:::')
-    )
-    assert '<div class="callout callout-warning">' in html
-    assert '<p class="callout-title">Careful</p>' in html
-    assert "<strong>samples</strong>" in html
-
-
-def test_a_callout_shown_in_a_code_fence_stays_literal() -> None:
-    """A document that shows callout syntax as an example must display the source."""
-    html = markdown_fragment_html(
-        convert_divs("```markdown\n::: {.callout-note}\nHi.\n:::\n```")
-    )
-    assert "<div" not in html
-    assert "::: {.callout-note}" in html
-
-
 def test_adjacent_code_folds_merge_into_one() -> None:
     fold = '<details class="commons-code"><summary>Code</summary>'
     pieces = [
@@ -639,6 +599,30 @@ def test_a_long_table_shows_its_first_rows_and_counts_the_rest() -> None:
     assert "| 49 |" in markdown
     assert "| 50 |" not in markdown
     assert "70 more rows not shown" in markdown
+
+
+def test_a_grouped_table_shows_the_labels_of_its_rows() -> None:
+    """A grouped result's labels are in its index, and its numbers mean nothing without them."""
+    from commons._artifact_knit import _value_markdown
+
+    frame = pd.DataFrame({"region": ["a", "b", "a"], "x": [1, 2, 3]})
+    grouped = _value_markdown(frame.groupby("region").sum())
+    assert "| region | x |" in grouped
+    assert "| a | 4 |" in grouped
+    stats = _value_markdown(frame.groupby("region").agg({"x": ["mean", "sum"]}))
+    assert "| region | x mean | x sum |" in stats
+
+
+def test_a_table_cell_shows_its_markup_as_text() -> None:
+    """Query data must not become the page's markup."""
+    from commons._artifact_knit import _value_markdown, markdown_fragment_html
+
+    html = markdown_fragment_html(
+        _value_markdown(pd.DataFrame({"<b>t</b>": ["<img src=x onerror=1>"]}))
+    )
+    assert "<img" not in html
+    assert "&lt;img src=x onerror=1&gt;" in html
+    assert "&lt;b&gt;t&lt;/b&gt;" in html
 
 
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:

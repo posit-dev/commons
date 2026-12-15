@@ -1,0 +1,77 @@
+{
+  "description": "What a document's HTML may and may not keep, whichever Markdown renderer made it. A fragment case renders 'markdown' as one piece, after converting ::: divs when 'divs' is true. A document case joins 'pieces', which are already HTML, into a standalone page. 'contains' and 'excludes' are substrings of the result, matched ignoring case, since the two renderers write different HTML around them.",
+  "fragments": [
+    {
+      "name": "navigation tags are removed and a form's contents stay",
+      "why": "A meta refresh, a base, or a form can send the reader, and the document's data, elsewhere.",
+      "markdown": "<META http-equiv=\"refresh\" content=\"0;url=https://example.com\">\n\n<base href=\"https://example.com/\">\n\n<form action=\"https://example.com\"><input name=\"q\"></form>\n",
+      "divs": false,
+      "contains": ["<input name=\"q\">"],
+      "excludes": ["<meta", "<base", "<form"]
+    },
+    {
+      "name": "a navigation tag split by another cannot rejoin",
+      "why": "Removing the inner tag must not leave a working outer one behind.",
+      "markdown": "<div><me<meta>ta http-equiv=\"refresh\" content=\"0;url=https://x/\"></div>\n",
+      "divs": false,
+      "contains": [],
+      "excludes": ["<meta"]
+    },
+    {
+      "name": "a navigation tag with no closing bracket is removed",
+      "why": "Markup that follows the tag, in this piece or the next, would close it into a working one.",
+      "markdown": "<div>\n<meta http-equiv=refresh content=\"0;url=https://x/\"",
+      "divs": false,
+      "contains": [],
+      "excludes": ["<meta"]
+    },
+    {
+      "name": "tags that restyle or swallow the page are shown as text",
+      "why": "A style tag can restyle the whole page, and a textarea hides every piece after it.",
+      "markdown": "<div>\n<style>body{display:none}</style>\n<textarea>\n</div>\n",
+      "divs": false,
+      "contains": ["&lt;style", "&lt;textarea"],
+      "excludes": ["<style", "<textarea"]
+    },
+    {
+      "name": "callouts keep their Markdown",
+      "why": "A callout's title and its Markdown body both reach the page.",
+      "markdown": "::: {.callout-warning title=\"Careful\"}\nSmall **samples**.\n:::",
+      "divs": true,
+      "contains": ["<div class=\"callout callout-warning\">", "<p class=\"callout-title\">Careful</p>", "<strong>samples</strong>"],
+      "excludes": []
+    },
+    {
+      "name": "a callout shown in a code fence stays literal",
+      "why": "A document that shows callout syntax as an example must display the source.",
+      "markdown": "```markdown\n::: {.callout-note}\nHi.\n:::\n```",
+      "divs": true,
+      "contains": ["::: {.callout-note}"],
+      "excludes": ["<div class=\"callout"]
+    },
+    {
+      "name": "a callout after a longer fence holding a shorter one is converted",
+      "why": "The shorter fence inside the example does not close it, so the callout after it is outside the fence.",
+      "markdown": "````markdown\n```\n````\n\n::: {.callout-note}\nHi.\n:::",
+      "divs": true,
+      "contains": ["<div class=\"callout callout-note\">"],
+      "excludes": []
+    }
+  ],
+  "documents": [
+    {
+      "name": "a saved page keeps its policy against navigation",
+      "why": "The page's policy blocks form submission and a base, which the stripping does not have to catch.",
+      "pieces": ["<p>Body.</p>"],
+      "contains": ["form-action 'none'; base-uri 'none'", "<p>Body.</p>"],
+      "excludes": []
+    },
+    {
+      "name": "a tag left open at the end of a piece cannot close on the next",
+      "why": "Pieces are joined into one page, where the next piece's markup would finish the tag.",
+      "pieces": ["<div>\n<meta http-equiv=refresh content=\"0;url=https://x/\"", "<p>Next.</p>", "<div>\n<style", "<p>Last.</p>"],
+      "contains": ["Next.", "Last."],
+      "excludes": ["<meta http-equiv=refresh", "<style\n"]
+    }
+  ]
+}

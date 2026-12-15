@@ -191,21 +191,25 @@ test_that("documents split into pieces and units as the shared cases say", {
   }
 })
 
-test_that("callouts keep their Markdown", {
-  html <- markdown_fragment_html(convert_divs(
-    "::: {.callout-warning title=\"Careful\"}\nSmall **samples**.\n:::"
-  ))
-  expect_match(html, "<div class=\"callout callout-warning\">", fixed = TRUE)
-  expect_match(html, "<p class=\"callout-title\">Careful</p>", fixed = TRUE)
-  expect_match(html, "<strong>samples</strong>", fixed = TRUE)
-})
-
-test_that("a callout shown in a code fence stays literal", {
-  html <- markdown_fragment_html(convert_divs(
-    "```markdown\n::: {.callout-note}\nHi.\n:::\n```"
-  ))
-  expect_false(grepl("<div", html, fixed = TRUE))
-  expect_match(html, "::: {.callout-note}", fixed = TRUE)
+test_that("document HTML keeps and drops what the shared cases say", {
+  spec <- shared_fixture("artifact-render")
+  expect_gt(length(spec$fragments), 0)
+  expect_gt(length(spec$documents), 0)
+  check <- function(html, case) {
+    for (text in case$contains) {
+      expect_true(grepl(tolower(text), tolower(html), fixed = TRUE), info = paste(case$name, text))
+    }
+    for (text in case$excludes) {
+      expect_false(grepl(tolower(text), tolower(html), fixed = TRUE), info = paste(case$name, text))
+    }
+  }
+  for (case in spec$fragments) {
+    markdown <- if (isTRUE(case$divs)) convert_divs(case$markdown) else case$markdown
+    check(markdown_fragment_html(markdown), case)
+  }
+  for (case in spec$documents) {
+    check(artifact_document_html("Probe", unlist(case$pieces)), case)
+  }
 })
 
 test_that("adjacent cells share one code fold", {
@@ -469,27 +473,6 @@ test_that("answering a commons call doesn't write through a planted symlink", {
   expect_length(result$errors, 0)
   expect_match(paste(result$html, collapse = ""), "[1] 6", fixed = TRUE)
   expect_identical(readLines(target), "untouched")
-})
-
-test_that("a saved document can't navigate or submit on its own", {
-  html <- markdown_fragment_html(paste0(
-    "<META http-equiv=\"refresh\" content=\"0;url=https://example.com\">\n\n",
-    "<base href=\"https://example.com/\">\n\n",
-    "<form action=\"https://example.com\"><button>Send</button></form>\n"
-  ))
-  page <- artifact_document_html("Probe", html)
-
-  expect_no_match(page, "<(meta http-equiv=\"refresh\"|base|form)", ignore.case = TRUE)
-  expect_match(page, "<button>Send</button>", fixed = TRUE)
-  expect_match(page, "form-action 'none'; base-uri 'none'", fixed = TRUE)
-})
-
-test_that("a navigation tag split by another can't rejoin into a working one", {
-  html <- markdown_fragment_html(
-    "<div><me<meta>ta http-equiv=\"refresh\" content=\"0;url=https://x/\"></div>\n"
-  )
-
-  expect_no_match(html, "<meta", ignore.case = TRUE)
 })
 
 test_that("embedding a figure respects the document's sandbox", {

@@ -717,8 +717,16 @@ worker_knit_init <- function(dir) {
     "knit_print",
     "data.frame",
     function(x, ...) {
+      # Cell text is shown as text, not read as the page's markup.
+      x <- utils::head(as.data.frame(x), 50)
+      text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
+      x[text] <- lapply(x[text], function(col) escape(as.character(col)))
+      names(x) <- escape(names(x))
+      if (.row_names_info(x) > 0L) {
+        rownames(x) <- escape(rownames(x))
+      }
       knitr::asis_output(paste(
-        c("", knitr::kable(utils::head(as.data.frame(x), 50)), "", ""),
+        c("", knitr::kable(x), "", ""),
         collapse = "\n"
       ))
     },

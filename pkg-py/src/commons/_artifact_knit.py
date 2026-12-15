@@ -389,11 +389,31 @@ _MARKDOWN = (
 
 
 def markdown_fragment_html(markdown: str) -> str:
-    """``markdown`` as HTML, with the tags that navigate away removed."""
-    return strip_navigation_tags(_MARKDOWN.render(markdown))
+    """``markdown`` as HTML, safe to show in a document."""
+    return _safe_html(_MARKDOWN.render(markdown))
 
 
-_NAVIGATION_TAGS = re.compile(r"</?(meta|base|form)\b[^>]*>", re.IGNORECASE)
+def _safe_html(text: str) -> str:
+    """``text`` with the raw tags a document must not use escaped or removed."""
+    return strip_navigation_tags(filter_raw_tags(text))
+
+
+# The raw HTML tags GitHub Flavored Markdown escapes, as R's commonmark does:
+# they run code, restyle the page, or swallow everything after them.
+_FILTERED_TAGS = re.compile(
+    r"<(/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)"
+    r"(?=[\s/>]|\Z))",
+    re.IGNORECASE,
+)
+
+
+def filter_raw_tags(text: str) -> str:
+    """``text`` with the opening ``<`` of each filtered tag escaped."""
+    return _FILTERED_TAGS.sub(r"&lt;\1", text)
+
+
+# A tag with no closing `>` still counts: the next piece's markup closes it.
+_NAVIGATION_TAGS = re.compile(r"</?(meta|base|form)\b[^>]*(?:>|\Z)", re.IGNORECASE)
 
 
 def strip_navigation_tags(text: str) -> str:
@@ -522,7 +542,7 @@ def artifact_document_html(title: str, pieces: Sequence[str]) -> str:
         + "</title><style>\n"
         + css
         + "\n</style></head><body><main>\n"
-        + "\n".join(pieces)
+        + _safe_html("\n".join(pieces))
         + "\n</main></body></html>\n"
     )
 
@@ -568,14 +588,46 @@ def _value_markdown(value: Any) -> str:
     if isinstance(value, OpaqueValue):
         return _code_block(value.text)
     if _is_table(value):
-        rows = _table_rows(_head(value, TABLE_ROWS))
+        rows = _table_rows(_shown_frame(_head(value, TABLE_ROWS)))
         if rows is not None:
+            rows = [
+                {html.escape(str(k)): _escaped(v) for k, v in row.items()}
+                for row in rows
+            ]
             table = rows_to_markdown(rows, max_rows=TABLE_ROWS)
             hidden = _row_count(value) - len(rows)
             if hidden > 0:
                 table += f"\n\n{hidden} more rows not shown"
             return "\n" + table + "\n\n"
     return _code_block(repr(value))
+
+
+def _escaped(value: Any) -> Any:
+    """A table cell's text with its markup shown as text."""
+    return html.escape(value) if isinstance(value, str) else value
+
+
+def _shown_frame(value: Any) -> Any:
+    """A pandas frame with one header row, and its index as columns when it labels rows."""
+    if not _is_instance(value, "pandas", "DataFrame"):
+        return value
+    import pandas
+
+    if isinstance(value.columns, pandas.MultiIndex):
+        value = value.copy()
+        value.columns = [
+            " ".join(str(part) for part in name if str(part)) for name in value.columns
+        ]
+    index = value.index
+    default = (
+        isinstance(index, pandas.RangeIndex)
+        and index.start == 0
+        and index.step == 1
+        and index.name is None
+    )
+    if default:
+        return value
+    return _deduplicated_columns(value.reset_index(allow_duplicates=True))
 
 
 def _head(value: Any, n: int) -> Any:

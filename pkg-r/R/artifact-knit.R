@@ -641,15 +641,29 @@ markdown_fragment_html <- function(markdown) {
 # document's data, elsewhere, and a saved report.html has no drawer to strip
 # them. Removing only the tags leaves a form's contents in place. Removal
 # repeats until nothing matches, so a tag split by another tag cannot rejoin
-# into a working one.
+# into a working one, and a tag with no closing `>` counts, since the next
+# piece's markup would close it.
 strip_navigation_tags <- function(html) {
   repeat {
-    stripped <- gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+    stripped <- gsub("</?(meta|base|form)\\b[^>]*(?:>|\\z)", "", html, perl = TRUE, ignore.case = TRUE)
     if (identical(stripped, html)) {
       return(html)
     }
     html <- stripped
   }
+}
+
+# The raw HTML tags GitHub Flavored Markdown escapes: they run code, restyle
+# the page, or swallow everything after them. commonmark escapes them in each
+# piece; this catches one left open at the end of a piece.
+filter_raw_tags <- function(html) {
+  gsub(
+    "<(/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\\s/>]|\\z))",
+    "&lt;\\1",
+    html,
+    perl = TRUE,
+    ignore.case = TRUE
+  )
 }
 
 # Cells with nothing between them share one fold: a piece's leading fold
@@ -723,7 +737,7 @@ artifact_document_html <- function(title, pieces) {
     "base-uri 'none'\"><title>",
     html_escape(title),
     "</title><style>\n", css, "\n</style></head><body><main>\n",
-    paste(pieces, collapse = "\n"),
+    strip_navigation_tags(filter_raw_tags(paste(pieces, collapse = "\n"))),
     "\n</main></body></html>\n"
   )
 }
