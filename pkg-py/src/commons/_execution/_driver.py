@@ -477,7 +477,8 @@ class Worker:
             detail = await session.stderr()
             raise RuntimeError(
                 "the Python session failed to start: the worker stopped "
-                "responding during startup" + (f"\n{detail}" if detail else "")
+                "responding during startup"
+                + (f"\n{detail}" if detail else "")
             ) from None
         except Exception as exc:
             await self._shutdown()

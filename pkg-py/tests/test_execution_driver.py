@@ -359,8 +359,7 @@ async def test_a_child_ignoring_sigterm_does_not_outlive_the_close():
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" and not hasattr(os, "waitid"),
-    reason="needs os.waitid or the macOS process table",
+    sys.platform != "darwin" and not hasattr(os, "waitid"), reason="needs os.waitid or the macOS process table"
 )
 async def test_a_worker_that_stops_itself_is_killed_and_reported_as_a_crash():
     async with make_worker(call_timeout=30) as worker:
@@ -1126,9 +1125,7 @@ async def test_handles_too_large_for_one_message_all_reach_the_worker(monkeypatc
     store.register(frame.copy())
     async with make_worker() as worker:
         # A shrunk handle keeps its type's name, so a value is compared.
-        reply = await worker.run(
-            "int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store
-        )
+        reply = await worker.run("int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store)
         assert isinstance(reply, Result)
         last = int(frame["x"].iloc[-1])
         assert list(reply.value) == [last, last]
