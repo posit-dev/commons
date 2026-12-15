@@ -31,6 +31,8 @@ from commons._execution._protocol import (
     Plot,
     ProtocolError,
     Ready,
+    Reply,
+    Request,
     Result,
     Text,
     decode_message,
@@ -96,6 +98,21 @@ def test_an_error_carries_its_traceback():
         id="c1", message="NameError: name 'x' is not defined", traceback="..."
     )
     assert round_trip(error) == error
+
+
+def test_a_request_to_the_host_round_trips():
+    request = Request(id="r1", method="metrics", arguments={"metrics": ["n"]})
+    assert round_trip(request) == request
+
+
+def test_a_reply_carries_a_value_or_an_error():
+    assert round_trip(Reply(id="r1", value=[1, 2])) == Reply(id="r1", value=[1, 2])
+    assert round_trip(Reply(id="r1", error="no")) == Reply(id="r1", error="no")
+
+
+def test_a_request_with_extra_fields_is_refused():
+    with pytest.raises(ProtocolError, match="unknown field"):
+        decode_message(b'{"type": "request", "id": "r1", "method": "m", "x": 1}\n')
 
 
 def test_an_unknown_message_type_is_refused():
@@ -206,6 +223,42 @@ def test_a_frame_with_duplicate_column_names_keeps_its_data():
     assert isinstance(crossed, pd.DataFrame)
     assert crossed.iloc[0].tolist() == [1, 2]
     assert len(set(crossed.columns)) == 2
+
+
+@pytest.mark.parametrize("missing", ["nan", "na"])
+def test_columns_with_no_name_each_keep_their_data(missing: str):
+    """A frame read from a file can have several unnamed columns, and each must still cross."""
+    pd = pytest.importorskip("pandas")
+    # Separate missing objects, since one NaN object reused is equal to itself.
+    labels = [float("nan"), float("nan")] if missing == "nan" else [pd.NA, pd.NA]
+    frame = pd.DataFrame(
+        [[1, 2, 3, 4]], columns=pd.Index([*labels, "nan", "<NA>"], dtype=object)
+    )
+    crossed = decode_value(encode_value(frame))
+    assert crossed.iloc[0].tolist() == [1, 2, 3, 4]
+    assert len(set(map(str, crossed.columns))) == 4
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        [1, True],
+        [b"a", "a"],
+        [("a", 1), ("a", "1")],
+        [("a", None), "('a', None)"],
+        ["a", "a", b"\xff"],
+    ],
+    ids=["equal-in-pandas", "bytes", "tuples", "tuple-with-none", "undecodable"],
+)
+def test_columns_that_arrow_would_name_alike_each_keep_their_data(labels: list):
+    """Labels that differ in pandas but share a field name in Arrow must still cross apart."""
+    pd = pytest.importorskip("pandas")
+    values = list(range(len(labels)))
+    columns = pd.Index(labels, dtype=object, tupleize_cols=False)
+    crossed = decode_value(encode_value(pd.DataFrame([values], columns=columns)))
+    assert isinstance(crossed, pd.DataFrame)
+    assert crossed.iloc[0].tolist() == values
+    assert len(set(crossed.columns)) == len(labels)
 
 
 def test_a_pandas_series_arrives_as_a_one_column_frame():
@@ -942,7 +995,6 @@ def test_a_lying_field_count_is_refused():
     _refused(payload, _patched(data, at, 2**31, size=4), "field count overruns")
 
 
-
 def _nodes_vector_at(data):
     """(message start, metadata, offset of the node vector's count)."""
     pos, meta, batch = _find_record_batch(data)
@@ -1563,3 +1615,23 @@ def test_plots_within_budget_give_way_to_a_value_that_would_overflow():
     assert isinstance(crossed, Result)
     assert plots(crossed) == []
     pd.testing.assert_frame_equal(crossed.value, frame)
+
+
+def test_a_reply_with_extra_fields_is_refused():
+    with pytest.raises(ProtocolError, match="unknown field"):
+        decode_message(b'{"type": "reply", "id": "r1", "error": "", "x": 1}\n')
+
+
+def test_a_request_without_a_method_is_refused():
+    with pytest.raises(ProtocolError, match="method"):
+        decode_message(b'{"type": "request", "id": "r1"}\n')
+
+
+def test_renamed_duplicate_columns_miss_every_existing_name():
+    # `a`, `a`, `a.1` must not become two `a.1`, which Arrow refuses.
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame([[1, 2, 3]], columns=["a", "a", "a.1"])
+    crossed = decode_message(encode_message(Result(id="c1", value=frame)))
+    assert isinstance(crossed, Result)
+    assert list(crossed.value.columns) == ["a", "a.2", "a.1"]
+    assert crossed.value.iloc[0].tolist() == [1, 2, 3]

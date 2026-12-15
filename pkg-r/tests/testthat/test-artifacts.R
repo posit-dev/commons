@@ -151,35 +151,94 @@ test_that("the saved document keeps its commons calls", {
     fixed = TRUE
   )
 })
-test_that("documents split into prose blocks and cells as they arrive", {
-  body <- paste0(
-    "Intro with `r n`.\n\n::: {.callout-note}\nA note.\n\nStill the note.\n:::\n\n",
-    "```{r}\n#| label: totals\nsum(x)\n```\n\nAfter."
-  )
-  pieces <- segment_artifact_body(body)
-  expect_identical(
-    vapply(pieces, `[[`, character(1), "kind"),
-    c("prose", "prose", "cell", "prose")
-  )
-  expect_identical(pieces[[3]]$label, "totals")
-  units <- artifact_units(pieces)
-  expect_identical(
-    vapply(units, `[[`, character(1), "text"),
-    c("n", "```{r}\n#| label: totals\nsum(x)\n```")
-  )
-
-  partial <- segment_artifact_body("Done.\n\n```{r}\nsum(x)\n``", complete = FALSE)
-  expect_false(partial[[2]]$complete)
-  expect_length(artifact_units(partial), 0)
+test_that("documents split into pieces and units as the shared cases say", {
+  spec <- shared_fixture("artifact-segment")
+  expect_gt(length(spec$cases), 0)
+  fill <- function(text) {
+    text <- gsub("{{engine}}", "r", text, fixed = TRUE)
+    text <- gsub("{{other}}", "python", text, fixed = TRUE)
+    text <- gsub("{{other_inline}}", "{python}", text, fixed = TRUE)
+    gsub("{{inline}}", "r", text, fixed = TRUE)
+  }
+  for (case in spec$cases) {
+    pieces <- segment_artifact_body(fill(case$body), complete = case$complete)
+    got <- lapply(pieces, function(piece) {
+      out <- list(kind = piece$kind)
+      if (piece$kind == "cell") {
+        out$engine <- piece$engine
+        out["label"] <- list(piece$label)
+      }
+      out$complete <- piece$complete
+      out
+    })
+    want <- lapply(case$pieces, function(piece) {
+      out <- list(kind = piece$kind)
+      if (piece$kind == "cell") {
+        out$engine <- fill(piece$engine)
+        out["label"] <- list(piece$label)
+      }
+      out$complete <- piece$complete
+      out
+    })
+    expect_identical(got, want, info = case$name)
+    units <- lapply(artifact_units(pieces), function(u) {
+      list(kind = u$kind, text = u$text)
+    })
+    want_units <- lapply(case$units, function(u) {
+      list(kind = u$kind, text = fill(u$text))
+    })
+    expect_identical(units, want_units, info = case$name)
+    if ("unclosed_cell" %in% names(case)) {
+      want <- if (!is.null(case$unclosed_cell)) as.integer(case$unclosed_cell)
+      expect_identical(artifact_unclosed_cell(pieces), want, info = case$name)
+    }
+  }
 })
 
-test_that("callouts keep their Markdown", {
-  html <- markdown_fragment_html(convert_divs(
-    "::: {.callout-warning title=\"Careful\"}\nSmall **samples**.\n:::"
-  ))
-  expect_match(html, "<div class=\"callout callout-warning\">", fixed = TRUE)
-  expect_match(html, "<p class=\"callout-title\">Careful</p>", fixed = TRUE)
-  expect_match(html, "<strong>samples</strong>", fixed = TRUE)
+test_that("document HTML keeps and drops what the shared cases say", {
+  spec <- shared_fixture("artifact-render")
+  expect_gt(length(spec$fragments), 0)
+  expect_gt(length(spec$tables), 0)
+  expect_gt(length(spec$documents), 0)
+  check <- function(html, case) {
+    for (text in case$contains) {
+      expect_true(grepl(tolower(text), tolower(html), fixed = TRUE), info = paste(case$name, text))
+    }
+    for (text in case$excludes) {
+      expect_false(grepl(tolower(text), tolower(html), fixed = TRUE), info = paste(case$name, text))
+    }
+  }
+  for (case in spec$fragments) {
+    markdown <- if (isTRUE(case$divs)) convert_divs(case$markdown) else case$markdown
+    check(markdown_fragment_html(markdown), case)
+  }
+  worker <- new.env()
+  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
+  for (case in spec$tables) {
+    cells <- case$cells
+    frame <- if (any(vapply(cells, is.list, logical(1)))) {
+      data.frame(x = I(lapply(cells, unlist)))
+    } else {
+      data.frame(x = unlist(cells))
+    }
+    names(frame) <- case$header
+    check(markdown_fragment_html(worker$worker_table_markdown(frame)), case)
+  }
+  for (case in spec$documents) {
+    check(artifact_document_html("Probe", unlist(case$pieces)), case)
+  }
+})
+
+test_that("row names that match once their line breaks fold still show every row", {
+  worker <- new.env()
+  sys.source(system.file("worker", "worker.R", package = "commons"), envir = worker)
+  frame <- data.frame(v = c(10, 20), row.names = c("a\nb", "a b"))
+  rows <- strsplit(worker$worker_table_markdown(frame), "\n")[[1]]
+  expect_length(grep("^\\|a b +\\| +10\\|$", rows), 1)
+  expect_length(grep("^\\|a b +\\| +20\\|$", rows), 1)
+  expect_false(any(grepl("^\\|1 ", rows)))
+  plain <- worker$worker_table_markdown(data.frame(v = 1:2))
+  expect_false(grepl("|1  |", plain, fixed = TRUE))
 })
 
 test_that("adjacent cells share one code fold", {
@@ -445,19 +504,6 @@ test_that("answering a commons call doesn't write through a planted symlink", {
   expect_identical(readLines(target), "untouched")
 })
 
-test_that("a saved document can't navigate or submit on its own", {
-  html <- markdown_fragment_html(paste0(
-    "<META http-equiv=\"refresh\" content=\"0;url=https://example.com\">\n\n",
-    "<base href=\"https://example.com/\">\n\n",
-    "<form action=\"https://example.com\"><button>Send</button></form>\n"
-  ))
-  page <- artifact_document_html("Probe", html)
-
-  expect_no_match(page, "<(meta http-equiv=\"refresh\"|base|form)", ignore.case = TRUE)
-  expect_match(page, "<button>Send</button>", fixed = TRUE)
-  expect_match(page, "form-action 'none'; base-uri 'none'", fixed = TRUE)
-})
-
 test_that("embedding a figure respects the document's sandbox", {
   skip_if_no_sandbox()
   store <- orders_agent()$artifact_store()
@@ -645,6 +691,40 @@ test_that("clearing a closed stream cancels its render and its callbacks", {
     "title: New",
     fixed = TRUE
   )
+})
+
+test_that("a finished document's unclosed cell is its error", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  artifact <- new.env(parent = emptyenv())
+  artifact$id <- "doc"
+  artifact$title <- "Doc"
+  run <- new_artifact_run(store, artifact)
+
+  result <- wait_for_promise(
+    artifact_run_finish(run, "---\ntitle: Doc\n---\n\nIntro.\n\n```{r}\nx <- 1\n")
+  )
+
+  expect_identical(result$errors, "Cell 1 has no closing fence, so it did not run.")
+  expect_match(paste(result$html, collapse = ""), "commons-cell-error", fixed = TRUE)
+})
+
+test_that("editing a cell runs the units after it again", {
+  skip_if_no_sandbox()
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  artifact <- new.env(parent = emptyenv())
+  artifact$id <- "doc"
+  artifact$title <- "Doc"
+  run <- new_artifact_run(store, artifact)
+  withr::defer(artifact_run_close(run))
+  first <- "---\ntitle: Doc\n---\n\n```{r}\nx <- 1\n```\n\nValue `r x`.\n"
+
+  wait_for_promise(artifact_run_finish(run, first))
+  result <- wait_for_promise(
+    artifact_run_finish(run, sub("x <- 1", "x <- 2", first, fixed = TRUE))
+  )
+
+  expect_length(result$errors, 0)
+  expect_match(paste(result$html, collapse = ""), "Value 2.", fixed = TRUE)
 })
 
 test_that("clearing a conversation also cancels an edit's render", {
