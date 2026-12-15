@@ -9,6 +9,7 @@ are DuckDB-specific and gain nothing from it.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -83,8 +84,16 @@ class Backend(Protocol):
 
 
 class DuckDBBackend:
+    """One DuckDB connection, used by one thread at a time.
+
+    A DuckDB connection is not thread-safe, and documents answer their
+    `commons` calls on threads of their own, so every statement holds `lock`
+    from `execute` to the last fetch.
+    """
+
     def __init__(self, con: duckdb.DuckDBPyConnection) -> None:
         self._con = con
+        self.lock = threading.RLock()
 
     @property
     def connection(self) -> duckdb.DuckDBPyConnection:
@@ -95,17 +104,19 @@ class DuckDBBackend:
     ) -> list[dict[str, Any]]:
         if params:
             raise ValueError("The DuckDB backend does not bind parameters.")
-        cursor = self._con.execute(sql)
-        if cursor.description is None:
-            return []
-        columns = [column[0] for column in cursor.description]
-        return Rows(columns, cursor.fetchall())
+        with self.lock:
+            cursor = self._con.execute(sql)
+            if cursor.description is None:
+                return []
+            columns = [column[0] for column in cursor.description]
+            return Rows(columns, cursor.fetchall())
 
     def list_tables(self) -> list[str]:
-        rows = self._con.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'main' ORDER BY table_name"
-        ).fetchall()
+        with self.lock:
+            rows = self._con.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'main' ORDER BY table_name"
+            ).fetchall()
         return [row[0] for row in rows]
 
     def quote(self, table_id: TableId) -> str:
@@ -114,8 +125,9 @@ class DuckDBBackend:
     def columns(self, table_id: TableId) -> list[dict[str, Any]]:
         # A zero-row select, because the cursor description carries DuckDB's
         # own type names and no round trip to a metadata table is needed.
-        cursor = self._con.execute(f"SELECT * FROM {self.quote(table_id)} LIMIT 0")
-        description = cursor.description or ()
+        with self.lock:
+            cursor = self._con.execute(f"SELECT * FROM {self.quote(table_id)} LIMIT 0")
+            description = cursor.description or ()
         return [{"column": name, "type": str(kind)} for name, kind, *_ in description]
 
     def dialect(self) -> str:

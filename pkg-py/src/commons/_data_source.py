@@ -459,12 +459,18 @@ class DataSource:
         assert self.pending is not None
         backend = self.backend
         assert isinstance(backend, DuckDBBackend)
-        with commons_span(
-            "commons_data_source_read_board",
-            {"commons.data_source.n_tables": len(labels)},
+        with (
+            backend.lock,
+            commons_span(
+                "commons_data_source_read_board",
+                {"commons.data_source.n_tables": len(labels)},
+            ),
         ):
             for position, label in enumerate(labels):
-                pin = self.pending.pins[label]
+                # Another thread may have loaded it while this one waited.
+                pin = self.pending.pins.get(label)
+                if pin is None:
+                    continue
                 value = self.pending.board.pin_read(pin)
                 if not is_frame(value):
                     raise TypeError(
