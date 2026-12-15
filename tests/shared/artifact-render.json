@@ -84,6 +84,14 @@
       "excludes": []
     },
     {
+      "name": "a line break in a column name stays in the header",
+      "why": "A break would end the header row and leave the table without one.",
+      "header": "first\nsecond",
+      "cells": ["1"],
+      "contains": ["first second", "<th"],
+      "excludes": []
+    },
+    {
       "name": "a nested value shows its text as written",
       "why": "A cell can hold a list, R's list-column or Python's list, and its items are data too.",
       "header": "x",

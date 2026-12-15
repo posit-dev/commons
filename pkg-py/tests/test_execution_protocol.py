@@ -225,6 +225,17 @@ def test_a_frame_with_duplicate_column_names_keeps_its_data():
     assert len(set(crossed.columns)) == 2
 
 
+@pytest.mark.parametrize("missing", ["nan", "na"])
+def test_columns_with_no_name_each_keep_their_data(missing: str):
+    """A frame read from a file can have several unnamed columns, and each must still cross."""
+    pd = pytest.importorskip("pandas")
+    label = float("nan") if missing == "nan" else pd.NA
+    frame = pd.DataFrame([[1, 2, 3]], columns=pd.Index([label, label, "a"], dtype=object))
+    crossed = decode_value(encode_value(frame))
+    assert crossed.iloc[0].tolist() == [1, 2, 3]
+    assert len(set(map(str, crossed.columns))) == 3
+
+
 def test_a_pandas_series_arrives_as_a_one_column_frame():
     pd = pytest.importorskip("pandas")
     crossed = decode_value(encode_value(pd.Series([1, 2, 3], name="n")))

@@ -620,13 +620,13 @@ def _table_cells(value: Any) -> tuple[list[Any], list[list[Any]]] | None:
 
 
 def _scalar(value: Any) -> Any:
-    """A pandas cell as Python's own value: ``None`` for a missing one."""
+    """A pandas cell as Python's own value: ``None`` for any missing one."""
+    pandas = sys.modules.get("pandas")
+    if pandas is not None and pandas.api.types.is_scalar(value) and pandas.isna(value):
+        return None  # NA, NaN, NaT, and None alike
     numpy = sys.modules.get("numpy")
     if numpy is not None and isinstance(value, numpy.generic):
-        value = value.item()
-    pandas = sys.modules.get("pandas")
-    if pandas is not None and value is pandas.NA:
-        return None
+        return value.item()
     return value
 
 

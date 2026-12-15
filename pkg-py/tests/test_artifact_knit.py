@@ -638,6 +638,26 @@ def test_numeric_column_names_show_in_full() -> None:
     assert "1\\.00000002" in markdown
 
 
+def test_missing_values_show_as_missing() -> None:
+    """A missing date or number reads the same as any other missing value."""
+    from commons._artifact_knit import _value_markdown
+
+    frame = pd.DataFrame(
+        {"when": pd.to_datetime(["2020-01-01", None]), "x": [1.5, float("nan")]}
+    )
+    assert "| NA | NA |" in _value_markdown(frame)
+
+
+@pytest.mark.parametrize("kind", ["arrow", "pandas"])
+def test_a_table_with_no_columns_still_counts_its_rows(kind: str) -> None:
+    """A selection that keeps no columns says how many rows it had."""
+    from commons._artifact_knit import _value_markdown
+
+    table = pa.table({"a": [1, 2]}).select([])
+    value = table if kind == "arrow" else pd.DataFrame(index=range(2))
+    assert _value_markdown(value).strip() == "A table of 2 rows and no columns."
+
+
 def test_the_prose_cache_keeps_only_the_latest_renderings() -> None:
     """A block that grows chunk by chunk must not keep every rendering it had.
 

@@ -493,29 +493,39 @@ def _deduplicated_columns(frame: Any) -> Any:
     them, and the output of ``pd.concat(axis=1)`` is too common to lose over
     it.
     """
-    columns = list(frame.columns)
-    if len(set(columns)) == len(columns):
+    # pandas' own test, which counts missing labels such as NaN as equal.
+    if not frame.columns.duplicated().any():
         return frame
+    columns = list(frame.columns)
     # A new name must also miss every name the frame already has, or
     # `a`, `a`, `a.1` would still hold two `a.1`.
     taken = set(columns)
     seen: dict[Any, int] = {}
     deduplicated = []
-    for name in columns:
-        if name not in seen:
-            seen[name] = 0
+    for name, repeated in zip(columns, frame.columns.duplicated()):
+        if not repeated:
+            seen.setdefault(_label_key(name), 0)
             deduplicated.append(name)
             continue
-        count = seen[name]
+        key = _label_key(name)
+        count = seen[key]
         while f"{name}.{count + 1}" in taken:
             count += 1
         count += 1
-        seen[name] = count
+        seen[key] = count
         taken.add(f"{name}.{count}")
         deduplicated.append(f"{name}.{count}")
     frame = frame.copy()
     frame.columns = deduplicated
     return frame
+
+
+def _label_key(name: Any) -> Any:
+    """``name`` as a key on which every missing label agrees."""
+    try:
+        return None if name != name else name  # noqa: PLR0124 (NaN is unequal to itself)
+    except TypeError:  # pandas.NA, whose comparison has no truth value
+        return None
 
 
 # Annotated `Any` rather than `dict`, because the argument arrives off the
