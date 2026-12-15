@@ -197,8 +197,9 @@ def _host_request(method, arguments=None):
     """Ask the driver to run ``method`` on the host, and return its answer.
 
     Seeded into the session as ``_commons_request``. The call that asks
-    waits here for the driver's reply, which is the next line on the
-    channel: the driver sends nothing else while a call is in flight.
+    waits here for the driver's reply. The driver sends only replies while
+    a call is in flight, and a reply to an earlier request, which an
+    interrupt abandoned, is skipped.
     """
     global _sending, _interrupt_pending
     if _calls is None:
@@ -213,12 +214,16 @@ def _host_request(method, arguments=None):
     if _interrupt_pending and _in_call:
         _interrupt_pending = False
         raise KeyboardInterrupt
-    line = _calls.readline()
-    if not line:
-        raise RuntimeError("the host closed the channel")
-    reply = _protocol.decode_message(line)
-    if not isinstance(reply, _protocol.Reply) or reply.id != request_id:
-        raise RuntimeError("the host answered a different request")
+    while True:
+        line = _calls.readline()
+        if not line:
+            raise RuntimeError("the host closed the channel")
+        reply = _protocol.decode_message(line)
+        if not isinstance(reply, _protocol.Reply):
+            raise RuntimeError("the host sent something other than a reply")  # noqa: TRY004
+        if reply.id == request_id:
+            break
+        # Any other reply answers a request an interrupt abandoned.
     if reply.error:
         raise RuntimeError(reply.error)
     return reply.value
@@ -484,6 +489,9 @@ def main() -> None:
             if call_id is not None:
                 message = f"the call could not be decoded: {error}"
                 _send(_protocol.Error(id=call_id, message=message))
+            continue
+        if isinstance(message, _protocol.Reply):
+            # A late answer to a request an interrupt abandoned.
             continue
         if not isinstance(message, _protocol.Call):
             # The driver only ever sends calls; anything else means the two

@@ -43,6 +43,9 @@ INTERRUPT_GRACE = 5.0
 # never finishes should fail the call rather than hang.
 SPAWN_TIMEOUT = 30.0
 
+# The most time the host may spend, in all, answering one call's requests.
+HOST_TIMEOUT = 120.0
+
 
 @dataclass(frozen=True, kw_only=True)
 class Failure:
@@ -51,9 +54,11 @@ class Failure:
     ``message`` is written for the model and says whether the session
     survived: an interrupted session kept its variables, a restarted one
     lost them, and the difference decides what the model should retry.
+    ``kept_session`` says the same for code that acts on it.
     """
 
     message: str
+    kept_session: bool = False
 
 
 class Worker:
@@ -69,7 +74,9 @@ class Worker:
 
     ``on_request`` answers the requests a running call sends to the host
     through the session's ``_commons_request``. Without it, every request
-    is answered with an error.
+    is answered with an error. The host's answers to one call may take
+    ``host_timeout`` seconds in all; a request past that is answered with
+    an error.
     """
 
     def __init__(
@@ -82,6 +89,7 @@ class Worker:
         idle_timeout: float = IDLE_TIMEOUT,
         interrupt_grace: float = INTERRUPT_GRACE,
         spawn_timeout: float = SPAWN_TIMEOUT,
+        host_timeout: float = HOST_TIMEOUT,
         on_request: RequestHandler | None = None,
     ) -> None:
         if network not in ("none", "full"):
@@ -94,6 +102,7 @@ class Worker:
         self._idle_timeout = idle_timeout
         self._interrupt_grace = interrupt_grace
         self._spawn_timeout = spawn_timeout
+        self._host_timeout = host_timeout
         self._on_request = on_request
 
         self._session: WorkerSession | None = None
@@ -208,7 +217,8 @@ class Worker:
             # of it was written, so the worker is still in step.
             return Failure(
                 message=f"the code could not be sent: {exc}. The session and "
-                "its variables remain available."
+                "its variables remain available.",
+                kept_session=True,
             )
         except TimeoutError:
             # The write blocked: the worker stopped reading, and a caller
@@ -317,10 +327,11 @@ class Worker:
 
         Requests the call sends to the host are answered as they come. The
         time limit covers the call's own running time, so the time the host
-        spends answering is added back to it.
+        spends answering is added back to it, up to the host's own limit.
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._call_timeout
+        host_left = self._host_timeout
         while True:
             try:
                 reply = await asyncio.wait_for(
@@ -335,18 +346,31 @@ class Worker:
             if not isinstance(reply, Request):
                 return await self._classify(call_id, reply)
             answering = loop.time()
-            await self._answer(session, reply)
-            deadline += loop.time() - answering
+            await self._answer(session, reply, host_left)
+            spent = loop.time() - answering
+            deadline += spent
+            host_left -= spent
             self._awaiting = call_id
 
-    async def _answer(self, session: WorkerSession, request: Request) -> None:
-        """Run ``request`` on the host and send the call its reply."""
+    async def _answer(
+        self, session: WorkerSession, request: Request, budget: float
+    ) -> None:
+        """Run ``request`` on the host within ``budget`` seconds, and send the reply."""
         if self._on_request is None:
             answer = Reply(id=request.id, error="this session cannot reach the host.")
         else:
             try:
-                value = await self._on_request(request.method, request.arguments)
+                value = await asyncio.wait_for(
+                    self._on_request(request.method, request.arguments),
+                    max(0.0, budget),
+                )
                 answer = Reply(id=request.id, value=value)
+            except TimeoutError:
+                answer = Reply(
+                    id=request.id,
+                    error=f"the host took more than {self._host_timeout:g} "
+                    "seconds in all to answer this code's requests.",
+                )
             except Exception as exc:  # noqa: BLE001 - the call reports it
                 answer = Reply(id=request.id, error=str(exc) or type(exc).__name__)
         try:
@@ -445,7 +469,8 @@ class Worker:
         return Failure(
             message=f"the code was interrupted after exceeding the "
             f"{self._call_timeout:g}-second time limit. The session and its "
-            "variables remain available."
+            "variables remain available.",
+            kept_session=True,
         )
 
     async def _ensure(self) -> WorkerSession:

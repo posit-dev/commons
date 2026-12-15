@@ -959,7 +959,6 @@ def test_a_lying_field_count_is_refused():
     _refused(payload, _patched(data, at, 2**31, size=4), "field count overruns")
 
 
-
 def _nodes_vector_at(data):
     """(message start, metadata, offset of the node vector's count)."""
     pos, meta, batch = _find_record_batch(data)
@@ -1580,3 +1579,13 @@ def test_plots_within_budget_give_way_to_a_value_that_would_overflow():
     assert isinstance(crossed, Result)
     assert plots(crossed) == []
     pd.testing.assert_frame_equal(crossed.value, frame)
+
+
+def test_a_reply_with_extra_fields_is_refused():
+    with pytest.raises(ProtocolError, match="unknown field"):
+        decode_message(b'{"type": "reply", "id": "r1", "error": "", "x": 1}\n')
+
+
+def test_a_request_without_a_method_is_refused():
+    with pytest.raises(ProtocolError, match="method"):
+        decode_message(b'{"type": "request", "id": "r1"}\n')

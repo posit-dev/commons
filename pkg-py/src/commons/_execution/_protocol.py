@@ -988,10 +988,17 @@ def _message_body(message: Message) -> dict[str, Any]:
                 "arguments": encode_value(message.arguments),
             }
         case Reply():
+            value = encode_value(message.value)
+            if value.get("encoding") == "repr":
+                # The call would take the text for the answer itself.
+                raise ProtocolError(
+                    "the answer is too large to send whole, or is not a value "
+                    "the session can receive"
+                )
             return {
                 "type": "reply",
                 "id": message.id,
-                "value": encode_value(message.value),
+                "value": value,
                 "error": message.error,
             }
         case _:

@@ -22,7 +22,15 @@ from pydantic import Field
 from commons import measure, semantic_layer
 from commons._execution._backend import WORKER_SCRIPT, LocalBackend, LocalSession
 from commons._execution._driver import Failure, Worker
-from commons._execution._protocol import Error, Ready, Result, Text, encode_message
+from commons._execution._protocol import (
+    STREAM_LIMIT,
+    Error,
+    Ready,
+    Reply,
+    Result,
+    Text,
+    encode_message,
+)
 from commons._execution._sandbox import protection_mode
 from commons._handles import HandleStore
 from commons._measures import Injected
@@ -1215,3 +1223,50 @@ async def test_repeated_requests_do_not_extend_the_time_limit():
         )
         assert isinstance(reply, Failure)
         assert "time limit" in reply.message
+
+
+async def test_the_hosts_answers_to_one_call_share_a_time_limit():
+    # A slow query must not hold the call, and the document, without end.
+    async def answer(method, arguments):
+        await asyncio.sleep(30)
+
+    async with make_worker(on_request=answer, host_timeout=1) as worker:
+        await worker.run("x = 5")
+        reply = await worker.run("_commons_request('run_sql', {})")
+        assert isinstance(reply, Error)
+        assert "more than 1 seconds in all" in reply.message
+        after = await worker.run("x")
+        assert isinstance(after, Result)
+        assert after.value == 5
+
+
+async def test_an_answer_too_large_to_send_is_the_calls_error():
+    # The session must stay in step when the host's answer cannot cross.
+    async def answer(method, arguments):
+        return "x" * (2 * STREAM_LIMIT)
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("x = 5")
+        reply = await worker.run("_commons_request('measure', {})")
+        assert isinstance(reply, Error), reply
+        assert "could not be sent" in reply.message
+        after = await worker.run("x")
+        assert isinstance(after, Result)
+        assert after.value == 5
+
+
+def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):
+    # An interrupt can leave the host's reply to an earlier request on the
+    # channel; the next request must read its own.
+    import io
+    import itertools
+
+    from commons._execution._runtime import _worker
+
+    lines = encode_message(Reply(id="r4", value="stale")) + encode_message(
+        Reply(id="r5", value="fresh")
+    )
+    monkeypatch.setattr(_worker, "_calls", io.BytesIO(lines))
+    monkeypatch.setattr(_worker, "_request_ids", itertools.count(5))
+    monkeypatch.setattr(_worker, "_send", lambda message: None)
+    assert _worker._host_request("measure", {}) == "fresh"
