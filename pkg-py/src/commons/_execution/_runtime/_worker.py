@@ -180,8 +180,10 @@ _in_call = False
 _sending = False
 _interrupt_pending = False
 
-# The protocol channel's read side, opened once ``main`` starts.
+# The protocol channel's read side, opened once ``main`` starts, and the
+# process that opened it. A child the code forks shares the channel too.
 _calls = None
+_channel_pid = None
 
 _request_ids = itertools.count(1)
 
@@ -202,11 +204,11 @@ def _host_request(method, arguments=None):
     a call is in flight, and a reply to an earlier request, which an
     interrupt abandoned, is skipped.
 
-    Only the code a call runs may ask, on the main thread: any other
-    reader of the channel would take lines meant for the main loop.
+    Only the code a call runs may ask, on the worker's main thread: any
+    other reader of the channel would take lines meant for the main loop.
     """
     global _sending, _interrupt_pending
-    if _calls is None:
+    if _calls is None or os.getpid() != _channel_pid:
         raise RuntimeError("the host cannot be reached")
     if not _in_call or threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -479,8 +481,9 @@ def main() -> None:
     _send(_protocol.Ready())
     _silence_stderr()
 
-    global _calls
+    global _calls, _channel_pid
     calls = _calls = os.fdopen(_PROTOCOL_IN, "rb")
+    _channel_pid = os.getpid()
     while True:
         line = calls.readline()
         if not line:

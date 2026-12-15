@@ -1326,7 +1326,32 @@ def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):
     monkeypatch.setattr(_worker, "_request_ids", itertools.count(5))
     monkeypatch.setattr(_worker, "_send", lambda message: None)
     monkeypatch.setattr(_worker, "_in_call", True)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid())
     assert _worker._host_request("measure", {}) == "fresh"
+
+
+def test_a_request_between_calls_or_from_a_forked_child_never_reaches_the_channel(
+    monkeypatch,
+):
+    # Code such as a finalizer can run on the main thread between calls, and
+    # a forked child shares the channel. Either would read lines meant for
+    # the worker's main loop.
+    import io
+
+    from commons._execution._runtime import _worker
+
+    sent = []
+    monkeypatch.setattr(_worker, "_calls", io.BytesIO(b""))
+    monkeypatch.setattr(_worker, "_send", sent.append)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid())
+    monkeypatch.setattr(_worker, "_in_call", False)
+    with pytest.raises(RuntimeError, match="code a call runs"):
+        _worker._host_request("measure", {})
+    monkeypatch.setattr(_worker, "_in_call", True)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid() + 1)
+    with pytest.raises(RuntimeError, match="cannot be reached"):
+        _worker._host_request("measure", {})
+    assert sent == []
 
 
 async def test_a_request_after_the_host_limit_is_spent_never_reaches_the_host():
