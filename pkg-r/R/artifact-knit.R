@@ -91,7 +91,10 @@ artifact_run_update <- function(run, source, complete = FALSE) {
     }
   }
   if (complete) {
-    run$unclosed <- artifact_unclosed_cell(pieces)
+    ordinal <- artifact_unclosed_cell(pieces)
+    run$unclosed <- if (!is.null(ordinal)) {
+      sprintf("Cell %d has no closing fence, so it did not run.", ordinal)
+    }
   }
   run$pieces <- segment_with_units(pieces, units)
   artifact_run_emit(run)
@@ -341,12 +344,12 @@ artifact_run_errors <- function(run) {
   c(errors, run$unclosed)
 }
 
-# The error for a finished document's cell that never closed, if any.
+# The ordinal of the cell a finished document never closed, if any.
 artifact_unclosed_cell <- function(pieces) {
   cells <- Filter(function(piece) piece$kind == "cell", pieces)
   for (k in seq_along(cells)) {
     if (!isTRUE(cells[[k]]$complete)) {
-      return(sprintf("Cell %d has no closing fence, so it did not run.", k))
+      return(k)
     }
   }
   NULL

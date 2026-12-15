@@ -1,5 +1,5 @@
 {
-  "description": "How a document body is split into pieces (prose blocks and cells) and code units (cells and inline expressions) while it streams. Placeholders expand per runner: '{{engine}}' is the runner's own cell engine (r in R, python in Python), '{{other}}' is the other one, '{{inline}}' is the runner's inline expression prefix (r in R, {python} in Python), and '{{other_inline}}' is the other's. A piece lists its kind and whether it is complete; a cell piece also lists its engine and label. A unit lists its kind and its text: an inline expression's code, or a cell's whole text, fences included.",
+  "description": "How a document body is split into pieces (prose blocks and cells) and code units (cells and inline expressions) while it streams. Placeholders expand per runner: '{{engine}}' is the runner's own cell engine (r in R, python in Python), '{{other}}' is the other one, '{{inline}}' is the runner's inline expression prefix (r in R, {python} in Python), and '{{other_inline}}' is the other's. A piece lists its kind and whether it is complete; a cell piece also lists its engine and label. A unit lists its kind and its text: an inline expression's code, or a cell's whole text, fences included. 'unclosed_cell', where a case gives it, is the ordinal of the cell a finished document never closed, which is reported as an error, or null when every cell closed.",
   "cases": [
     {
       "name": "prose blocks, a callout, and a labelled cell split apart",
@@ -285,6 +285,58 @@
           "text": "1"
         }
       ]
+    },
+    {
+      "name": "a finished document's unclosed cell is reported",
+      "why": "None of a cell with no closing fence ran, and the model must learn which cell to close.",
+      "body": "```{{{engine}}}\nx\n```\n\nIntro.\n\n```{{{engine}}}\ny\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": true
+        },
+        {
+          "kind": "prose",
+          "complete": true
+        },
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": false
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "```{{{engine}}}\nx\n```"
+        }
+      ],
+      "unclosed_cell": 2
+    },
+    {
+      "name": "a finished document whose cells all closed reports none",
+      "why": "Only a cell that never closed is an error.",
+      "body": "```{{{engine}}}\nx\n```\n",
+      "complete": true,
+      "pieces": [
+        {
+          "kind": "cell",
+          "engine": "{{engine}}",
+          "label": null,
+          "complete": true
+        }
+      ],
+      "units": [
+        {
+          "kind": "cell",
+          "text": "```{{{engine}}}\nx\n```"
+        }
+      ],
+      "unclosed_cell": null
     }
   ]
 }

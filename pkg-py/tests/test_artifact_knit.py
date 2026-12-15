@@ -14,7 +14,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import pyarrow as pa
@@ -22,6 +22,7 @@ import pytest
 
 from commons import Commons, data_source
 from commons._artifact_knit import (
+    ABANDONED,
     KNIT_INIT,
     ArtifactRun,
     KnitOutcome,
@@ -673,7 +674,7 @@ def test_cancelling_a_long_queue_still_settles_the_run() -> None:
         "Report",
         resolve=lambda m, a: None,
         notify=Recorder(),
-        worker=_FakeWorker,
+        worker=cast(Any, _FakeWorker),
     )
     run.update(source)
     outcome = run.finish(source)
@@ -821,3 +822,42 @@ def test_an_integer_index_with_nulls_stays_exact() -> None:
     out = _document_pandas(pa.Table.from_pandas(frame))
 
     assert out.index[0] == 2**60 + 1
+
+
+class _UnhashableCommons:
+    """A fake `commons` that defines equality, which leaves it unhashable."""
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _UnhashableCommons)
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def run_sql(self, query: str, source: Any = None) -> int:
+        return 1
+
+
+def test_an_unhashable_commons_can_still_answer() -> None:
+    """A commons subclass that defines equality must still serve documents."""
+    assert resolve_artifact_input(_UnhashableCommons(), "run_sql", {"query": "x"}) == 1
+
+
+def test_a_call_the_document_gave_up_on_never_starts() -> None:
+    """A request that timed out while it waited its turn must not hold a connection."""
+    calls = []
+
+    class _CountingCommons:
+        """A fake `commons` that records its calls."""
+
+        def run_sql(self, query: str, source: Any = None) -> int:
+            calls.append(query)
+            return 1
+
+    abandoned = threading.Event()
+    abandoned.set()
+    token = ABANDONED.set(abandoned)
+    try:
+        with pytest.raises(ValueError, match="stopped waiting"):
+            resolve_artifact_input(_CountingCommons(), "run_sql", {"query": "x"})
+    finally:
+        ABANDONED.reset(token)
+    assert calls == []

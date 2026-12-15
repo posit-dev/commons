@@ -18,6 +18,7 @@ import asyncio
 import base64
 import collections
 import concurrent.futures
+import contextvars
 import html
 import json
 import numbers
@@ -65,6 +66,7 @@ __all__ = [
     "merge_code_folds",
     "resolve_artifact_input",
     "segment_artifact_body",
+    "unclosed_cell",
 ]
 
 # The engine whose cells run here. Cells in any other engine show an error.
@@ -744,6 +746,9 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     # Runs on a worker thread, and the data sources' connections are not safe
     # to share across threads, so documents' calls on one commons take turns.
     with _resolve_lock(commons):
+        abandoned = ABANDONED.get()
+        if abandoned is not None and abandoned.is_set():
+            raise ValueError("The document stopped waiting for this answer.")
         value = getattr(commons, method)(**arguments)
     if method == "measure":
         value = _measure_data(value)
@@ -765,17 +770,28 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
     return value
 
 
-_RESOLVE_LOCKS: weakref.WeakKeyDictionary[Any, threading.Lock] = (
-    weakref.WeakKeyDictionary()
-)
+# One lock per commons, by identity, so a commons need not be hashable. A
+# lock goes when its commons does.
+_RESOLVE_LOCKS: dict[int, threading.Lock] = {}
 _RESOLVE_LOCKS_LOCK = threading.Lock()
+
+# Set once the document stopped waiting for this request's answer, so a
+# call still queued behind another never starts.
+ABANDONED: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "ABANDONED", default=None
+)
 
 
 def _resolve_lock(commons: Any) -> threading.Lock:
+    key = id(commons)
     with _RESOLVE_LOCKS_LOCK:
-        lock = _RESOLVE_LOCKS.get(commons)
+        lock = _RESOLVE_LOCKS.get(key)
         if lock is None:
-            lock = _RESOLVE_LOCKS[commons] = threading.Lock()
+            lock = _RESOLVE_LOCKS[key] = threading.Lock()
+            try:
+                weakref.finalize(commons, _RESOLVE_LOCKS.pop, key, None)
+            except TypeError:
+                pass  # It cannot be weakly referenced, so its lock stays.
         return lock
 
 
@@ -990,7 +1006,12 @@ class ArtifactRun:
                     continue
                 self._pending.append((i, self._units[i]))
             if complete:
-                self._unclosed = _unclosed_cell(pieces)
+                ordinal = unclosed_cell(pieces)
+                self._unclosed = (
+                    None
+                    if ordinal is None
+                    else f"Cell {ordinal} has no closing fence, so it did not run."
+                )
             self._pieces = _attach_units(pieces, units)
             self._emit()
         self._pump()
@@ -1121,8 +1142,15 @@ class ArtifactRun:
         if self._thread is None:
 
             async def on_request(method: str, arguments: Any) -> Any:
+                # The thread sees this context, so `resolve` can tell that
+                # the request was given up while it waited its turn.
+                abandoned = threading.Event()
+                ABANDONED.set(abandoned)
                 try:
                     return await asyncio.to_thread(self._resolve, method, arguments)
+                except asyncio.CancelledError:
+                    abandoned.set()
+                    raise
                 except Exception as exc:
                     raise RuntimeError(
                         f"`commons.{method}()` failed: {exc or type(exc).__name__}"
@@ -1246,15 +1274,12 @@ class ArtifactRun:
         return cached
 
 
-def _unclosed_cell(pieces: Sequence[dict[str, Any]]) -> str | None:
-    """The error for a finished document's cell that never closed, if any."""
-    ordinal = 0
-    for piece in pieces:
-        if piece["kind"] != "cell":
-            continue
-        ordinal += 1
+def unclosed_cell(pieces: Sequence[dict[str, Any]]) -> int | None:
+    """The ordinal of the cell a finished document never closed, if any."""
+    cells = [piece for piece in pieces if piece["kind"] == "cell"]
+    for ordinal, piece in enumerate(cells, start=1):
         if not piece["complete"]:
-            return f"Cell {ordinal} has no closing fence, so it did not run."
+            return ordinal
     return None
 
 

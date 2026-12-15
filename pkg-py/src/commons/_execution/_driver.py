@@ -348,7 +348,9 @@ class Worker:
             answering = loop.time()
             await self._answer(session, reply, host_left)
             spent = loop.time() - answering
-            deadline += spent
+            # Time past the host's limit, such as sending a large answer,
+            # counts against the call.
+            deadline += min(spent, max(0.0, host_left))
             host_left -= spent
             self._awaiting = call_id
 
@@ -359,20 +361,20 @@ class Worker:
         if self._on_request is None:
             answer = Reply(id=request.id, error="this session cannot reach the host.")
         else:
+            limit = asyncio.timeout(max(0.0, budget))
             try:
-                value = await asyncio.wait_for(
-                    self._on_request(request.method, request.arguments),
-                    max(0.0, budget),
-                )
+                async with limit:
+                    value = await self._on_request(request.method, request.arguments)
                 answer = Reply(id=request.id, value=value)
-            except TimeoutError:
-                answer = Reply(
-                    id=request.id,
-                    error=f"the host took more than {self._host_timeout:g} "
-                    "seconds in all to answer this code's requests.",
-                )
             except Exception as exc:  # noqa: BLE001 - the call reports it
-                answer = Reply(id=request.id, error=str(exc) or type(exc).__name__)
+                if isinstance(exc, TimeoutError) and limit.expired():
+                    message = (
+                        f"the host took more than {self._host_timeout:g} "
+                        "seconds in all to answer this code's requests."
+                    )
+                else:
+                    message = str(exc) or type(exc).__name__
+                answer = Reply(id=request.id, error=message)
         try:
             await self._send(session, answer)
         except _protocol.ProtocolError as exc:

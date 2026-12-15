@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from commons._artifact_knit import artifact_units, segment_artifact_body
+from commons._artifact_knit import artifact_units, segment_artifact_body, unclosed_cell
 
 from ._shared import load_shared_fixture
 
@@ -48,3 +48,5 @@ def test_documents_split_as_the_shared_cases_say(case: dict[str, Any]) -> None:
     assert units == [
         {"kind": u["kind"], "text": fill(u["text"])} for u in case["units"]
     ]
+    if "unclosed_cell" in case:
+        assert unclosed_cell(pieces) == case["unclosed_cell"]

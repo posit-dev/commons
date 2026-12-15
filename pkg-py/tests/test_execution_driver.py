@@ -238,6 +238,7 @@ async def test_a_timeout_interrupts_the_call_and_keeps_the_session():
         assert isinstance(reply, Failure)
         assert "interrupted" in reply.message
         assert "remain available" in reply.message
+        assert reply.kept_session
         # The interrupt left the session and its variables alive.
         reply = await worker.run("x")
         assert isinstance(reply, Result)
@@ -286,6 +287,7 @@ async def test_a_worker_that_ignores_the_interrupt_is_restarted():
         assert isinstance(reply, Failure)
         assert "did not respond" in reply.message
         assert "restarted" in reply.message
+        assert not reply.kept_session
         # The restart reset the session: x is gone.
         reply = await worker.run("x")
         assert isinstance(reply, Error)
@@ -1226,15 +1228,22 @@ async def test_repeated_requests_do_not_extend_the_time_limit():
 
 
 async def test_the_hosts_answers_to_one_call_share_a_time_limit():
-    # A slow query must not hold the call, and the document, without end.
+    # Slow queries must not hold the call, and the document, without end,
+    # and each one fits the limit only together with the others.
     async def answer(method, arguments):
-        await asyncio.sleep(30)
+        await asyncio.sleep(0.7)
+        return 1
 
     async with make_worker(on_request=answer, host_timeout=1) as worker:
         await worker.run("x = 5")
-        reply = await worker.run("_commons_request('run_sql', {})")
+        reply = await worker.run(
+            "first = _commons_request('run_sql', {})\n_commons_request('run_sql', {})"
+        )
         assert isinstance(reply, Error)
         assert "more than 1 seconds in all" in reply.message
+        first = await worker.run("first")
+        assert isinstance(first, Result)
+        assert first.value == 1
         after = await worker.run("x")
         assert isinstance(after, Result)
         assert after.value == 5
@@ -1253,6 +1262,18 @@ async def test_an_answer_too_large_to_send_is_the_calls_error():
         after = await worker.run("x")
         assert isinstance(after, Result)
         assert after.value == 5
+
+
+async def test_a_handlers_own_timeout_is_its_error():
+    # Only the driver's limit is reported as the host taking too long.
+    async def answer(method, arguments):
+        raise TimeoutError("the warehouse timed out")
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run("_commons_request('run_sql', {})")
+        assert isinstance(reply, Error)
+        assert "the warehouse timed out" in reply.message
+        assert "in all" not in reply.message
 
 
 def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):

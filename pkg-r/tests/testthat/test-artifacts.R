@@ -188,6 +188,9 @@ test_that("documents split into pieces and units as the shared cases say", {
       list(kind = u$kind, text = fill(u$text))
     })
     expect_identical(units, want_units, info = case$name)
+    if (!is.null(case$unclosed_cell)) {
+      expect_identical(artifact_unclosed_cell(pieces), as.integer(case$unclosed_cell), info = case$name)
+    }
   }
 })
 
@@ -218,16 +221,6 @@ test_that("document HTML keeps and drops what the shared cases say", {
   for (case in spec$documents) {
     check(artifact_document_html("Probe", unlist(case$pieces)), case)
   }
-})
-
-test_that("a cell that never closes is reported when the document ends", {
-  pieces <- segment_artifact_body("Intro.\n\n```{r}\nx <- 1\n", complete = TRUE)
-  expect_identical(
-    artifact_unclosed_cell(pieces),
-    "Cell 1 has no closing fence, so it did not run."
-  )
-  closed <- segment_artifact_body("```{r}\nx <- 1\n```\n", complete = TRUE)
-  expect_null(artifact_unclosed_cell(closed))
 })
 
 test_that("adjacent cells share one code fold", {
