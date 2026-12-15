@@ -9,6 +9,7 @@ pinned for both packages by the shared fixtures in tests/shared/.
 
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Any
@@ -287,6 +288,47 @@ def test_measures_and_queries_from_many_threads_each_get_their_own_answer() -> N
         futures = [(i % 2, pool.submit(calls[i % 2])) for i in range(400)]
 
     assert all(future.result() == expected[i] for i, future in futures)
+
+
+def test_measures_reaching_shared_sources_by_other_names_do_not_deadlock() -> None:
+    """Two names can stand for one source, so lock order cannot follow the names."""
+    first = data_source(sales=sales())
+    second = data_source(sales=sales())
+
+    @measure(description="Rows in both sources.")
+    def forward(a: Injected[Any], b: Injected[Any]) -> int:
+        return len(a.execute("SELECT * FROM sales").fetchall()) + len(
+            b.execute("SELECT * FROM sales").fetchall()
+        )
+
+    @measure(description="Rows in both sources, named the other way round.")
+    def backward(c: Injected[Any], z: Injected[Any]) -> int:
+        return len(c.execute("SELECT * FROM sales").fetchall()) + len(
+            z.execute("SELECT * FROM sales").fetchall()
+        )
+
+    # By name, `forward` would lock first then second, and `backward` the reverse.
+    built = Commons(
+        data_sources={"a": first, "z": first, "b": second, "c": second},
+        semantic_layer=semantic_layer(forward, backward),
+    )
+    results: list[int] = []
+
+    def run(name: str) -> None:
+        for _ in range(300):
+            results.append(built.measure(name))
+
+    threads = [
+        threading.Thread(target=run, args=(name,), daemon=True)
+        for name in ["forward", "backward"] * 2
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not any(thread.is_alive() for thread in threads), "the measures deadlocked"
+    assert results == [6] * 1200
 
 
 def test_instructions_are_read_when_the_commons_is_built(tmp_path: Path) -> None:
