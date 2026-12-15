@@ -732,7 +732,9 @@ worker_table_markdown <- function(x) {
     text <- gsub("\r\n|[\r\n]", " ", text)
     gsub("([!-/:-@[-`{}~])", "\\\\\\1", text, perl = TRUE)
   }
-  x <- utils::head(as.data.frame(x), 50)
+  x <- as.data.frame(x)
+  named_rows <- .row_names_info(x) > 0L
+  x <- utils::head(x, 50)
   nested <- vapply(x, is.list, logical(1))
   x[nested] <- lapply(x[nested], function(col) {
     vapply(col, function(value) paste(as.character(value), collapse = ", "), character(1))
@@ -740,10 +742,12 @@ worker_table_markdown <- function(x) {
   text <- vapply(x, function(col) is.character(col) || is.factor(col), logical(1))
   x[text] <- lapply(x[text], function(col) literal(as.character(col)))
   names(x) <- literal(names(x))
-  if (.row_names_info(x) > 0L) {
-    rownames(x) <- literal(rownames(x))
+  # Row names go in a column of their own: once folded, two can match,
+  # and a data frame refuses duplicate row names.
+  if (named_rows) {
+    x <- cbind(stats::setNames(data.frame(literal(rownames(x))), " "), x)
   }
-  paste(c("", knitr::kable(x), "", ""), collapse = "\n")
+  paste(c("", knitr::kable(x, row.names = FALSE), "", ""), collapse = "\n")
 }
 
 # A stand-in for the host's commons. Each method asks the host to run the
