@@ -555,17 +555,21 @@ def run_measure(
     # a board source has to have read its pins before that connection can
     # answer: the measure holds the connection, not the DataSource, so
     # the read-on-demand that query() does never fires for it.
+    held: dict[int, Any] = {}
+    for argument in injected:
+        source = sources.get(argument)
+        if source is None:
+            continue
+        source.ensure_loaded()
+        # A DuckDB connection serves one thread at a time, and the measure
+        # holds it directly rather than through the source's query().
+        if isinstance(source.backend, DuckDBBackend):
+            held[id(source.backend.lock)] = source.backend.lock
     with contextlib.ExitStack() as locks:
-        # Sorted, so measures sharing sources take their locks in one order.
-        for argument in sorted(injected):
-            source = sources.get(argument)
-            if source is None:
-                continue
-            source.ensure_loaded()
-            # A DuckDB connection serves one thread at a time, and the measure
-            # holds it directly rather than through the source's query().
-            if isinstance(source.backend, DuckDBBackend):
-                locks.enter_context(source.backend.lock)
+        # One order for every measure, whatever names its sources go by, so
+        # two measures sharing sources never wait on each other.
+        for key in sorted(held):
+            locks.enter_context(held[key])
         return record, args, record.func(**args, **injected)
 
 
