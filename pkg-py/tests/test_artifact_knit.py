@@ -823,7 +823,7 @@ def test_documents_calls_on_one_commons_take_turns() -> None:
 
 def _document_pandas(table: pa.Table) -> pd.DataFrame:
     """``table`` as the document's ``commons`` turns it into pandas."""
-    namespace: dict[str, Any] = {"_commons_request": None}
+    namespace: dict[str, Any] = {"_host_request": None}
     exec(KNIT_INIT, namespace)  # noqa: S102 - the module's own source
     return namespace["_as_pandas"](table, pd)
 

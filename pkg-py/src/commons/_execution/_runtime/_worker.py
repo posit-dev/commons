@@ -199,7 +199,7 @@ def _on_interrupt(signum: int, frame: object) -> None:
 def _host_request(method, arguments=None):
     """Ask the driver to run ``method`` on the host, and return its answer.
 
-    Seeded into the session as ``_commons_request``. The call that asks
+    Seeded into the session under this name. The call that asks
     waits here for the driver's reply. The driver sends only replies while
     a call is in flight, and a reply to an earlier request, which an
     interrupt abandoned, is skipped.
@@ -476,7 +476,7 @@ def main() -> None:
     # The namespace is the session: the same mapping on every call, so a
     # name one call binds is visible to the next. It is seeded before the
     # ready announcement, while a failure can still reach fd 2.
-    namespace: dict = {"__name__": "__main__", "_commons_request": _host_request}
+    namespace: dict = {"__name__": "__main__", "_host_request": _host_request}
     exec(compile(_DEFINE_SOURCE, "<worker>", "exec"), namespace)  # noqa: S102
     _send(_protocol.Ready())
     _silence_stderr()

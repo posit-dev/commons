@@ -1155,7 +1155,7 @@ async def test_a_call_can_ask_the_host_and_use_its_answer():
 
     async with make_worker(on_request=answer) as worker:
         reply = await worker.run(
-            "t = _commons_request('metrics', {'metrics': 'n'})\nint(t['n'][0])"
+            "t = _host_request('metrics', {'metrics': 'n'})\nint(t['n'][0])"
         )
         assert isinstance(reply, Result), reply
         assert reply.value == 3
@@ -1168,7 +1168,7 @@ async def test_a_host_error_is_raised_in_the_call_and_the_session_survives():
 
     async with make_worker(on_request=answer) as worker:
         await worker.run("y = 7")
-        reply = await worker.run("_commons_request('measure', {})")
+        reply = await worker.run("_host_request('measure', {})")
         assert isinstance(reply, Error)
         assert "no measure named 'x'" in reply.message
         after = await worker.run("y")
@@ -1180,7 +1180,7 @@ async def test_a_session_without_a_host_handler_is_told_so():
     # run_python's session has no handler, so code that finds the helper gets
     # an error rather than a restart.
     async with make_worker() as worker:
-        reply = await worker.run("_commons_request('run_sql', {'query': 'SELECT 1'})")
+        reply = await worker.run("_host_request('run_sql', {'query': 'SELECT 1'})")
         assert isinstance(reply, Error)
         assert "cannot reach the host" in reply.message
         assert not worker.take_restart()
@@ -1201,7 +1201,7 @@ async def test_only_the_calls_own_thread_can_ask_the_host():
             "errors = []\n"
             "def ask():\n"
             "    try:\n"
-            "        _commons_request('measure', {})\n"
+            "        _host_request('measure', {})\n"
             "    except RuntimeError as exc:\n"
             "        errors.append(str(exc))\n"
             "t = threading.Thread(target=ask)\n"
@@ -1212,7 +1212,7 @@ async def test_only_the_calls_own_thread_can_ask_the_host():
         assert isinstance(reply, Result), reply
         assert len(reply.value) == 1
         assert "main thread" in reply.value[0]
-        after = await worker.run("_commons_request('measure', {}) + 1")
+        after = await worker.run("_host_request('measure', {}) + 1")
         assert isinstance(after, Result), after
         assert after.value == 2
         assert asked == ["measure"]
@@ -1224,7 +1224,7 @@ async def test_the_time_limit_does_not_count_the_hosts_answer():
         return 1
 
     async with make_worker(on_request=answer, call_timeout=1) as worker:
-        reply = await worker.run("_commons_request('measure', {}) + 1")
+        reply = await worker.run("_host_request('measure', {}) + 1")
         assert isinstance(reply, Result), reply
         assert reply.value == 2
 
@@ -1238,7 +1238,7 @@ async def test_cancelling_a_call_waiting_on_the_host_keeps_the_session():
 
     async with make_worker(on_request=answer) as worker:
         await worker.run("x = 5")
-        call = asyncio.ensure_future(worker.run("_commons_request('measure', {})"))
+        call = asyncio.ensure_future(worker.run("_host_request('measure', {})"))
         await asyncio.wait_for(started.wait(), 5)
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -1254,7 +1254,7 @@ async def test_repeated_requests_do_not_extend_the_time_limit():
         reply = await worker.run(
             "while True:\n"
             "    try:\n"
-            "        _commons_request('measure', {})\n"
+            "        _host_request('measure', {})\n"
             "    except RuntimeError:\n"
             "        pass"
         )
@@ -1272,7 +1272,7 @@ async def test_the_hosts_answers_to_one_call_share_a_time_limit():
     async with make_worker(on_request=answer, host_timeout=1) as worker:
         await worker.run("x = 5")
         reply = await worker.run(
-            "first = _commons_request('run_sql', {})\n_commons_request('run_sql', {})"
+            "first = _host_request('run_sql', {})\n_host_request('run_sql', {})"
         )
         assert isinstance(reply, Error)
         assert "more than 1 seconds in all" in reply.message
@@ -1291,7 +1291,7 @@ async def test_an_answer_too_large_to_send_is_the_calls_error():
 
     async with make_worker(on_request=answer) as worker:
         await worker.run("x = 5")
-        reply = await worker.run("_commons_request('measure', {})")
+        reply = await worker.run("_host_request('measure', {})")
         assert isinstance(reply, Error), reply
         assert "could not be sent" in reply.message
         after = await worker.run("x")
@@ -1305,7 +1305,7 @@ async def test_a_handlers_own_timeout_is_its_error():
         raise TimeoutError("the warehouse timed out")
 
     async with make_worker(on_request=answer) as worker:
-        reply = await worker.run("_commons_request('run_sql', {})")
+        reply = await worker.run("_host_request('run_sql', {})")
         assert isinstance(reply, Error)
         assert "the warehouse timed out" in reply.message
         assert "in all" not in reply.message
@@ -1367,7 +1367,7 @@ async def test_a_request_after_the_host_limit_is_spent_never_reaches_the_host():
         reply = await worker.run(
             "for _ in range(2):\n"
             "    try:\n"
-            "        _commons_request('run_sql', {})\n"
+            "        _host_request('run_sql', {})\n"
             "    except RuntimeError:\n"
             "        pass"
         )

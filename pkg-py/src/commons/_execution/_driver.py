@@ -73,7 +73,7 @@ class Worker:
     commons cannot protect fails here, ahead of any model asking to run code.
 
     ``on_request`` answers the requests a running call sends to the host
-    through the session's ``_commons_request``. Without it, every request
+    through the session's ``_host_request``. Without it, every request
     is answered with an error. The host's answers to one call may take
     ``host_timeout`` seconds in all; a request past that is answered with
     an error.

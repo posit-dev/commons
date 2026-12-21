@@ -98,7 +98,7 @@ PENDING_INLINE = '<span class="commons-pending">…</span>'
 # real object, which holds the connections this session must not.
 KNIT_INIT = '''
 def _commons_call(method, arguments):
-    value = _commons_request(method, arguments)
+    value = _host_request(method, arguments)
     # A table arrives as Arrow or polars; documents work with pandas where it
     # exists.
     if hasattr(value, "to_pandas"):
