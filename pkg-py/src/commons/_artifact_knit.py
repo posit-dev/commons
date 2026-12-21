@@ -111,35 +111,14 @@ def _commons_call(method, arguments):
 
 
 def _as_pandas(value, pandas):
-    """``value`` as a pandas frame, keeping integer columns with nulls exact."""
+    """``value`` as a pandas frame, with every integer column and index exact.
+
+    Integers become pandas' nullable types, since a plain integer column
+    with a null becomes floats, which round large values.
+    """
     import pyarrow
 
     table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
-    frame = table.to_pandas()
-    # pandas would hold these as floats, which round large integers. A
-    # pandas index is stored as columns of its own, which may share a name
-    # with a data column. They come after the data columns unless a
-    # selection moved them, and a selection may also leave them out, so
-    # each index name present takes the last column with that name.
-    metadata = table.schema.pandas_metadata or {}
-    names = table.column_names
-    positions = list(range(table.num_columns))
-    index_names = metadata.get("index_columns", [])
-    index_positions = []
-    for name in index_names:
-        if not isinstance(name, str):
-            continue
-        found = [i for i in positions if names[i] == name]
-        if found:
-            positions.remove(found[-1])
-            index_positions.append(found[-1])
-    if frame.shape[1] == table.num_columns:
-        # pandas could not tell an index column apart and kept it as data.
-        positions = list(range(table.num_columns))
-        index_positions = []
-    elif len(positions) != frame.shape[1]:
-        return frame
-    columns = [table.column(i) for i in positions]
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
         pyarrow.int16(): pandas.Int16Dtype(),
@@ -150,23 +129,18 @@ def _as_pandas(value, pandas):
         pyarrow.uint32(): pandas.UInt32Dtype(),
         pyarrow.uint64(): pandas.UInt64Dtype(),
     }
-    for i, column in enumerate(columns):
-        if column.type in nullable and column.null_count:
-            # The values alone, so they are placed by position, not by index.
-            exact = column.to_pandas(types_mapper=nullable.get).array
-            frame.isetitem(i, exact)
-    if index_positions and len(index_positions) == len(index_names) == frame.index.nlevels:
-        levels = []
-        for k, i in enumerate(index_positions):
-            column = table.column(i)
-            if column.type in nullable and column.null_count:
-                levels.append(column.to_pandas(types_mapper=nullable.get).array)
-            else:
-                levels.append(frame.index.get_level_values(k))
-        frame.index = pandas.MultiIndex.from_arrays(levels, names=frame.index.names)
-        if len(levels) == 1:
-            frame.index = frame.index.get_level_values(0)
-    return frame
+    try:
+        return table.to_pandas(types_mapper=nullable.get)
+    except pyarrow.ArrowInvalid:
+        # Arrow gives fields that share a name, such as an index and a
+        # column both labelled 0, the same type. Converted by position, the
+        # index stays a column.
+        names = table.column_names
+        frame = table.rename_columns([str(i) for i in range(len(names))]).to_pandas(
+            types_mapper=nullable.get, ignore_metadata=True
+        )
+        frame.columns = names
+        return frame
 
 
 class _CommonsProxy:
