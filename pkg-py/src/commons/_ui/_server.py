@@ -124,15 +124,17 @@ def _artifact_drawer(
         return
     sender = loop.create_task(send_events())
 
-    def stop_sending() -> None:
-        sender.cancel()
-
-    session.on_ended(stop_sending)
-
     def listener(event: dict[str, Any]) -> None:
         if not loop.is_closed():
             loop.call_soon_threadsafe(events.put_nowait, event)
 
+    def stop_sending() -> None:
+        sender.cancel()
+        # An agent shared across sessions may have moved on to a newer one.
+        if store.listener is listener:
+            store.listener = None
+
+    session.on_ended(stop_sending)
     store.listener = listener
 
     @reactive.effect

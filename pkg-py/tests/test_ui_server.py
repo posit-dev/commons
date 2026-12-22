@@ -183,9 +183,42 @@ class _RecordingSession(IdleSession):
     def __init__(self) -> None:
         super().__init__()
         self.messages: list[tuple[str, Any]] = []
+        self.ended: list[Callable[[], Any]] = []
 
     async def send_custom_message(self, type: str, message: Any) -> None:
         self.messages.append((type, message))
+
+    def on_ended(self, fn: Callable[[], Any]) -> Callable[[], None]:  # type: ignore[override]
+        self.ended.append(fn)
+        return lambda: None
+
+    def end(self) -> None:
+        for fn in self.ended:
+            fn()
+
+
+async def test_an_ended_session_stops_taking_the_agents_documents() -> None:
+    """An agent shared across sessions sends its documents to the newest one.
+
+    When an older session ends, the newer one keeps the documents. When the
+    one receiving them ends, the agent stops queueing events for a page that
+    is gone.
+    """
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    first, second = _RecordingSession(), _RecordingSession()
+    with session_context(first):
+        commons.ui.server("chat", agent)
+    with session_context(second):
+        commons.ui.server("chat", agent)
+    newest = store.listener
+
+    first.end()
+    assert store.listener is newest
+
+    second.end()
+    assert store.listener is None
 
 
 async def test_document_events_reach_the_drawer_in_order() -> None:
@@ -217,8 +250,7 @@ async def test_document_events_reach_the_drawer_in_order() -> None:
 
 def test_opening_a_document_still_rendering_shows_the_new_version() -> None:
     from commons._artifacts._knit import ArtifactRun
-    from commons._artifacts._store import Artifact
-    from commons._ui._server import artifact_select_event
+    from commons._artifacts._store import Artifact, artifact_select_event
 
     run = ArtifactRun(
         "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
@@ -238,8 +270,7 @@ def test_opening_a_document_still_rendering_shows_the_new_version() -> None:
 
 def test_opening_a_document_being_rewritten_shows_the_rewrite() -> None:
     from commons._artifacts._knit import ArtifactRun
-    from commons._artifacts._store import Artifact
-    from commons._ui._server import artifact_select_event
+    from commons._artifacts._store import Artifact, artifact_select_event
 
     rewrite = ArtifactRun(
         "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
@@ -262,8 +293,7 @@ def test_opening_a_document_whose_rewrite_was_refused_shows_why() -> None:
     for an empty view that says it is still writing.
     """
     from commons._artifacts._knit import ArtifactRun
-    from commons._artifacts._store import Artifact
-    from commons._ui._server import artifact_select_event
+    from commons._artifacts._store import Artifact, artifact_select_event
 
     rewrite = ArtifactRun(
         "sales", "Sales", resolve=lambda m, a: None, notify=lambda e: None
