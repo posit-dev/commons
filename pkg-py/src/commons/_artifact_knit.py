@@ -1,15 +1,24 @@
-"""Knitting a document as it streams, a piece at a time.
+"""Knits a document while it is still being written.
 
-Each Python cell runs in the document's own sandboxed session as soon as its
-closing fence arrives, and each inline expression as soon as its closing
-backtick does. The view is the knitted Markdown, converted to HTML a piece at
-a time, while the saved source stays a Quarto document.
+"Knitting" means running the code in a document and putting the results in
+place beside the text. The name comes from knitr, the R package that does this
+for R Markdown and Quarto documents. This module does its own knitting, in
+Python.
 
-`quarto render` can't show results until the whole document has arrived, and
-it takes seconds to start, so the view is commons' rendering of the knitted
-Markdown rather than Quarto's HTML. pkg-r/R/artifact-knit.R knits R
-documents under the same contract; tests/shared/artifact-segment.json pins
-how both split a document into pieces and code units.
+A document is Quarto Markdown that the model streams in. As it arrives, this
+module:
+
+1. splits it into prose, code cells, and inline expressions;
+2. runs each cell or expression once its closing backticks arrive, in a
+   sandboxed session that belongs to the document;
+3. turns the prose and results into HTML and sends the view what changed.
+
+The saved source stays a Quarto document, but the view is not made with
+`quarto render`, which needs the whole document and takes seconds to start.
+
+pkg-r/R/artifact-knit.R does the same for R documents. The shared cases in
+tests/shared/artifact-segment.json and artifact-render.json pin what both
+must agree on.
 """
 
 from __future__ import annotations
