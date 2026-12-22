@@ -4,6 +4,8 @@
 
 ## commons 0.2.1
 
+CRAN release: 2026-12-14
+
 - Trust badges now show more reliably across conversation refreshes,
   reloads, and shares
   ([\#581](https://github.com/posit-dev/commons/issues/581)).
