@@ -2,7 +2,7 @@ This repository is a monorepo holding two implementations of commons: the R pack
 
 Work from the relevant package's directory, not the repository root: `pkg-r/` for R (`devtools::load_all()`, `R CMD check`) and `pkg-py/` for Python (`uv run ruff check`, `uv run pyrefly check src tests`, `uv run pytest`). CI is scoped the same way. Run all of a package's checks before pushing; the pyrefly invocation needs its explicit `src tests` paths, because with none it consults the repo's git ignore files and a worktree checked out under an ignored directory silently type-checks nothing.
 
-The documentation sites are the exception, because they are published as one tree: the landing page at the root, the R site under `r/`, and the Python site under `py/`. `scripts/preview-docs.sh` builds both into that tree and serves it, so a change can be read in place. It skips a site whose toolchain is missing rather than failing. Only the Python site gets a pull request preview; the R site follows the usual R package arrangement, where `r/dev/` tracks the development version and `r/` is redeployed by hand at release. The Python site is assembled by [great-docs](https://posit-dev.github.io/great-docs/) from `pkg-py/great-docs.yml`, which wraps Quarto rather than replacing it, and publishes a copy per release: the current one at `py/` and the others under `py/v/`. Adding a release to that list is a step in cutting one, not something the build infers.
+The documentation sites are the exception, because they are published as one tree: the landing page at the root, the R site under `r/`, and the Python site under `py/`. `scripts/preview-docs.sh` builds both into that tree and serves it, so a change can be read in place. It skips a site whose toolchain is missing rather than failing. Only the Python site gets a pull request preview; the R site follows the usual R package arrangement, where `r/dev/` tracks the development version and `r/` is redeployed by hand at release. The Python site is assembled by [great-docs](https://posit-dev.github.io/great-docs/) from `pkg-py/great-docs.yml`, which wraps Quarto rather than replacing it, and publishes the versions listed there: the current release at `py/` and the development version at `py/v/dev/`. Updating that list is a step in cutting a release, not something the build infers.
 
 Use soft wrapping for prose in Markdown files, including skills and vignettes.
 
@@ -30,7 +30,7 @@ In Python tests, a module or test docstring says what behavior is tested and why
 
 The live Snowflake and Databricks tests read their connection variables from the environment. A developer may keep those variables in a git-ignored `.env` file at the repository root (`.env.example` is the template), which `pytest` and `devtools::test()` read when it exists, so run the tests as usual (see `pkg-py/tests/README.md` and `pkg-r/tests/testthat/README.md`). Never print, echo, or commit the values in that file.
 
-Release tags are prefixed per package: `r-v*` for the R package, `py-v*` for the Python package.
+Release tags are prefixed per package: `r-v*` for the R package, `py-v*` for the Python package. To release the Python package, use the `release-py` skill in `.agents/skills/`. It writes `pkg-py/CHANGELOG.md` from the merged pull requests, so a pull request does not add its own entry.
 
 ## GitHub etiquette
 
