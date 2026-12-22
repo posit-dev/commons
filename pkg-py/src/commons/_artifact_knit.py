@@ -98,16 +98,19 @@ PENDING_INLINE = '<span class="commons-pending">…</span>'
 # real object, which holds the connections this session must not.
 KNIT_INIT = '''
 def _commons_call(method, arguments):
+    try:
+        import pandas
+        import pyarrow
+
+        # Converting a period registers pandas' period and interval types,
+        # which Arrow must know before it reads the answer.
+        pyarrow.array(pandas.array([], dtype="period[D]"))
+    except ImportError:
+        return _host_request(method, arguments)
     value = _host_request(method, arguments)
     # A table arrives as Arrow or polars; documents work with pandas where it
     # exists.
-    if hasattr(value, "to_pandas"):
-        try:
-            import pandas
-        except ImportError:
-            return value
-        return _as_pandas(value, pandas)
-    return value
+    return _as_pandas(value, pandas) if hasattr(value, "to_pandas") else value
 
 
 def _as_pandas(value, pandas):
@@ -116,20 +119,9 @@ def _as_pandas(value, pandas):
     Integers become pandas' nullable types, since a plain integer column
     with a null becomes floats, which round large values.
     """
-    import contextlib
-    import json
-
     import pyarrow
 
     table = value if isinstance(value, pyarrow.Table) else value.to_arrow()
-    if any(b"ARROW:extension:name" in (f.metadata or {}) for f in table.schema):
-        # The table was read before pandas registered its period and interval
-        # types, which converting any period does. Read again, it has them.
-        pyarrow.array(pandas.array([], dtype="period[D]"))
-        sink = pyarrow.BufferOutputStream()
-        with pyarrow.ipc.new_stream(sink, table.schema) as writer:
-            writer.write_table(table)
-        table = pyarrow.ipc.open_stream(sink.getvalue()).read_all()
     nullable = {
         pyarrow.int8(): pandas.Int8Dtype(),
         pyarrow.int16(): pandas.Int16Dtype(),
@@ -140,92 +132,20 @@ def _as_pandas(value, pandas):
         pyarrow.uint32(): pandas.UInt32Dtype(),
         pyarrow.uint64(): pandas.UInt64Dtype(),
     }
-    # Arrow matches types, labels and the index to fields by name, and fields
-    # can share one, so each field is named by its position first.
+    for type_ in table.schema.types:
+        # Arrow restores a period or interval index only when told its type.
+        if isinstance(type_, pyarrow.ExtensionType):
+            nullable[type_] = type_.to_pandas_dtype()
     names = table.column_names
-    metadata = table.schema.pandas_metadata
-    table = table.rename_columns([str(i) for i in range(len(names))])
-    if not metadata:
-        frame = table.to_pandas(types_mapper=nullable.get)
-        frame.columns = names
-        return frame
-
-    described = {}
-    for column in metadata["columns"]:
-        field = column.get("field_name", column["name"])
-        described.setdefault(field, []).append(column)
-    # A range has no field. An index that shares its name with another field
-    # stays a column, since the table does not record which field is which.
-    index = [
-        entry
-        for entry in metadata["index_columns"]
-        if not isinstance(entry, str)
-        or (names.count(entry) == 1 and len(described[entry]) == 1)
-    ]
-    dtypes = dict(nullable)
-    # Arrow converts every label to the type of the pandas labels. A field with
-    # no pandas label borrows one, and gets its own name after the conversion.
-    labels = [
-        found[0]["name"]
-        for name, found in described.items()
-        if name not in metadata["index_columns"] or len(found) > 1
-    ]
-    unlabelled = {}
-    columns = []
-    for i, name in enumerate(names):
-        plain = {"name": name, "pandas_type": "object", "numpy_type": "object"}
-        column = dict(described.get(name, [plain])[0])
-        index_only = name in metadata["index_columns"] and len(described[name]) == 1
-        if name not in described or (index_only and name not in index):
-            unlabelled[i] = name
-            column["name"] = labels[0] if labels else name
-        kept = _stored_type(column["numpy_type"], pandas)
-        actual = table.field(i).type
-        if isinstance(actual, pyarrow.BaseExtensionType):
-            # Arrow restores an index of this type only when told its dtype.
-            with contextlib.suppress(NotImplementedError):
-                dtypes[actual] = actual.to_pandas_dtype()
-        if actual != kept and not (_is_text(actual) and _is_text(kept)):
-            # The column was added or replaced after the table left pandas.
-            column["numpy_type"] = "object"
-        # The field's own type gives its time zone, which "metadata" may not.
-        columns.append({**column, "field_name": str(i), "metadata": None})
-    data = [i for i, name in enumerate(names) if name not in index]
-    index = [
-        str(names.index(entry)) if isinstance(entry, str) else entry for entry in index
-    ]
-    metadata = {**metadata, "columns": columns, "index_columns": index}
-    if not labels:
-        metadata["column_indexes"] = []
-    frame = table.replace_schema_metadata({"pandas": json.dumps(metadata)}).to_pandas(
-        types_mapper=dtypes.get
+    if len(set(names)) == len(names):
+        return table.to_pandas(types_mapper=nullable.get)
+    # Arrow matches types to fields by name, so fields that share one are
+    # converted by position. An index then stays a column.
+    frame = table.rename_columns([str(i) for i in range(len(names))]).to_pandas(
+        types_mapper=nullable.get, ignore_metadata=True
     )
-    if unlabelled:
-        frame.columns = pandas.Index(
-            [unlabelled.get(i, label) for i, label in zip(data, frame.columns)],
-            name=frame.columns.name,
-        )
+    frame.columns = names
     return frame
-
-
-def _stored_type(dtype, pandas):
-    """The Arrow type that pandas stores ``dtype`` as, or None if it has none."""
-    import pyarrow
-
-    try:
-        return pyarrow.array(pandas.array([], dtype=dtype)).type
-    except (TypeError, ValueError, NotImplementedError):
-        return None
-
-
-def _is_text(type_):
-    import pyarrow
-
-    return type_ is not None and (
-        pyarrow.types.is_string(type_)
-        or pyarrow.types.is_large_string(type_)
-        or pyarrow.types.is_string_view(type_)
-    )
 
 
 class _CommonsProxy:

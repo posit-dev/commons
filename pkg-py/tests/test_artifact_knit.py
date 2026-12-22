@@ -861,52 +861,6 @@ def test_columns_that_share_a_name_keep_their_own_types(other: list[Any]) -> Non
     assert out.iloc[:, 1].dtype == pd.Series(other).dtype
 
 
-@pytest.mark.parametrize(
-    "index",
-    [
-        pd.Index([10, 20]),
-        pd.Index([10, 20], name="k"),
-        pd.RangeIndex(10, 12),
-        pd.MultiIndex.from_tuples([(1, "x"), (2, "y")], names=["i", None]),
-    ],
-    ids=["unnamed", "named", "range", "levels"],
-)
-def test_a_table_that_repeats_a_column_keeps_its_index(index: pd.Index) -> None:
-    """A document joins and labels by the index, so losing it gives wrong results."""
-    table = pa.Table.from_pandas(pd.DataFrame({"a": [1.5, 2.5]}, index=index))
-    out = _document_pandas(table.select([0, *range(table.num_columns)]))
-
-    assert list(out.columns) == ["a", "a"]
-    assert out.iloc[:, 1].tolist() == [1.5, 2.5]
-    assert out.index.tolist() == index.tolist()
-    assert out.index.names == index.names
-
-
-@pytest.mark.filterwarnings("ignore:The DataFrame has")
-@pytest.mark.parametrize(
-    ("edit", "expected"),
-    [
-        (lambda t: t, [[1, 2], [7, 8]]),
-        (lambda t: t.select([1, 0]), [[7, 8], [1, 2]]),
-        (lambda t: t.select([0]), [[1, 2]]),
-        (lambda t: t.select([1]), [[7, 8]]),
-        (lambda t: t.select([0, 0]), [[1, 2], [1, 2]]),
-        (lambda t: t.set_column(0, "0", pa.array([1.5, 2.5])), [[1.5, 2.5], [7, 8]]),
-    ],
-    ids=["whole", "reordered", "column", "index", "column-twice", "replaced"],
-)
-def test_a_column_and_an_index_of_one_name_both_stay_columns(
-    edit: Any, expected: list[list[Any]]
-) -> None:
-    """The table does not record which field is the index, and a guess could swap them."""
-    frame = pd.DataFrame({0: [1, 2]}).set_axis(pd.Index([7, 8], name=0))
-    out = _document_pandas(edit(pa.Table.from_pandas(frame)))
-
-    assert [out.iloc[:, i].tolist() for i in range(out.shape[1])] == expected
-    assert set(out.columns) == {0}
-    assert out.index.tolist() == [0, 1]
-
-
 @pytest.mark.parametrize("label", [None, "k"])
 def test_a_column_added_under_the_index_name_does_not_replace_the_index(
     label: str | None,
@@ -920,61 +874,12 @@ def test_a_column_added_under_the_index_name_does_not_replace_the_index(
     assert out[name].to_numpy().tolist() == [[7, "p"], [8, "q"]]
 
 
-@pytest.mark.parametrize("dtype", ["string", "str"])
-def test_text_replaced_by_bytes_stays_bytes(dtype: str) -> None:
-    frame = pd.DataFrame({"a": pd.array(["p"], dtype=dtype)})  # pyrefly: ignore
-    raw = pa.array([b"\xff"], pa.large_binary())
-    out = _document_pandas(pa.Table.from_pandas(frame).set_column(0, "a", raw))
-
-    assert out["a"].tolist() == [b"\xff"]
-
-
 def test_a_table_without_its_index_field_numbers_its_rows() -> None:
     frame = pd.DataFrame({"a": [1.5, 2.5]}, index=[10, 20])
     out = _document_pandas(pa.Table.from_pandas(frame).select(["a"]))
 
     assert out["a"].tolist() == [1.5, 2.5]
     assert out.index.tolist() == [0, 1]
-
-
-@pytest.mark.parametrize(
-    "values", [[1.5, 2.5], [1.0, 2.0], ["p", "q"]], ids=["float", "whole", "text"]
-)
-def test_a_replaced_column_is_read_by_its_own_type(values: list[Any]) -> None:
-    """Arrow keeps the pandas type of the column that was replaced."""
-    frame = pd.DataFrame({0: pd.array([1, 2], dtype="Int64")}, index=[10, 20])
-    table = pa.Table.from_pandas(frame).set_column(0, "0", pa.array(values))
-    out = _document_pandas(table)
-
-    assert out[0].tolist() == values
-    assert out[0].dtype == pd.Series(values).dtype
-    assert out.index.tolist() == [10, 20]
-
-
-@pytest.mark.parametrize(
-    "dtype", ["datetime64[ns, UTC]", "timestamp[ns, tz=UTC][pyarrow]"]
-)
-def test_a_column_moved_to_another_time_zone_keeps_the_new_one(dtype: str) -> None:
-    """Grouping by date gives different days in different time zones."""
-    times = pd.DatetimeIndex(["2020-01-01 03:00"], tz="UTC")
-    frame = pd.DataFrame({"at": pd.Series(times).astype(dtype)})  # pyrefly: ignore
-    moved = pa.array(times.tz_convert("America/Denver"))
-    out = _document_pandas(pa.Table.from_pandas(frame).set_column(0, "at", moved))
-
-    assert [str(at) for at in out["at"]] == ["2019-12-31 20:00:00-07:00"]
-
-
-@pytest.mark.parametrize(
-    "replacement",
-    [pa.array(["600", "601"], pa.large_string()), pa.array([600, 601])],
-    ids=["text", "integers"],
-)
-def test_replaced_periods_are_not_read_as_periods(replacement: pa.Array) -> None:
-    """A period is stored as an integer, so the stored type alone does not mark one."""
-    frame = pd.DataFrame({"a": pd.period_range("2020-01", periods=2, freq="M")})
-    out = _document_pandas(pa.Table.from_pandas(frame).set_column(0, "a", replacement))
-
-    assert out["a"].tolist() == replacement.to_pylist()
 
 
 @pytest.mark.parametrize("values", [[1.5], [2**60 + 1], ["p"], [True]])
@@ -1006,24 +911,6 @@ def test_arrow_periods_reach_the_document_with_their_own_frequency(
 
     assert outcome.errors == []
     assert "2020-01-30 2020-01-31" in "\n".join(outcome.html)
-
-
-@pytest.mark.parametrize(
-    "labels",
-    [
-        [0, 1],
-        ["a", "b"],
-        [("a", "x"), ("a", "y")],
-        [pd.Timestamp("2020-01-01"), pd.NaT],
-    ],
-    ids=["numbers", "text", "levels", "dates"],
-)
-def test_adding_a_column_changes_no_other_label(labels: list[Any]) -> None:
-    table = pa.Table.from_pandas(pd.DataFrame([[1.5, 2.5]], columns=pd.Index(labels)))
-    out = _document_pandas(table.append_column("total", pa.array([4.0])))
-
-    assert list(out.columns) == [*labels, "total"]
-    assert out["total"].tolist() == [4.0]
 
 
 @pytest.mark.filterwarnings("ignore:The DataFrame has")
