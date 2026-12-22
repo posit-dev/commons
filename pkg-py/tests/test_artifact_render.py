@@ -12,7 +12,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from commons._artifact_knit import (
+from commons._artifacts._html import (
     _value_markdown,
     artifact_document_html,
     convert_divs,

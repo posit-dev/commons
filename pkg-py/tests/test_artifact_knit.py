@@ -21,14 +21,9 @@ import pyarrow as pa
 import pytest
 
 from commons import Commons, data_source
-from commons._artifact_knit import (
-    KNIT_INIT,
-    ArtifactRun,
-    KnitOutcome,
-    ask_host,
-    merge_code_folds,
-    resolve_artifact_input,
-)
+from commons._artifacts._commons import KNIT_INIT, ask_host, resolve_artifact_input
+from commons._artifacts._html import merge_code_folds
+from commons._artifacts._knit import ArtifactRun, KnitOutcome
 from commons._execution._driver import Worker
 from commons._execution._protocol import Result, decode_value, encode_value
 from commons._execution._sandbox import protection_mode
@@ -598,7 +593,7 @@ class _FakeCommons:
 
 
 def test_a_long_table_shows_its_first_rows_and_counts_the_rest() -> None:
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     markdown = _value_markdown(pd.DataFrame({"n": range(120)}))
     assert "| 49 |" in markdown
@@ -608,7 +603,7 @@ def test_a_long_table_shows_its_first_rows_and_counts_the_rest() -> None:
 
 def test_a_grouped_table_shows_the_labels_of_its_rows() -> None:
     """A grouped result's labels are in its index, and its numbers mean nothing without them."""
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     frame = pd.DataFrame({"region": ["a", "b", "a"], "x": [1, 2, 3]})
     grouped = _value_markdown(frame.groupby("region").sum())
@@ -620,7 +615,7 @@ def test_a_grouped_table_shows_the_labels_of_its_rows() -> None:
 
 def test_column_names_that_meet_when_flattened_each_keep_a_column() -> None:
     """Two header rows can join into one name, and each column's values must still show."""
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     frame = pd.DataFrame(
         {("sales", "sum"): [1], ("sales sum", ""): [2], ("sales sum", ".1"): [3]}
@@ -631,7 +626,7 @@ def test_column_names_that_meet_when_flattened_each_keep_a_column() -> None:
 
 def test_numeric_column_names_show_in_full() -> None:
     """Two names that round alike must still tell their columns apart."""
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     markdown = _value_markdown(pd.DataFrame({1.00000001: [1], 1.00000002: [2]}))
     assert "1\\.00000001" in markdown
@@ -640,7 +635,7 @@ def test_numeric_column_names_show_in_full() -> None:
 
 def test_missing_values_show_as_missing() -> None:
     """A missing date or number reads the same as any other missing value."""
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     frame = pd.DataFrame(
         {"when": [pd.Timestamp("2020-01-01"), pd.NaT], "x": [1.5, float("nan")]}
@@ -651,7 +646,7 @@ def test_missing_values_show_as_missing() -> None:
 @pytest.mark.parametrize("kind", ["arrow", "pandas"])
 def test_a_table_with_no_columns_still_counts_its_rows(kind: str) -> None:
     """A selection that keeps no columns says how many rows it had."""
-    from commons._artifact_knit import _value_markdown
+    from commons._artifacts._html import _value_markdown
 
     table = pa.table({"a": [1, 2]}).select([])
     value = table if kind == "arrow" else pd.DataFrame(index=range(2))

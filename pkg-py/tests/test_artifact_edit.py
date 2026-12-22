@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from commons._artifacts import (
+from commons._artifacts._document import (
     ARTIFACT_ALLOWED_KEYS,
     ArtifactInvalid,
     apply_artifact_edit,

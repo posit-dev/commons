@@ -11,7 +11,11 @@ from typing import Any
 
 import pytest
 
-from commons._artifact_knit import artifact_units, segment_artifact_body, unclosed_cell
+from commons._artifacts._segment import (
+    artifact_units,
+    segment_artifact_body,
+    unclosed_cell,
+)
 
 from ._shared import load_shared_fixture
 
