@@ -1,8 +1,12 @@
 """Turns a document's prose and results into HTML that is safe to show.
 
-The prose, the code, and the values it shows can all be written by a model.
+A model writes the prose and the code, so this removes or escapes the tags that
+run scripts, restyle the page, or redirect the reader. The page's content
+security policy blocks scripts in attributes, such as `onclick`. Table cells
+show their text as written.
+
 pkg-r/R/artifact-knit.R does the same for R documents, and
-tests/shared/artifact-render.json pins what both keep and drop.
+tests/shared/artifact-render.json pins what both must agree on.
 """
 
 from __future__ import annotations

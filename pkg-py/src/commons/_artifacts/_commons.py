@@ -1,7 +1,16 @@
-"""A document's `commons`: the stand-in its cells call, and the app's answers.
+"""The `commons` object that a document's code calls to get data.
 
-`KNIT_INIT` runs in the document's session and defines `commons` there.
-`resolve_artifact_input` runs in the app, checks each call, and answers it.
+A document's cells can call `commons.metrics(...)`, `commons.run_sql(...)`,
+and two other methods. The `commons` they see is a stand-in for the app's
+`Commons` object, because the document's session has no data connection:
+
+1. `KNIT_INIT` defines the stand-in in the document's session.
+2. Each of its methods sends the method name and arguments to the app.
+3. In the app, `resolve_artifact_input` checks the call, runs it on the real
+   `Commons` object, and returns a table or a plain value.
+
+The model writes the document's code, so the app checks every call itself and
+trusts nothing the session sends.
 """
 
 from __future__ import annotations
@@ -34,9 +43,7 @@ Resolve = Callable[[str, Any], Any]
 # calculations and SQL.
 ARTIFACT_COMMONS_METHODS = ("measure", "metrics", "calculation", "run_sql")
 
-# Defines `commons` in the document's session, for its cells to call. It is a
-# stand-in for the app's `Commons` object: each method asks the app to run the
-# call on the real one, so the session never has a data connection.
+# Defines the stand-in `commons`. Run in each new session, before its first cell.
 KNIT_INIT = '''
 def _commons_call(method, arguments):
     try:

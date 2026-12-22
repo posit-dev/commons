@@ -1,4 +1,8 @@
-"""Splits a document into prose, cells, and the code units that run in order.
+"""Splits a document into prose and cells, and finds the code to run.
+
+This works on a document that is still arriving, so it also tells which pieces
+are complete. The code to run is each cell and inline expression in document
+order, up to the first cell that has not finished arriving.
 
 pkg-r/R/artifact-knit.R splits R documents the same way, and
 tests/shared/artifact-segment.json pins what both must agree on.

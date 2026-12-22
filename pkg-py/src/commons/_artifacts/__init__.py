@@ -1,1 +1,1 @@
-"""The documents an agent writes: their rules, their code, and their HTML."""
+"""Quarto documents that an agent writes, and the code that knits them."""
