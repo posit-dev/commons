@@ -16,11 +16,11 @@ module:
 The saved source stays a Quarto document, but the view is not made with
 `quarto render`, which needs the whole document and takes seconds to start.
 
-This supports a subset of Quarto on purpose: prose, tables, footnotes, code
-cells that start at the left margin, inline expressions, and callouts. Other
-syntax, such as math, citations, cross-references, and shortcodes, shows as
-plain text. The only cell option read is `label`. The artifacts skill in
-prompts/skills/ tells the model what it can use.
+This supports a subset of Quarto on purpose: prose, tables, code cells that
+start at the left margin, inline expressions, and callouts. Other syntax, such
+as math, citations, cross-references, and shortcodes, shows as plain text. The
+only cell option read is `label`. Each block of prose is rendered on its own,
+so a footnote works only when its text is in the same block.
 
 pkg-r/R/artifact-knit.R does the same for R documents. The shared cases in
 tests/shared/artifact-segment.json and artifact-render.json pin what both
