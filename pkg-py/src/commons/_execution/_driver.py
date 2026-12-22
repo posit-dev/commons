@@ -18,16 +18,20 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Self
+from typing import Any, Self
 
 from .._handles import HandleStore
 from . import _protocol
 from ._backend import ExecBackend, LocalBackend, Network, WorkerSession
-from ._protocol import Call, Error, Ready, Result
+from ._protocol import Call, Error, Ready, Reply, Request, Result
 
-__all__ = ["Failure", "Worker"]
+__all__ = ["Failure", "RequestHandler", "Worker"]
+
+# Answers a call's request to the host: the method it named and the
+# arguments it sent. A raised exception's message is sent back as the error.
+RequestHandler = Callable[[str, Any], Awaitable[Any]]
 
 CALL_TIMEOUT = 60.0
 IDLE_TIMEOUT = 600.0
@@ -39,6 +43,9 @@ INTERRUPT_GRACE = 5.0
 # never finishes should fail the call rather than hang.
 SPAWN_TIMEOUT = 30.0
 
+# The most time the host may spend, in all, answering one call's requests.
+HOST_TIMEOUT = 120.0
+
 
 @dataclass(frozen=True, kw_only=True)
 class Failure:
@@ -47,9 +54,11 @@ class Failure:
     ``message`` is written for the model and says whether the session
     survived: an interrupted session kept its variables, a restarted one
     lost them, and the difference decides what the model should retry.
+    ``kept_session`` says the same for code that acts on it.
     """
 
     message: str
+    kept_session: bool = False
 
 
 class Worker:
@@ -62,6 +71,12 @@ class Worker:
     into the worker. ``backend`` decides where the worker runs; the default
     ``LocalBackend`` decides its protection at construction, so a host
     commons cannot protect fails here, ahead of any model asking to run code.
+
+    ``on_request`` answers the requests a running call sends to the host
+    through the session's ``_host_request``. Without it, every request
+    is answered with an error. The host's answers to one call may take
+    ``host_timeout`` seconds in all; a request past that is answered with
+    an error.
     """
 
     def __init__(
@@ -74,6 +89,8 @@ class Worker:
         idle_timeout: float = IDLE_TIMEOUT,
         interrupt_grace: float = INTERRUPT_GRACE,
         spawn_timeout: float = SPAWN_TIMEOUT,
+        host_timeout: float = HOST_TIMEOUT,
+        on_request: RequestHandler | None = None,
     ) -> None:
         if network not in ("none", "full"):
             raise ValueError(f"unknown network access level {network!r}")
@@ -85,6 +102,8 @@ class Worker:
         self._idle_timeout = idle_timeout
         self._interrupt_grace = interrupt_grace
         self._spawn_timeout = spawn_timeout
+        self._host_timeout = host_timeout
+        self._on_request = on_request
 
         self._session: WorkerSession | None = None
         # How many of the store's handles the running worker has, and which
@@ -198,7 +217,8 @@ class Worker:
             # of it was written, so the worker is still in step.
             return Failure(
                 message=f"the code could not be sent: {exc}. The session and "
-                "its variables remain available."
+                "its variables remain available.",
+                kept_session=True,
             )
         except TimeoutError:
             # The write blocked: the worker stopped reading, and a caller
@@ -287,7 +307,7 @@ class Worker:
             self._synced += 1
         return None
 
-    async def _send(self, session: WorkerSession, message: Call) -> None:
+    async def _send(self, session: WorkerSession, message: Call | Reply) -> None:
         """Write ``message``, giving up on a worker that stops reading.
 
         A worker that never reads its stdin would otherwise block the
@@ -303,17 +323,87 @@ class Worker:
     async def _await_reply(
         self, session: WorkerSession, call_id: str
     ) -> Result | Error | Failure:
-        """Wait for the in-flight call's reply, with the timeout and escalation."""
+        """Wait for the in-flight call's reply, with the timeout and escalation.
+
+        Requests the call sends to the host are answered as they come. The
+        time limit covers the call's own running time, so the time the host
+        spends answering is added back to it, up to the host's own limit.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._call_timeout
+        host_left = self._host_timeout
+        while True:
+            try:
+                reply = await asyncio.wait_for(
+                    _protocol.read_message(session.stdout),
+                    max(0.0, deadline - loop.time()),
+                )
+            except TimeoutError:
+                return await self._escalate(session, call_id)
+            except (_protocol.ProtocolError, _protocol.ChannelError) as exc:
+                await self._shutdown()
+                return _unparseable(exc)
+            if not isinstance(reply, Request):
+                return await self._classify(call_id, reply)
+            answering = loop.time()
+            await self._answer(session, reply, host_left)
+            spent = loop.time() - answering
+            # Time past the host's limit, such as sending a large answer,
+            # counts against the call.
+            deadline += min(spent, max(0.0, host_left))
+            host_left -= spent
+            self._awaiting = call_id
+
+    async def _answer(
+        self, session: WorkerSession, request: Request, budget: float
+    ) -> None:
+        """Run ``request`` on the host within ``budget`` seconds, and send the reply."""
+        exhausted = (
+            f"the host took more than {self._host_timeout:g} "
+            "seconds in all to answer this code's requests."
+        )
+        if self._on_request is None:
+            answer = Reply(id=request.id, error="this session cannot reach the host.")
+        elif budget <= 0:
+            # Spent already, so the handler never starts a query.
+            answer = Reply(id=request.id, error=exhausted)
+        else:
+            limit = asyncio.timeout(budget)
+            try:
+                async with limit:
+                    value = await self._on_request(request.method, request.arguments)
+                answer = Reply(id=request.id, value=value)
+            except Exception as exc:  # noqa: BLE001 - the call reports it
+                if isinstance(exc, TimeoutError) and limit.expired():
+                    message = exhausted
+                else:
+                    message = str(exc) or type(exc).__name__
+                answer = Reply(id=request.id, error=message)
         try:
-            reply = await asyncio.wait_for(
-                _protocol.read_message(session.stdout), self._call_timeout
+            await self._send(session, answer)
+        except _protocol.ProtocolError as exc:
+            await self._send(
+                session,
+                Reply(id=request.id, error=f"the answer could not be sent: {exc}"),
             )
-        except TimeoutError:
-            return await self._escalate(session, call_id)
-        except (_protocol.ProtocolError, _protocol.ChannelError) as exc:
-            await self._shutdown()
-            return _unparseable(exc)
-        return await self._classify(call_id, reply)
+
+    async def _read_past_requests(
+        self, session: WorkerSession, timeout: float
+    ) -> _protocol.Message | None:
+        """The worker's next message that is not a request, within ``timeout``.
+
+        Used while an interrupt is pending: a request sent before the
+        interrupt is left unanswered, because the interrupt ends the wait
+        for its reply, and a late reply would be read as the next call.
+        """
+
+        async def read() -> _protocol.Message | None:
+            while True:
+                message = await _protocol.read_message(session.stdout)
+                if not isinstance(message, Request):
+                    return message
+
+        return await asyncio.wait_for(read(), timeout)
 
     async def _classify(
         self, call_id: str, reply: _protocol.Message | None
@@ -346,9 +436,7 @@ class Worker:
         """
         session.interrupt()
         try:
-            reply = await asyncio.wait_for(
-                _protocol.read_message(session.stdout), self._interrupt_grace
-            )
+            reply = await self._read_past_requests(session, self._interrupt_grace)
         except (TimeoutError, _protocol.ProtocolError, _protocol.ChannelError):
             return False
         return isinstance(reply, (Result, Error)) and reply.id == message_id
@@ -367,9 +455,7 @@ class Worker:
         """
         session.interrupt()
         try:
-            reply = await asyncio.wait_for(
-                _protocol.read_message(session.stdout), self._interrupt_grace
-            )
+            reply = await self._read_past_requests(session, self._interrupt_grace)
         except TimeoutError:
             await self._shutdown()
             return Failure(
@@ -389,7 +475,8 @@ class Worker:
         return Failure(
             message=f"the code was interrupted after exceeding the "
             f"{self._call_timeout:g}-second time limit. The session and its "
-            "variables remain available."
+            "variables remain available.",
+            kept_session=True,
         )
 
     async def _ensure(self) -> WorkerSession:

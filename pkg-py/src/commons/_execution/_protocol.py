@@ -50,6 +50,8 @@ __all__ = [
     "Plot",
     "ProtocolError",
     "Ready",
+    "Reply",
+    "Request",
     "Result",
     "Segment",
     "Text",
@@ -257,7 +259,33 @@ class Error:
     output: tuple[Segment, ...] = ()
 
 
-Message = Ready | Call | Result | Error
+@dataclass(frozen=True, kw_only=True)
+class Request:
+    """Sent by the worker mid-call: asks the driver to run ``method`` on the host.
+
+    The call that sent it waits for the matching ``Reply`` before it goes
+    on. Both fields come from model-written code, so the driver treats them
+    as untrusted input to the method it names.
+    """
+
+    id: str
+    method: str
+    arguments: Any = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Reply:
+    """Sent by the driver to answer a ``Request``: a value, or an error message.
+
+    An empty ``error`` means the request succeeded and ``value`` is its answer.
+    """
+
+    id: str
+    value: Any = None
+    error: str = ""
+
+
+Message = Ready | Call | Result | Error | Request | Reply
 
 
 def encode_value(value: Any) -> dict[str, Any]:
@@ -463,20 +491,43 @@ def _deduplicated_columns(frame: Any) -> Any:
 
     Arrow accepts duplicate field names; only ``Table.from_pandas`` refuses
     them, and the output of ``pd.concat(axis=1)`` is too common to lose over
-    it.
+    it. Names are compared as the text Arrow gives each field, and a renamed
+    frame keeps that text, so labels such as ``NaN`` and ``"nan"`` that
+    Arrow writes alike stay apart.
     """
-    columns = list(frame.columns)
-    if len(set(columns)) == len(columns):
+    names = [_field_name(name) for name in frame.columns]
+    if len(set(names)) == len(names) and not frame.columns.duplicated().any():
         return frame
-    seen: dict[Any, int] = {}
+    # A new name must also miss every name the frame already has, or
+    # `a`, `a`, `a.1` would still hold two `a.1`.
+    taken = set(names)
+    seen: dict[str, int] = {}
     deduplicated = []
-    for name in columns:
-        count = seen.get(name, 0)
-        seen[name] = count + 1
-        deduplicated.append(name if count == 0 else f"{name}.{count}")
+    for name in names:
+        if name not in seen:
+            seen[name] = 0
+            deduplicated.append(name)
+            continue
+        count = seen[name]
+        while f"{name}.{count + 1}" in taken:
+            count += 1
+        count += 1
+        seen[name] = count
+        taken.add(f"{name}.{count}")
+        deduplicated.append(f"{name}.{count}")
     frame = frame.copy()
     frame.columns = deduplicated
     return frame
+
+
+def _field_name(label: Any) -> str:
+    """The field name Arrow gives a pandas column label, or its text."""
+    try:
+        from pyarrow.pandas_compat import _column_name_to_strings
+
+        return str(_column_name_to_strings(label))
+    except Exception:  # noqa: BLE001 - a label Arrow cannot name is renamed to its text
+        return str(label)
 
 
 # Annotated `Any` rather than `dict`, because the argument arrives off the
@@ -788,7 +839,6 @@ def _vector(buf: bytes, loc: int) -> tuple[int, int]:
     return start + 4, _u32(buf, start)
 
 
-
 def _read_int(buf: bytes, off: int, size: int, signed: bool = False) -> int:
     """The little-endian integer of ``size`` bytes at ``off``, refusing a short buffer."""
     if off < 0 or off + size > len(buf):
@@ -953,6 +1003,27 @@ def _message_body(message: Message) -> dict[str, Any]:
                 "traceback": message.traceback,
                 "output": [_segment_body(segment) for segment in message.output],
             }
+        case Request():
+            return {
+                "type": "request",
+                "id": message.id,
+                "method": message.method,
+                "arguments": encode_value(message.arguments),
+            }
+        case Reply():
+            value = encode_value(message.value)
+            if value.get("encoding") == "repr":
+                # The call would take the text for the answer itself.
+                raise ProtocolError(
+                    "the answer is too large to send whole, or is not a value "
+                    "the session can receive"
+                )
+            return {
+                "type": "reply",
+                "id": message.id,
+                "value": value,
+                "error": message.error,
+            }
         case _:
             raise ProtocolError(
                 f"not a message this protocol defines: {type(message).__name__}"
@@ -988,6 +1059,8 @@ def _shrink_text(message: Message) -> Message:
                 traceback=_clip(message.traceback),
                 output=_clip_output(message.output),
             )
+        case Reply():
+            return replace(message, error=_clip(message.error))
         case _:
             return message
 
@@ -1050,8 +1123,10 @@ def _shrink_values(message: Message) -> Message:
     than an unsent one.
     """
     match message:
-        case Result():
+        case Result() | Reply():
             return replace(message, value=_as_opaque(message.value))
+        case Request():
+            return replace(message, arguments=_as_opaque(message.arguments))
         case Call():
             return replace(
                 message,
@@ -1128,6 +1203,26 @@ def decode_message(line: bytes | str, *, max_frame_bytes: int = FRAME_BYTES_LIMI
                 message=_required_text(body, "message", "error"),
                 traceback=_optional_text(body, "traceback", "error"),
                 output=_decode_output(body, "error"),
+            )
+        case "request":
+            _refuse_unknown_fields(
+                body, "request", {"type", "id", "method", "arguments"}
+            )
+            return Request(
+                id=_required_text(body, "id", "request"),
+                method=_required_text(body, "method", "request"),
+                arguments=decode_value(
+                    body.get("arguments"), max_frame_bytes=max_frame_bytes
+                )
+                if "arguments" in body
+                else None,
+            )
+        case "reply":
+            _refuse_unknown_fields(body, "reply", {"type", "id", "value", "error"})
+            return Reply(
+                id=_required_text(body, "id", "reply"),
+                value=_decode_result_value(body, max_frame_bytes),
+                error=_optional_text(body, "error", "reply"),
             )
         case _:
             raise ProtocolError(f"unknown message type: {kind!r}")

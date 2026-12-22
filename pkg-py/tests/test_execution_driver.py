@@ -22,7 +22,15 @@ from pydantic import Field
 from commons import measure, semantic_layer
 from commons._execution._backend import WORKER_SCRIPT, LocalBackend, LocalSession
 from commons._execution._driver import Failure, Worker
-from commons._execution._protocol import Error, Ready, Result, Text, encode_message
+from commons._execution._protocol import (
+    STREAM_LIMIT,
+    Error,
+    Ready,
+    Reply,
+    Result,
+    Text,
+    encode_message,
+)
 from commons._execution._sandbox import protection_mode
 from commons._handles import HandleStore
 from commons._measures import Injected
@@ -230,6 +238,7 @@ async def test_a_timeout_interrupts_the_call_and_keeps_the_session():
         assert isinstance(reply, Failure)
         assert "interrupted" in reply.message
         assert "remain available" in reply.message
+        assert reply.kept_session
         # The interrupt left the session and its variables alive.
         reply = await worker.run("x")
         assert isinstance(reply, Result)
@@ -278,6 +287,7 @@ async def test_a_worker_that_ignores_the_interrupt_is_restarted():
         assert isinstance(reply, Failure)
         assert "did not respond" in reply.message
         assert "restarted" in reply.message
+        assert not reply.kept_session
         # The restart reset the session: x is gone.
         reply = await worker.run("x")
         assert isinstance(reply, Error)
@@ -359,7 +369,8 @@ async def test_a_child_ignoring_sigterm_does_not_outlive_the_close():
 
 
 @pytest.mark.skipif(
-    sys.platform != "darwin" and not hasattr(os, "waitid"), reason="needs os.waitid or the macOS process table"
+    sys.platform != "darwin" and not hasattr(os, "waitid"),
+    reason="needs os.waitid or the macOS process table",
 )
 async def test_a_worker_that_stops_itself_is_killed_and_reported_as_a_crash():
     async with make_worker(call_timeout=30) as worker:
@@ -1125,7 +1136,240 @@ async def test_handles_too_large_for_one_message_all_reach_the_worker(monkeypatc
     store.register(frame.copy())
     async with make_worker() as worker:
         # A shrunk handle keeps its type's name, so a value is compared.
-        reply = await worker.run("int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store)
+        reply = await worker.run(
+            "int(r1['x'].iloc[-1]), int(r2['x'].iloc[-1])", handles=store
+        )
         assert isinstance(reply, Result)
         last = int(frame["x"].iloc[-1])
         assert list(reply.value) == [last, last]
+
+
+async def test_a_call_can_ask_the_host_and_use_its_answer():
+    # A document's `commons` reaches the host through these requests, and the
+    # data sources never enter the session.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append((method, arguments))
+        return pd.DataFrame({"region": ["EMEA"], "n": [3]})
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run(
+            "t = _host_request('metrics', {'metrics': 'n'})\nint(t['n'][0])"
+        )
+        assert isinstance(reply, Result), reply
+        assert reply.value == 3
+        assert asked == [("metrics", {"metrics": "n"})]
+
+
+async def test_a_host_error_is_raised_in_the_call_and_the_session_survives():
+    async def answer(method, arguments):
+        raise ValueError("no measure named 'x'")
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("y = 7")
+        reply = await worker.run("_host_request('measure', {})")
+        assert isinstance(reply, Error)
+        assert "no measure named 'x'" in reply.message
+        after = await worker.run("y")
+        assert isinstance(after, Result)
+        assert after.value == 7
+
+
+async def test_a_session_without_a_host_handler_is_told_so():
+    # run_python's session has no handler, so code that finds the helper gets
+    # an error rather than a restart.
+    async with make_worker() as worker:
+        reply = await worker.run("_host_request('run_sql', {'query': 'SELECT 1'})")
+        assert isinstance(reply, Error)
+        assert "cannot reach the host" in reply.message
+        assert not worker.take_restart()
+
+
+async def test_only_the_calls_own_thread_can_ask_the_host():
+    # A thread the code starts would read the channel alongside the main
+    # loop, during the call or after it, and take the lines meant for it.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append(method)
+        return 1
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run(
+            "import threading\n"
+            "errors = []\n"
+            "def ask():\n"
+            "    try:\n"
+            "        _host_request('measure', {})\n"
+            "    except RuntimeError as exc:\n"
+            "        errors.append(str(exc))\n"
+            "t = threading.Thread(target=ask)\n"
+            "t.start()\n"
+            "t.join()\n"
+            "errors"
+        )
+        assert isinstance(reply, Result), reply
+        assert len(reply.value) == 1
+        assert "main thread" in reply.value[0]
+        after = await worker.run("_host_request('measure', {}) + 1")
+        assert isinstance(after, Result), after
+        assert after.value == 2
+        assert asked == ["measure"]
+
+
+async def test_the_time_limit_does_not_count_the_hosts_answer():
+    async def answer(method, arguments):
+        await asyncio.sleep(1.5)
+        return 1
+
+    async with make_worker(on_request=answer, call_timeout=1) as worker:
+        reply = await worker.run("_host_request('measure', {}) + 1")
+        assert isinstance(reply, Result), reply
+        assert reply.value == 2
+
+
+async def test_cancelling_a_call_waiting_on_the_host_keeps_the_session():
+    started = asyncio.Event()
+
+    async def answer(method, arguments):
+        started.set()
+        await asyncio.sleep(30)
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("x = 5")
+        call = asyncio.ensure_future(worker.run("_host_request('measure', {})"))
+        await asyncio.wait_for(started.wait(), 5)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        reply = await worker.run("x")
+        assert isinstance(reply, Result)
+        assert reply.value == 5
+        assert not worker.take_restart()
+
+
+async def test_repeated_requests_do_not_extend_the_time_limit():
+    async with make_worker(call_timeout=1) as worker:
+        reply = await worker.run(
+            "while True:\n"
+            "    try:\n"
+            "        _host_request('measure', {})\n"
+            "    except RuntimeError:\n"
+            "        pass"
+        )
+        assert isinstance(reply, Failure)
+        assert "time limit" in reply.message
+
+
+async def test_the_hosts_answers_to_one_call_share_a_time_limit():
+    # Slow queries must not hold the call, and the document, without end,
+    # and each one fits the limit only together with the others.
+    async def answer(method, arguments):
+        await asyncio.sleep(0.7)
+        return 1
+
+    async with make_worker(on_request=answer, host_timeout=1) as worker:
+        await worker.run("x = 5")
+        reply = await worker.run(
+            "first = _host_request('run_sql', {})\n_host_request('run_sql', {})"
+        )
+        assert isinstance(reply, Error)
+        assert "more than 1 seconds in all" in reply.message
+        first = await worker.run("first")
+        assert isinstance(first, Result)
+        assert first.value == 1
+        after = await worker.run("x")
+        assert isinstance(after, Result)
+        assert after.value == 5
+
+
+async def test_an_answer_too_large_to_send_is_the_calls_error():
+    # The session must stay in step when the host's answer cannot cross.
+    async def answer(method, arguments):
+        return "x" * (2 * STREAM_LIMIT)
+
+    async with make_worker(on_request=answer) as worker:
+        await worker.run("x = 5")
+        reply = await worker.run("_host_request('measure', {})")
+        assert isinstance(reply, Error), reply
+        assert "could not be sent" in reply.message
+        after = await worker.run("x")
+        assert isinstance(after, Result)
+        assert after.value == 5
+
+
+async def test_a_handlers_own_timeout_is_its_error():
+    # Only the driver's limit is reported as the host taking too long.
+    async def answer(method, arguments):
+        raise TimeoutError("the warehouse timed out")
+
+    async with make_worker(on_request=answer) as worker:
+        reply = await worker.run("_host_request('run_sql', {})")
+        assert isinstance(reply, Error)
+        assert "the warehouse timed out" in reply.message
+        assert "in all" not in reply.message
+
+
+def test_a_reply_to_an_abandoned_request_is_skipped(monkeypatch):
+    # An interrupt can leave the host's reply to an earlier request on the
+    # channel; the next request must read its own.
+    import io
+    import itertools
+
+    from commons._execution._runtime import _worker
+
+    lines = encode_message(Reply(id="r4", value="stale")) + encode_message(
+        Reply(id="r5", value="fresh")
+    )
+    monkeypatch.setattr(_worker, "_calls", io.BytesIO(lines))
+    monkeypatch.setattr(_worker, "_request_ids", itertools.count(5))
+    monkeypatch.setattr(_worker, "_send", lambda message: None)
+    monkeypatch.setattr(_worker, "_in_call", True)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid())
+    assert _worker._host_request("measure", {}) == "fresh"
+
+
+def test_a_request_between_calls_or_from_a_forked_child_never_reaches_the_channel(
+    monkeypatch,
+):
+    # Code such as a finalizer can run on the main thread between calls, and
+    # a forked child shares the channel. Either would read lines meant for
+    # the worker's main loop.
+    import io
+
+    from commons._execution._runtime import _worker
+
+    sent = []
+    monkeypatch.setattr(_worker, "_calls", io.BytesIO(b""))
+    monkeypatch.setattr(_worker, "_send", sent.append)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid())
+    monkeypatch.setattr(_worker, "_in_call", False)
+    with pytest.raises(RuntimeError, match="code a call runs"):
+        _worker._host_request("measure", {})
+    monkeypatch.setattr(_worker, "_in_call", True)
+    monkeypatch.setattr(_worker, "_channel_pid", os.getpid() + 1)
+    with pytest.raises(RuntimeError, match="cannot be reached"):
+        _worker._host_request("measure", {})
+    assert sent == []
+
+
+async def test_a_request_after_the_host_limit_is_spent_never_reaches_the_host():
+    # The handler would start a query nobody is left to wait for.
+    asked = []
+
+    async def answer(method, arguments):
+        asked.append(method)
+        await asyncio.sleep(0.6)
+        return 1
+
+    async with make_worker(on_request=answer, host_timeout=0.5) as worker:
+        reply = await worker.run(
+            "for _ in range(2):\n"
+            "    try:\n"
+            "        _host_request('run_sql', {})\n"
+            "    except RuntimeError:\n"
+            "        pass"
+        )
+        assert isinstance(reply, Result), reply
+        assert asked == ["run_sql"]

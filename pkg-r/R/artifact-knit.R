@@ -76,14 +76,24 @@ artifact_run_update <- function(run, source, complete = FALSE) {
   body <- split_artifact_source(source)$body
   pieces <- segment_artifact_body(body, complete = complete)
   units <- artifact_units(pieces)
+  # A changed unit runs again, and so does every unit after it, since they
+  # may read what it defined.
+  changed <- FALSE
   for (i in seq_along(units)) {
     if (i > run$queued) {
       run$units[[i]] <- c(units[[i]], list(status = "pending"))
       run$queued <- i
       artifact_run_queue(run, i)
-    } else if (!identical(run$units[[i]]$text, units[[i]]$text)) {
+    } else if (changed || !identical(run$units[[i]]$text, units[[i]]$text)) {
+      changed <- TRUE
       run$units[[i]] <- c(units[[i]], list(status = "pending"))
       artifact_run_queue(run, i)
+    }
+  }
+  if (complete) {
+    ordinal <- artifact_unclosed_cell(pieces)
+    run$unclosed <- if (!is.null(ordinal)) {
+      sprintf("Cell %d has no closing fence, so it did not run.", ordinal)
     }
   }
   run$pieces <- segment_with_units(pieces, units)
@@ -177,14 +187,19 @@ artifact_run_queue <- function(run, i) {
     if (run$cancelled || !identical(run$units[[i]]$status, "pending")) {
       return(NULL)
     }
+    unit <- run$units[[i]]
     ran <- promises::then(promises::promise_resolve(NULL), function(...) {
-      artifact_run_unit(run, run$units[[i]])
+      artifact_run_unit(run, unit)
     })
     ran <- promises::catch(ran, function(err) {
       artifact_run_close(run)
       artifact_unit_failure(conditionMessage(err))
     })
     promises::then(ran, function(result) {
+      # A unit edited while it ran is queued again with its new text.
+      if (!identical(run$units[[i]]$text, unit$text)) {
+        return(NULL)
+      }
       run$units[[i]] <- c(
         run$units[[i]][c("kind", "text", "engine", "label", "ordinal")],
         result
@@ -310,7 +325,7 @@ worker_runtime_call <- function(worker, name, args) {
 
 artifact_run_errors <- function(run) {
   failed <- Filter(function(u) identical(u$status, "error"), run$units)
-  vapply(
+  errors <- vapply(
     failed,
     function(u) {
       where <- if (u$kind == "cell") {
@@ -326,6 +341,18 @@ artifact_run_errors <- function(run) {
     },
     character(1)
   )
+  c(errors, run$unclosed)
+}
+
+# The ordinal of the cell a finished document never closed, if any.
+artifact_unclosed_cell <- function(pieces) {
+  cells <- Filter(function(piece) piece$kind == "cell", pieces)
+  for (k in seq_along(cells)) {
+    if (!isTRUE(cells[[k]]$complete)) {
+      return(k)
+    }
+  }
+  NULL
 }
 
 artifact_run_status <- function(run, status, error = NULL) {
@@ -377,6 +404,9 @@ artifact_piece_html <- function(run, piece) {
   if (piece$kind == "cell") {
     unit <- if (!is.null(piece[["unit"]])) run$units[[piece[["unit"]]]]
     if (is.null(unit)) {
+      if (!is.null(run$unclosed)) {
+        return(artifact_error_html(run$unclosed))
+      }
       return(artifact_pending_html("Writing code\u2026"))
     }
     if (identical(unit$status, "pending")) {
@@ -450,12 +480,14 @@ segment_artifact_body <- function(body, complete = TRUE) {
       i <- j + 1L
       next
     }
-    if (grepl("^(`{3,}|~{3,})", line)) {
-      fence <- if (is.null(fence)) "open" else NULL
-    } else if (is.null(fence) && grepl("^:{3,}[ \t]*\\S", line)) {
-      divs <- divs + 1L
-    } else if (is.null(fence) && grepl("^:{3,}[ \t]*$", line)) {
-      divs <- max(0L, divs - 1L)
+    before <- fence
+    fence <- fence_after(line, fence)
+    if (is.null(before) && is.null(fence)) {
+      if (grepl("^:{3,}[ \t]*\\S", line)) {
+        divs <- divs + 1L
+      } else if (grepl("^:{3,}[ \t]*$", line)) {
+        divs <- max(0L, divs - 1L)
+      }
     }
     if (!nzchar(trimws(line)) && is.null(fence) && divs == 0L) {
       flush(line_done(i))
@@ -475,6 +507,62 @@ cell_label <- function(header, lines) {
   }
   option <- grep("^#\\|[ \t]*label:", lines, value = TRUE)
   if (length(option)) trimws(sub("^#\\|[ \t]*label:", "", option[[1]])) else NULL
+}
+
+# The fence open after `line`, given `fence`, the one open before it. A fence
+# closes only on the same character, at least as long as the run that opened
+# it, with nothing after it.
+fence_after <- function(line, fence) {
+  match <- regmatches(line, regexec("^ {0,3}(`{3,}|~{3,})(.*)$", line, perl = TRUE))[[1]]
+  if (!length(match)) {
+    return(fence)
+  }
+  run <- match[[2]]
+  rest <- match[[3]]
+  if (is.null(fence)) {
+    return(if (startsWith(run, "`") && grepl("`", rest, fixed = TRUE)) NULL else run)
+  }
+  same <- substr(run, 1L, 1L) == substr(fence, 1L, 1L)
+  if (same && nchar(run) >= nchar(fence) && !nzchar(trimws(rest))) NULL else fence
+}
+
+# Whether each line is part of fenced code, its fences included.
+fenced_lines <- function(lines) {
+  out <- logical(length(lines))
+  fence <- NULL
+  for (i in seq_along(lines)) {
+    before <- fence
+    fence <- fence_after(lines[[i]], fence)
+    out[[i]] <- !is.null(before) || !is.null(fence)
+  }
+  out
+}
+
+# The inline expressions in prose `text` outside fenced code, shaped as
+# `gregexpr()` returns them. Each run of lines outside a fence is searched on
+# its own, so an expression can neither start in fenced code nor reach into it.
+inline_matches <- function(text) {
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  starts <- cumsum(c(1L, nchar(lines) + 1L))[seq_along(lines)]
+  ends <- starts + nchar(lines) - 1L
+  runs <- rle(fenced_lines(lines))
+  last <- cumsum(runs$lengths)
+  first <- last - runs$lengths + 1L
+  at <- integer()
+  len <- integer()
+  for (k in which(!runs$values)) {
+    from <- starts[[first[[k]]]]
+    region <- substr(text, from, ends[[last[[k]]]])
+    found <- gregexpr(INLINE_PATTERN, region, perl = TRUE)[[1]]
+    if (found[[1]] != -1L) {
+      at <- c(at, as.integer(found) + from - 1L)
+      len <- c(len, attr(found, "match.length"))
+    }
+  }
+  if (!length(at)) {
+    return(structure(-1L, match.length = -1L))
+  }
+  structure(at, match.length = len)
 }
 
 # Units run in document order, so the sequence stops at the first cell that
@@ -498,7 +586,12 @@ artifact_units <- function(pieces) {
         piece = p
       )
     } else {
-      found <- regmatches(piece$text, gregexpr(INLINE_PATTERN, piece$text, perl = TRUE))[[1]]
+      matches <- inline_matches(piece$text)
+      found <- if (matches[[1]] == -1L) {
+        character()
+      } else {
+        substring(piece$text, matches, matches + attr(matches, "match.length") - 1L)
+      }
       for (match in found) {
         units[[length(units) + 1L]] <- list(
           kind = "inline",
@@ -526,7 +619,7 @@ segment_with_units <- function(pieces, units) {
   }
   for (p in seq_along(pieces)) {
     if (pieces[[p]]$kind == "prose") {
-      pieces[[p]]$matches <- gregexpr(INLINE_PATTERN, pieces[[p]]$text, perl = TRUE)[[1]]
+      pieces[[p]]$matches <- inline_matches(pieces[[p]]$text)
     }
   }
   pieces
@@ -553,8 +646,9 @@ substitute_inline <- function(text, matches, values) {
 # between HTML blocks separated by blank lines is still parsed.
 convert_divs <- function(text) {
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
-  open <- grepl("^:{3,}[ \t]*\\S", lines)
-  close <- grepl("^:{3,}[ \t]*$", lines)
+  in_fence <- fenced_lines(lines)
+  open <- !in_fence & grepl("^:{3,}[ \t]*\\S", lines)
+  close <- !in_fence & grepl("^:{3,}[ \t]*$", lines)
   lines[open] <- vapply(lines[open], div_open_html, character(1))
   lines[close] <- "\n</div>\n"
   paste(lines, collapse = "\n")
@@ -578,14 +672,38 @@ div_open_html <- function(line) {
 
 markdown_fragment_html <- function(markdown) {
   html <- commonmark::markdown_html(markdown, extensions = TRUE, footnotes = TRUE)
-  strip_navigation_tags(html)
+  # Filtered again after stripping, so removing a tag cannot join the text
+  # around it into a tag commonmark's own filter passed.
+  filter_raw_tags(strip_navigation_tags(html))
 }
 
 # A <meta> refresh, <base>, or <form> can send a reader's browser, and the
 # document's data, elsewhere, and a saved report.html has no drawer to strip
-# them. Removing only the tags leaves a form's contents in place.
+# them. Removing only the tags leaves a form's contents in place. Removal
+# repeats until nothing matches, so a tag split by another tag cannot rejoin
+# into a working one, and a tag with no closing `>` counts, since the next
+# piece's markup would close it.
 strip_navigation_tags <- function(html) {
-  gsub("</?(meta|base|form)\\b[^>]*>", "", html, perl = TRUE, ignore.case = TRUE)
+  repeat {
+    stripped <- gsub("</?(meta|base|form)\\b[^>]*(?:>|\\z)", "", html, perl = TRUE, ignore.case = TRUE)
+    if (identical(stripped, html)) {
+      return(html)
+    }
+    html <- stripped
+  }
+}
+
+# The raw HTML tags GitHub Flavored Markdown escapes: they run code, restyle
+# the page, or swallow everything after them. commonmark escapes them in each
+# piece; this catches one left open at the end of a piece.
+filter_raw_tags <- function(html) {
+  gsub(
+    "<(/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\\s/>]|\\z))",
+    "&lt;\\1",
+    html,
+    perl = TRUE,
+    ignore.case = TRUE
+  )
 }
 
 # Cells with nothing between them share one fold: a piece's leading fold
@@ -659,7 +777,9 @@ artifact_document_html <- function(title, pieces) {
     "base-uri 'none'\"><title>",
     html_escape(title),
     "</title><style>\n", css, "\n</style></head><body><main>\n",
-    paste(pieces, collapse = "\n"),
+    # Stripping first, so removing a tag cannot join the pieces around it
+    # into a tag the filter would have escaped.
+    filter_raw_tags(strip_navigation_tags(paste(pieces, collapse = "\n"))),
     "\n</main></body></html>\n"
   )
 }

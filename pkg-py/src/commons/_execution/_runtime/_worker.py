@@ -24,10 +24,12 @@ code never runs before then.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import signal
 import sys
+import threading
 import warnings
 
 # The channel takeover runs before the sandbox, which needs the protocol fds
@@ -173,10 +175,68 @@ def _send(message: _protocol.Message) -> None:
 # there would lose the reply or the session.
 _in_call = False
 
+# Whether a request to the driver is being written. An interrupt then waits
+# until the line is out, because half a line would poison the channel.
+_sending = False
+_interrupt_pending = False
+
+# The protocol channel's read side, opened once ``main`` starts, and the
+# process that opened it. A child the code forks shares the channel too.
+_calls = None
+_channel_pid = None
+
+_request_ids = itertools.count(1)
+
 
 def _on_interrupt(signum: int, frame: object) -> None:
-    if _in_call:
+    global _interrupt_pending
+    if _sending:
+        _interrupt_pending = True
+    elif _in_call:
         raise KeyboardInterrupt
+
+
+def _host_request(method, arguments=None):
+    """Ask the driver to run ``method`` on the host, and return its answer.
+
+    Seeded into the session under this name. The call that asks
+    waits here for the driver's reply. The driver sends only replies while
+    a call is in flight, and a reply to an earlier request, which an
+    interrupt abandoned, is skipped.
+
+    Only the code a call runs may ask, on the worker's main thread: any
+    other reader of the channel would take lines meant for the main loop.
+    """
+    global _sending, _interrupt_pending
+    if _calls is None or os.getpid() != _channel_pid:
+        raise RuntimeError("the host cannot be reached")
+    if not _in_call or threading.current_thread() is not threading.main_thread():
+        raise RuntimeError(
+            "the host can be reached only from the code a call runs, on its main thread"
+        )
+    request_id = f"r{next(_request_ids)}"
+    message = _protocol.Request(id=request_id, method=str(method), arguments=arguments)
+    _sending, _interrupt_pending = True, False
+    try:
+        _send(message)
+    finally:
+        _sending = False
+    if _interrupt_pending and _in_call:
+        _interrupt_pending = False
+        raise KeyboardInterrupt
+    while True:
+        line = _calls.readline()
+        if not line:
+            raise RuntimeError("the host closed the channel")
+        reply = _protocol.decode_message(line)
+        if not isinstance(reply, _protocol.Reply):
+            raise RuntimeError("the host sent something other than a reply")  # noqa: TRY004
+        if reply.id == request_id:
+            break
+        # Any other reply answers a request an interrupt abandoned.
+    if reply.error:
+        raise RuntimeError(reply.error)
+    return reply.value
 
 
 # Seeded into the session namespace at startup. Harvested measure sources
@@ -416,12 +476,14 @@ def main() -> None:
     # The namespace is the session: the same mapping on every call, so a
     # name one call binds is visible to the next. It is seeded before the
     # ready announcement, while a failure can still reach fd 2.
-    namespace: dict = {"__name__": "__main__"}
+    namespace: dict = {"__name__": "__main__", "_host_request": _host_request}
     exec(compile(_DEFINE_SOURCE, "<worker>", "exec"), namespace)  # noqa: S102
     _send(_protocol.Ready())
     _silence_stderr()
 
-    calls = os.fdopen(_PROTOCOL_IN, "rb")
+    global _calls, _channel_pid
+    calls = _calls = os.fdopen(_PROTOCOL_IN, "rb")
+    _channel_pid = os.getpid()
     while True:
         line = calls.readline()
         if not line:
@@ -438,6 +500,9 @@ def main() -> None:
             if call_id is not None:
                 message = f"the call could not be decoded: {error}"
                 _send(_protocol.Error(id=call_id, message=message))
+            continue
+        if isinstance(message, _protocol.Reply):
+            # A late answer to a request an interrupt abandoned.
             continue
         if not isinstance(message, _protocol.Call):
             # The driver only ever sends calls; anything else means the two
