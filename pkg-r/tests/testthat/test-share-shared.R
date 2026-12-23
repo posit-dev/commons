@@ -114,7 +114,7 @@ test_that("a shared output's page follows the shared fixture", {
     write_output_bundle(list(kind = "table", title = "Orders", html = case$markup), dir)
     page <- strsplit(read_utf8(file.path(dir, "index.html")), "</head>", fixed = TRUE)[[1]]
     for (text in case$head) {
-      expect_match(page[1], text, fixed = TRUE, label = case$name)
+      expect_match(paste0(page[1], "</head>"), text, fixed = TRUE, label = case$name)
     }
     for (text in case$body) {
       expect_match(page[2], text, fixed = TRUE, label = case$name)

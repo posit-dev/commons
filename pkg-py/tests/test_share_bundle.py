@@ -46,10 +46,11 @@ def test_a_shared_plot_or_table_folds_its_code_above_the_footer(tmp_path: Path) 
 
     page = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert "<h1>Orders &lt;by&gt; region</h1>" in page
-    code = page.index('class="commons-share-code"')
-    assert page.index("<table>") < code < page.index('class="commons-share-footer"')
-    assert '<a href="https://connect.example.com/sales/"' in page[code:]
-    assert "SELECT 1 &lt; 2" in page
+    fold = page.index('class="commons-share-code"')
+    footer = page.index('class="commons-share-footer"')
+    assert page.index("<table>") < fold < footer
+    assert '<a href="https://connect.example.com/sales/"' in page[fold:footer]
+    assert "SELECT 1 &lt; 2" in page[fold:footer]
 
 
 def test_a_shared_great_tables_table_keeps_its_styling(tmp_path: Path) -> None:
