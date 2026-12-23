@@ -51,8 +51,12 @@ _MONTHS = (
     "December",
 )
 
-# Ends where a browser ends the element, at the first closing tag.
-_STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.IGNORECASE | re.DOTALL)
+# A browser ends the element at the first `</style` before a space, `/`, or `>`,
+# so the CSS captured here can't close the element it is written into.
+_STYLE = re.compile(
+    r"""<style(?:\s+type=["']text/css["'])?\s*>(.*?)</style(?=[\s/>])[^>]*>""",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def share_title(title: str) -> str:
@@ -170,7 +174,7 @@ def write_output_bundle(
         ],
         directory / "index.html",
         # A styled table's stylesheet, which the page's body would show as text.
-        styles="".join(_STYLE.findall(markup)),
+        styles="".join(f"<style>{css}</style>" for css in _STYLE.findall(markup)),
     )
     write_static_manifest(directory)
 

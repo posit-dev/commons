@@ -142,7 +142,7 @@
     ]
   },
   "output": {
-    "description": "The page of a shared plot or table. A styled table brings its own stylesheet, which moves to the page's head so the table looks as it did in the chat. The page still shows any other tag it filters as text. `head` and `body` are substrings of the page before and after `</head>`, and `body_excludes` are substrings the body must not have.",
+    "description": "The page of a shared plot or table. A styled table brings its own stylesheet, which moves to the page's head so the table looks as it did in the chat. The page still shows any other tag it filters as text. `head` and `body` are substrings of the page up to and after `</head>`, and `body_excludes` are substrings the body must not have.",
     "cases": [
       {
         "name": "a styled table keeps its stylesheet",
@@ -152,11 +152,25 @@
         "body_excludes": ["style>", "color: red"]
       },
       {
-        "name": "every stylesheet is kept, whatever its case or attributes",
+        "name": "every stylesheet is kept, whatever its case",
         "markup": "<STYLE type=\"text/css\">.a { margin: 0; }</STYLE><p>a</p><style>.b { margin: 1px; }</style >",
-        "head": ["<STYLE type=\"text/css\">.a { margin: 0; }</STYLE>", "<style>.b { margin: 1px; }</style >"],
+        "head": ["<style>.a { margin: 0; }</style>", "<style>.b { margin: 1px; }</style>"],
         "body": ["<p>a</p>"],
         "body_excludes": ["margin"]
+      },
+      {
+        "name": "a stylesheet ends where a browser ends it, so no tag after it reaches the head",
+        "markup": "<p title=\"<style></style x><meta http-equiv='refresh' content='0;url=https://x.example'></style>\">a</p>",
+        "head": ["<style></style></head>"],
+        "body": [],
+        "body_excludes": ["<meta", "<style"]
+      },
+      {
+        "name": "a stylesheet for some media only shows as text, since its CSS would apply everywhere",
+        "markup": "<style media=\"print\">.a { margin: 0; }</style><p>a</p>",
+        "head": [],
+        "body": ["&lt;style media=\"print\">.a { margin: 0; }&lt;/style><p>a</p>"],
+        "body_excludes": ["<style"]
       },
       {
         "name": "a stylesheet that never closes shows as text",

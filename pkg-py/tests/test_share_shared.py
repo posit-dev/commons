@@ -104,9 +104,9 @@ def test_a_shared_outputs_page_follows_the_shared_fixture(tmp_path: Path) -> Non
             tmp_path, kind="table", title="Orders", markup=case["markup"], code=None
         )
         page = (tmp_path / "index.html").read_text(encoding="utf-8")
-        head, body = page.split("</head>")
+        head, end, body = page.partition("</head>")
         for text in case["head"]:
-            assert text in head, case["name"]
+            assert text in head + end, case["name"]
         for text in case["body"]:
             assert text in body, case["name"]
         for text in case["body_excludes"]:
