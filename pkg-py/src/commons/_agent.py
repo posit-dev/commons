@@ -125,8 +125,10 @@ class Agent(Chat[Any, Any]):
     session. In `stream_async()` a document knits as it streams, and when it
     runs with errors the model fixes them before the answer ends. `chat()`
     saves each document after the reply and prints where it was written.
-    Each version is a directory holding `report.qmd`, `_quarto.yml`, and the
-    rendered `report.html`.
+    Each version is a directory with `report.qmd`, `_quarto.yml`, and the
+    rendered `report.html`. The directories are temporary: they are deleted
+    when the agent is garbage collected or Python exits, so copy any report
+    you want to keep.
 
     `log` requests trajectory capture with OpenTelemetry (default `False`).
     It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
@@ -345,8 +347,9 @@ class Agent(Chat[Any, Any]):
         A reminder queued with `queue_restore_reminder()` rides this turn,
         and a turn that fails leaves it queued for the next one.
 
-        Documents the reply writes are saved after it, and one that runs
-        with errors gets up to two hidden turns in which the model fixes it.
+        Documents the reply writes are saved after it, in a temporary
+        directory that is deleted with the agent. One that runs with errors
+        gets up to two hidden turns in which the model fixes it.
         """
         was_pending = self._restore_reminder_pending
         inputs = self._prepare_turn_inputs(args)
@@ -476,7 +479,7 @@ class Agent(Chat[Any, Any]):
         text_open = False
         try:
             # chatlas checks the controller only between chunks, so a running
-            # run_python call would otherwise finish before a stop takes effect.
+            # tool call would otherwise finish before a stop takes effect.
             watch = (
                 asyncio.ensure_future(self._stop_tools_when(controller))
                 if controller is not None and self._python is not None
