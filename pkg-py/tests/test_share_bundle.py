@@ -11,6 +11,8 @@ import json
 import tarfile
 from pathlib import Path
 
+import pytest
+
 from commons._share import (
     bundle_archive,
     write_document_bundle,
@@ -51,6 +53,22 @@ def test_a_shared_plot_or_table_folds_its_code_above_the_footer(tmp_path: Path) 
         'rel="noopener">the data agent</a> ran to make this table:'
     ) in page
     assert "SELECT 1 &lt; 2" in page
+
+
+def test_a_shared_great_tables_table_keeps_its_styling(tmp_path: Path) -> None:
+    great_tables = pytest.importorskip("great_tables")
+    pandas = pytest.importorskip("pandas")
+    table = great_tables.GT(pandas.DataFrame({"region": ["EMEA"]}), id="orders")
+
+    write_output_bundle(
+        tmp_path, kind="table", title="Orders", markup=table.as_raw_html(), code=None
+    )
+
+    head, body = (tmp_path / "index.html").read_text("utf-8").split("</head>")
+    assert "#orders .gt_table {" in head
+    assert "EMEA" in body
+    assert "#orders" not in body
+    assert "&lt;style" not in body
 
 
 def test_a_plot_or_table_without_code_has_no_code_fold(tmp_path: Path) -> None:

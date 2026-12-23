@@ -51,6 +51,9 @@ _MONTHS = (
     "December",
 )
 
+# Ends where a browser ends the element, at the first closing tag.
+_STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.IGNORECASE | re.DOTALL)
+
 
 def share_title(title: str) -> str:
     """``title`` as Connect accepts it: 3 to 1024 characters on one line."""
@@ -117,9 +120,11 @@ def share_code_html(kind: str, code: str | None, app_url: str | None = None) -> 
     )
 
 
-def write_static_page(title: str, pieces: Sequence[str], path: Path) -> None:
+def write_static_page(
+    title: str, pieces: Sequence[str], path: Path, styles: str = ""
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(artifact_document_html(title, pieces).encode("utf-8"))
+    path.write_bytes(artifact_document_html(title, pieces, styles).encode("utf-8"))
 
 
 def write_document_page(
@@ -155,11 +160,13 @@ def write_output_bundle(
         title,
         [
             f"<header><h1>{escape(title)}</h1></header>",
-            markup,
+            _STYLE.sub("", markup),
             share_code_html(kind, code, app.get("url")),
             share_footer_html(app),
         ],
         directory / "index.html",
+        # A styled table's stylesheet, which the page's body would show as text.
+        styles="".join(_STYLE.findall(markup)),
     )
     write_static_manifest(directory)
 

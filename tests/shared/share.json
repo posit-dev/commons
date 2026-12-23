@@ -118,6 +118,39 @@
       }
     ]
   },
+  "output": {
+    "description": "The page of a shared plot or table. A styled table brings its own stylesheet, which moves to the page's head so the table looks as it did in the chat. The page still shows any other tag it filters as text. `head` and `body` are substrings of the page before and after `</head>`, and `body_excludes` are substrings the body must not have.",
+    "cases": [
+      {
+        "name": "a styled table keeps its stylesheet",
+        "markup": "<div id=\"t\"><style>\n#t td { color: red; }\n</style><table><tr><td>1</td></tr></table></div>",
+        "head": ["<style>\n#t td { color: red; }\n</style>"],
+        "body": ["<div id=\"t\"><table><tr><td>1</td></tr></table></div>"],
+        "body_excludes": ["style>", "color: red"]
+      },
+      {
+        "name": "every stylesheet is kept, whatever its case or attributes",
+        "markup": "<STYLE type=\"text/css\">.a { margin: 0; }</STYLE><p>a</p><style>.b { margin: 1px; }</style >",
+        "head": ["<STYLE type=\"text/css\">.a { margin: 0; }</STYLE>", "<style>.b { margin: 1px; }</style >"],
+        "body": ["<p>a</p>"],
+        "body_excludes": ["margin"]
+      },
+      {
+        "name": "a stylesheet that never closes shows as text",
+        "markup": "<p>a</p><style>.a { margin: 0; }",
+        "head": [],
+        "body": ["<p>a</p>&lt;style>.a { margin: 0; }"],
+        "body_excludes": ["<style"]
+      },
+      {
+        "name": "a script shows as text",
+        "markup": "<script>alert(1)</script><table></table>",
+        "head": [],
+        "body": ["&lt;script>alert(1)&lt;/script><table></table>"],
+        "body_excludes": ["<script"]
+      }
+    ]
+  },
   "manifest": {
     "description": "The manifest.json a static bundle carries: every other file in it, by path relative to the bundle, with its md5 checksum.",
     "files": {
