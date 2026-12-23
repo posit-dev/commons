@@ -6,7 +6,6 @@
 import functools
 import json
 import logging
-import re
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from chatlas.types import ContentText, ContentToolRequest, ContentToolResult
 
 from .._citations import CitationDecision
 from .._provenance import Tag
+from .._reminders import is_reminder_text
 from .._tracing import (
     CANDIDATES_ATTRIBUTE,
     PROVENANCE_SPAN,
@@ -44,7 +44,6 @@ MISSING_RESULT = "(Tool result was not captured.)"
 _logger = logging.getLogger(__name__)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_REMINDER = re.compile(r"^<(system-instruction|reminder)>.*</\1>$", re.DOTALL)
 
 _SpanKey = tuple[str, str]
 
@@ -315,8 +314,7 @@ def split_exchanges(turns: Sequence[Turn]) -> list[list[Turn]]:
 def _is_internal_turn(turn: Turn) -> bool:
     # Matched by text, since a recorded turn does not keep the content's class.
     return turn.role == "user" and all(
-        isinstance(c, ContentText) and _REMINDER.match(c.text) is not None
-        for c in turn.contents
+        isinstance(c, ContentText) and is_reminder_text(c.text) for c in turn.contents
     )
 
 

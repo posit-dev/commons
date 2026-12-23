@@ -10,6 +10,7 @@ from shiny.session import Session, require_active_session
 
 from .._agent import Agent
 from .._tracing import commons_span
+from ._history import hide_reminders
 
 __all__ = ["check_commons_client", "server"]
 
@@ -42,6 +43,7 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     with commons_span("commons_server_start", {"commons.server.id": id}):
         _prewarm_on_idle(client, require_active_session(None))
         chat = shinychat.Chat(id, client=client, **kwargs)
+        hide_reminders(chat)
 
         # shinychat owns the conversation identity; commons only needs to
         # know that a restore happened.
