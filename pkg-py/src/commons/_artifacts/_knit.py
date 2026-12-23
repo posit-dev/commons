@@ -242,6 +242,19 @@ class ArtifactRun:
         with self._lock:
             return [dict(unit) for unit in self._units]
 
+    def stop(self) -> None:
+        """Stop the code still running or waiting, which becomes an error in place.
+
+        Unlike ``cancel()``, the run still settles, with what it has.
+        """
+        with self._lock:
+            waiting = list(self._pending)
+            self._pending.clear()
+            for i, unit in waiting:
+                self._apply(i, unit, _unit_stopped())
+        # Closing the session cancels the code it is running.
+        self.close()
+
     def cancel(self) -> None:
         with self._lock:
             self.cancelled = True
@@ -326,7 +339,7 @@ class ArtifactRun:
     ) -> dict[str, Any] | None:
         """A finished unit's result, closing the session when it was lost."""
         if done.cancelled():
-            return None if self.cancelled else _unit_failure("the run was stopped.")
+            return None if self.cancelled else _unit_stopped()
         exc = done.exception()
         if exc is not None:
             self.close()
@@ -468,6 +481,11 @@ def _unit_failure(message: str) -> dict[str, Any]:
         "html": artifact_error_html(message),
         "value": artifact_error_inline(message),
     }
+
+
+def _unit_stopped() -> dict[str, Any]:
+    """The result of code that was stopped, so it must run before it is reused."""
+    return {**_unit_failure("the run was stopped."), "stopped": True}
 
 
 def _failure_text(reply: Result | Error | Failure) -> str:

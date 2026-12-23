@@ -478,7 +478,7 @@ class Agent(Chat[Any, Any]):
             # chatlas checks the controller only between chunks, so a running
             # run_python call would otherwise finish before a stop takes effect.
             watch = (
-                asyncio.ensure_future(self._stop_python_when(controller))
+                asyncio.ensure_future(self._stop_tools_when(controller))
                 if controller is not None and self._python is not None
                 else None
             )
@@ -544,7 +544,7 @@ class Agent(Chat[Any, Any]):
                 followups += 1
                 raw = await followup()
                 watch = (
-                    asyncio.ensure_future(self._stop_python_when(controller))
+                    asyncio.ensure_future(self._stop_tools_when(controller))
                     if controller is not None and self._python is not None
                     else None
                 )
@@ -574,12 +574,15 @@ class Agent(Chat[Any, Any]):
             if turn is not None:
                 turn.end()
 
-    async def _stop_python_when(self, controller: StreamController) -> None:
-        """Stop the Python session's calls once ``controller`` is cancelled."""
+    async def _stop_tools_when(self, controller: StreamController) -> None:
+        """Stop running Python calls and edits once ``controller`` is cancelled."""
         while not controller.cancelled:
             await asyncio.sleep(STOP_POLL_INTERVAL)
         if self._python is not None:
             self._python.stop_calls()
+        if self._artifacts is not None:
+            # Off this loop, because closing an edit's session can take seconds.
+            await asyncio.to_thread(self._artifacts.stop_edits)
 
     # ---- chatlas.Chat entry points an Agent does not support ----------------------
 

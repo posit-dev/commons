@@ -8,6 +8,7 @@ document sessions, and a real Commons over DuckDB.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from chatlas import AssistantTurn, Chat, UserTurn
+from chatlas import AssistantTurn, Chat, StreamController, UserTurn
 from chatlas.types import Content, ContentToolRequest, ContentToolResult
 
 from commons import Agent, Commons, data_source
@@ -224,6 +225,56 @@ async def test_a_provider_error_mid_document_stops_its_run(
     assert events[-1]["reason"] == "unclosed"
     (reminder,) = store.reminders
     assert "was never closed" in reminder
+
+
+async def test_stopping_the_answer_interrupts_an_edit(sales_commons: Commons) -> None:
+    """The stop button must not wait for a slow cell to finish."""
+    slow = ContentToolRequest(
+        id="call-1",
+        name="edit_artifact",
+        arguments={
+            "id": "sales",
+            "old_string": "len(commons.run_sql('SELECT * FROM sales'))",
+            "new_string": "import time; time.sleep(50)",
+        },
+    )
+    client = scripted_chat([text(CLEAN), [slow]])
+    agent = Agent(client, sales_commons)
+    await collect(await agent.stream_async("Write a report."))
+    store = store_of(agent)
+    controller = StreamController()
+    loop = asyncio.get_running_loop()
+
+    def stop_once_editing(event: dict[str, Any]) -> None:
+        if event["type"] == "version" and event["version"] == 2:
+            loop.call_later(1, controller.cancel)
+
+    store.listener = stop_once_editing
+    stream = await agent.stream_async("Change it.", controller=controller)
+    await asyncio.wait_for(collect(stream), timeout=20)
+
+    artifact = store.get("sales")
+    assert artifact is not None
+    # The edit is saved, and its document says why the cell has no result.
+    assert len(artifact.versions) == 2
+    assert artifact.status == "ready"
+    assert artifact.errors == ["Cell 1: the run was stopped."]
+
+
+async def test_a_prose_edit_runs_a_stopped_cell_again() -> None:
+    """Reusing the stopped result would leave the cell broken for good."""
+    store = ArtifactStore(lambda m, a: None)
+    source = "```{python}\nimport time; time.sleep(3); 6 * 7\n```\n\nOld.\n"
+    store.restore({"notes": {"title": "Notes", "sources": [source]}})
+    stopped = store.edit("notes", "Old.", "New.")
+    await asyncio.sleep(1)
+    store.stop_edits()
+    assert "the run was stopped" in str(stopped.result(30).value)
+
+    result = store.edit("notes", "New.", "Newer.").result(30)
+
+    assert result.value == "Saved version 3 of `notes`."
+    store.close()
 
 
 async def test_a_refused_document_goes_back_to_the_model(

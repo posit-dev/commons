@@ -120,6 +120,7 @@ class _Stream:
 class Committed:
     version: int
     rendered: concurrent.futures.Future[KnitOutcome]
+    run: ArtifactRun
 
 
 class ArtifactStore:
@@ -144,6 +145,8 @@ class ArtifactStore:
         self._streams: dict[str, _Stream] = {}
         # Runs still going, from a closed stream or an edit.
         self._runs: set[ArtifactRun] = set()
+        # The runs an `edit_artifact` call is waiting on.
+        self._edits: set[ArtifactRun] = set()
         # Documents from a restored conversation, rendered once they're needed.
         self.pending: dict[str, dict[str, Any]] = {}
         self.reminders: list[str] = []
@@ -156,6 +159,7 @@ class ArtifactStore:
         with self._lock:
             runs = list(self._runs) + [s.run for s in self._streams.values()]
             self._runs.clear()
+            self._edits.clear()
             self.artifacts = {}
             self._streams = {}
             self.pending = {}
@@ -464,7 +468,7 @@ class ArtifactStore:
 
         run.finish(source).add_done_callback(settle)
         artifact.rendered = rendered
-        return Committed(version=version, rendered=rendered)
+        return Committed(version=version, rendered=rendered, run=run)
 
     def _rerun(self, artifact: Artifact, body: str) -> ArtifactRun:
         run = self._new_run(artifact)
@@ -473,7 +477,8 @@ class ArtifactStore:
         def signature(units: Sequence[dict[str, Any]]) -> list[tuple[str, str]]:
             return [(u["kind"], u["text"]) for u in units]
 
-        if units and signature(units) == signature(artifact.units):
+        stopped = any(u.get("stopped") for u in artifact.units)
+        if units and not stopped and signature(units) == signature(artifact.units):
             run.adopt(artifact.units)
         return run
 
@@ -574,12 +579,28 @@ class ArtifactStore:
         )
 
         def done(future: concurrent.futures.Future[KnitOutcome]) -> None:
-            result.set_result(
-                self._edit_result(artifact, committed.version, future.result())
-            )
+            with self._lock:
+                self._edits.discard(committed.run)
+            # False when the caller has given up on the edit.
+            if result.set_running_or_notify_cancel():
+                result.set_result(
+                    self._edit_result(artifact, committed.version, future.result())
+                )
 
+        with self._lock:
+            self._edits.add(committed.run)
         committed.rendered.add_done_callback(done)
         return result
+
+    def stop_edits(self) -> None:
+        """Stop the code of every edit still rendering, as the stop button asks.
+
+        Each edit's version stays saved, with an error where its code stopped.
+        """
+        with self._lock:
+            runs = list(self._edits)
+        for run in runs:
+            run.stop()
 
     def _edit_result(
         self, artifact: Artifact, version: int, outcome: KnitOutcome
