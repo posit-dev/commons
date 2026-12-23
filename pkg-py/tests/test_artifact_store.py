@@ -763,6 +763,17 @@ def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> 
     store.close()
 
 
+def test_a_refused_rewrite_of_a_version_that_did_not_render_shows_both_reasons() -> (
+    None
+):
+    """The user must learn the rewrite was refused even when nothing rendered before it."""
+    from commons._artifacts._store import Artifact, artifact_failure
+
+    artifact = Artifact("n", "N", errors=["It did not run."], notice="It was refused.")
+
+    assert artifact_failure(artifact) == "It did not run. It was refused."
+
+
 def test_a_disk_failure_reaches_the_view_a_dropped_rewrite_gave_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

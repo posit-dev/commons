@@ -958,12 +958,12 @@ def rejected_reminder(id: str, error: str) -> str:
 
 def artifact_failure(artifact: Artifact) -> str:
     """What the view's notice says about ``artifact``, or ``""``."""
+    failure = ""
     if artifact.errors and not artifact.html:
-        return artifact.errors[0]
-    notices = [artifact.notice]
-    if artifact.write_error:
-        notices.insert(0, write_failure_notice(artifact.write_error))
-    return " ".join(notice for notice in notices if notice)
+        failure = artifact.errors[0]
+    elif artifact.write_error:
+        failure = write_failure_notice(artifact.write_error)
+    return " ".join(part for part in (failure, artifact.notice) if part)
 
 
 def artifact_select_event(
