@@ -9,13 +9,14 @@ document sessions, and a real Commons over DuckDB.
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pytest
 from chatlas import AssistantTurn, Chat, UserTurn
-from chatlas.types import ContentToolRequest, ContentToolResult
+from chatlas.types import Content, ContentToolRequest, ContentToolResult
 
 from commons import Agent, Commons, data_source
 from commons._artifacts._store import (
@@ -81,6 +82,26 @@ def provider_of(chat: Chat) -> ScriptedProvider:
 def store_of(agent: Agent) -> ArtifactStore:
     store = agent._artifacts
     assert store is not None
+    return store
+
+
+class DroppedProvider(ScriptedProvider):
+    """Streams its scripted answer, then loses the connection."""
+
+    async def chat_perform_async(self, **kwargs: Any) -> AsyncIterator[Content]:  # type: ignore[override]
+        chunks = await super().chat_perform_async(**kwargs)
+
+        async def dropped() -> AsyncIterator[Content]:
+            async for chunk in chunks:
+                yield chunk
+            raise ConnectionError("connection reset")
+
+        return dropped()
+
+
+def restored_store(source: str = "Saved.\n") -> ArtifactStore:
+    store = ArtifactStore(lambda m, a: None)
+    store.restore({"notes": {"title": "Notes", "sources": [source]}})
     return store
 
 
@@ -163,6 +184,45 @@ async def test_an_unclosed_document_is_reported_to_the_model(
     assert "Never closed" not in shown
     (reminder,) = reminders_in(provider_of(client).requests[1][-1])
     assert "was never closed with `</artifact>`" in reminder
+
+
+@pytest.mark.parametrize("content", ["text", "all"])
+async def test_a_document_right_after_a_tool_call_is_saved(
+    sales_commons: Commons, content: Any
+) -> None:
+    """The text before a tool call often has no newline, and a tag must start a line."""
+    call = ContentToolRequest(
+        id="call-1", name="run_sql", arguments={"sql": "SELECT 1 AS n"}
+    )
+    client = scripted_chat([[*text("I will look first."), call], text(CLEAN)])
+    agent = Agent(client, sales_commons)
+
+    chunks = await collect(await agent.stream_async("Write a report.", content=content))
+    shown = "".join(c for c in chunks if isinstance(c, str))
+
+    assert store_of(agent).ids() == ["sales"]
+    assert "<artifact" not in shown
+    assert "<commons-artifact-link" in shown
+
+
+async def test_a_provider_error_mid_document_stops_its_run(
+    sales_commons: Commons,
+) -> None:
+    """Otherwise the document's session keeps running and its view waits forever."""
+    half = CLEAN.removesuffix("\n</artifact>")
+    agent = Agent(Chat(provider=DroppedProvider([text(half)])), sales_commons)
+    store = store_of(agent)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+
+    with pytest.raises(ConnectionError):
+        await collect(await agent.stream_async("Write a report."))
+
+    assert store._streams == {}
+    assert events[-1]["type"] == "error"
+    assert events[-1]["reason"] == "unclosed"
+    (reminder,) = store.reminders
+    assert "was never closed" in reminder
 
 
 async def test_a_refused_document_goes_back_to_the_model(

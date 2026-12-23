@@ -19,7 +19,12 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from typing import Any, Literal, NoReturn, get_args
 
 from chatlas import Chat, StreamController, Tool, Turn, UserTurn
-from chatlas.types import ChatResponse, Content, SubmitInputArgsT
+from chatlas.types import (
+    ChatResponse,
+    Content,
+    ContentToolRequest,
+    SubmitInputArgsT,
+)
 from pydantic import BaseModel
 
 from ._artifacts._commons import resolve_artifact_input
@@ -463,11 +468,13 @@ class Agent(Chat[Any, Any]):
         # `raw` is the stream chatlas returns, before citation projection.
         turn = start_turn_span(user) if self._tracing else None
         store = self._artifacts
+        scanner = CitationScanner(
+            self._corpus,
+            on_artifact=store.scan_handler() if store is not None else None,
+        )
+        # Whether text has arrived since the last break between tool rounds.
+        text_open = False
         try:
-            scanner = CitationScanner(
-                self._corpus,
-                on_artifact=store.scan_handler() if store is not None else None,
-            )
             # chatlas checks the controller only between chunks, so a running
             # run_python call would otherwise finish before a stop takes effect.
             watch = (
@@ -494,8 +501,17 @@ class Agent(Chat[Any, Any]):
                         # untouched; only the model's own text can carry the
                         # reserved dialect.
                         if not isinstance(chunk, str):
+                            # With content="all", chatlas puts no text between
+                            # tool rounds. A tag counts only at the start of a
+                            # line, so end the line the call interrupts.
+                            if text_open and isinstance(chunk, ContentToolRequest):
+                                text_open = False
+                                gap = scanner.feed("\n\n")
+                                if gap:
+                                    yield gap
                             yield chunk
                             continue
+                        text_open = True
                         projected = scanner.feed(chunk)
                         if projected:
                             yield projected
@@ -552,6 +568,9 @@ class Agent(Chat[Any, Any]):
             if aside:
                 yield aside
         finally:
+            # A stream that failed or was closed inside a document drops it,
+            # which stops its run.
+            scanner.finish()
             if turn is not None:
                 turn.end()
 
