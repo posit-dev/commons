@@ -125,6 +125,13 @@
       "excludes": []
     },
     {
+      "name": "a saved page fits a phone's screen",
+      "why": "Without a viewport a phone lays the page out at desktop width and shrinks its text.",
+      "pieces": ["<p>Body.</p>"],
+      "contains": ["<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"],
+      "excludes": []
+    },
+    {
       "name": "a tag left open at the end of a piece cannot close on the next",
       "why": "Pieces are joined into one page, where the next piece's markup would finish the tag.",
       "pieces": ["<div>\n<meta http-equiv=refresh content=\"0;url=https://x/\"", "<p>Next.</p>", "<div>\n<style", "<p>Last.</p>"],

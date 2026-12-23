@@ -201,6 +201,7 @@ def artifact_document_html(
     )
     return (
         '<!doctype html>\n<html><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta http-equiv="Content-Security-Policy" content="default-src '
         "'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; "
         "base-uri 'none'\"><title>"
