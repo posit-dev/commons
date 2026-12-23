@@ -222,7 +222,7 @@ class ArtifactRun:
                 self._status("running")
 
             def settle() -> None:
-                self.close()
+                self.close(wait=False)
                 with self._lock:
                     self._emit()
                     outcome.set_result(

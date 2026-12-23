@@ -588,7 +588,8 @@ class Agent(Chat[Any, Any]):
             if self._python is not None:
                 self._python.stop_calls()
             if self._artifacts is not None:
-                self._artifacts.stop_edits()
+                # On another thread, because a stopped edit still writes its files.
+                await asyncio.to_thread(self._artifacts.stop_edits)
 
     # ---- chatlas.Chat entry points an Agent does not support ----------------------
 
