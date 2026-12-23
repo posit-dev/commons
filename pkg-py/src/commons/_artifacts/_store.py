@@ -268,6 +268,22 @@ class ArtifactStore:
             self.artifacts[id] = artifact
         return artifact
 
+    def _shelve(self, id: str) -> None:
+        """Return a restored document to ``pending`` when its rewrite was dropped.
+
+        A rewrite takes the document out of ``pending`` when its tag opens. If
+        no version came of it, the restored one has still to render.
+        """
+        with self._lock:
+            artifact = self.artifacts.get(id)
+            if artifact is None or not artifact.versions or artifact.versions[-1].dir:
+                return
+            del self.artifacts[id]
+            self.pending[id] = {
+                "title": artifact.title,
+                "sources": [v.source for v in artifact.versions],
+            }
+
     def _new_run(self, artifact: Artifact) -> ArtifactRun:
         holder: list[ArtifactRun] = []
 
@@ -329,6 +345,7 @@ class ArtifactStore:
                     stream.timer.cancel()
             committed = self.commit(id, event["title"], event["body"], run=run)
             if isinstance(committed, str):
+                self._shelve(id)
                 self.remind(rejected_reminder(id, committed))
                 return ""
             self._watch_streamed(id, run, committed)
@@ -339,6 +356,7 @@ class ArtifactStore:
                 stream = self._streams.pop(id, None)
             if stream is not None:
                 stream.run.cancel()
+                self._shelve(id)
         self.notify(event)
         self.remind(scan_reminder(event))
         return None
@@ -607,6 +625,7 @@ class ArtifactStore:
         ``chat()`` saves its documents after the fact.
         """
         committed: list[tuple[str, Committed | str]] = []
+        unread: list[str] = []
 
         def on_artifact(event: dict[str, Any]) -> None:
             if event["type"] == "close":
@@ -616,6 +635,8 @@ class ArtifactStore:
                         self.commit(event["id"], event["title"], event["body"]),
                     )
                 )
+            elif event["type"] == "error":
+                unread.append(scan_reminder(event))
 
         for turn in turns:
             if getattr(turn, "role", None) != "assistant":
@@ -624,6 +645,9 @@ class ArtifactStore:
             scanner.feed(turn_text(turn))
             scanner.finish()
 
+        for problem in unread:
+            self.remind(problem)
+            warnings.warn(problem, stacklevel=3)
         for id, item in committed:
             if isinstance(item, str):
                 self.remind(rejected_reminder(id, item))

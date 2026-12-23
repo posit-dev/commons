@@ -24,6 +24,7 @@ from commons._artifacts._store import (
     ArtifactStore,
     turns_artifact_values,
 )
+from commons._citation_scan import CitationScanner
 from commons._execution._sandbox import protection_mode
 from commons._reminders import ContentTurnReminder
 
@@ -267,6 +268,27 @@ def test_chat_saves_the_documents_in_its_reply(sales_commons: Commons) -> None:
     assert any("<pre><code>2\n</code></pre>" in piece for piece in artifact.html)
 
 
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        ('<artifact id="notes" title="Notes">\nNever closed.', "was never closed"),
+        ('<artifact id="Bad Id">\nBody.\n</artifact>', "malformed opening tag"),
+    ],
+)
+def test_chat_reports_a_document_it_could_not_read(
+    sales_commons: Commons, reply: str, why: str
+) -> None:
+    """Without a word to anyone, the document would just be gone."""
+    client = scripted_chat([text(reply), text("Ok.")])
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match=why):
+        agent.chat("Notes?", echo="none")
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert why in reminder
+
+
 def test_chat_sends_a_document_with_errors_back_to_the_model(
     sales_commons: Commons,
 ) -> None:
@@ -311,6 +333,30 @@ def test_documents_are_restored_from_the_turns_that_wrote_them(
     assert artifact.title == "Sales"
     store.rendered().result(timeout=60)
     assert artifact.status == "ready"
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        '<artifact id="notes" title="Notes">\nNever closed.',
+        '<artifact id="notes" title="Notes">\n---\nfilters: [x]\n---\nBody.\n</artifact>',
+    ],
+    ids=["unclosed", "refused"],
+)
+def test_a_restored_document_survives_a_failed_rewrite(rewrite: str) -> None:
+    """The saved version must still open when nothing replaced it."""
+    store = restored_store()
+    scanner = CitationScanner([], on_artifact=store.scan_handler())
+    scanner.feed(rewrite)
+    scanner.finish()
+
+    assert store.values() == {"notes": {"title": "Notes", "sources": ["Saved.\n"]}}
+    artifact = store.get("notes")
+    assert artifact is not None
+    store.rendered().result(timeout=60)
+    assert artifact.status == "ready"
+    assert any("Saved." in piece for piece in artifact.html)
+    store.close()
 
 
 def test_keeping_earlier_turns_drops_documents_written_later(

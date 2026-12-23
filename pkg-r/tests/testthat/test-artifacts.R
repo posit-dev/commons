@@ -774,6 +774,21 @@ test_that("outside Shiny, a call's documents are knitted and reported", {
   )
 })
 
+test_that("outside Shiny, a document that can't be read is reported", {
+  replies <- c(
+    "was never closed" = "<artifact id=\"doc\" title=\"Doc\">\nHalf a",
+    "malformed opening tag" = "<artifact id=\"Bad Id\">\nBody.\n</artifact>"
+  )
+  for (why in names(replies)) {
+    store <- new_artifact_store(resolve_input = function(method, args) NULL)
+    turn <- ellmer::AssistantTurn(list(ellmer::ContentText(replies[[why]])))
+
+    expect_warning(save_turn_artifacts(store, list(turn)), why)
+    expect_length(store$reminders, 1)
+    expect_match(store$reminders, why, fixed = TRUE)
+  }
+})
+
 # --- restored conversations ------------------------------------------------------
 
 prose_store <- function() {
@@ -964,6 +979,26 @@ test_that("a restored document can be edited or rewritten before it's opened", {
   wait_for_promise(committed$rendered)
   expect_identical(committed$version, 3L)
   expect_length(ls(rewritten$pending), 0)
+})
+
+test_that("a restored document survives a failed rewrite", {
+  values <- artifact_store_values(prose_store())
+  rewrites <- c(
+    unclosed = "<artifact id=\"doc\" title=\"Doc\">\nNever closed.",
+    refused = "<artifact id=\"doc\" title=\"Doc\">\n---\nfilters: [x]\n---\nBody.\n</artifact>"
+  )
+  for (rewrite in rewrites) {
+    store <- new_artifact_store(resolve_input = function(method, args) NULL)
+    artifact_store_restore(store, values)
+    scanner <- citation_scanner(on_artifact = artifact_scan_handler(store))
+    scanner$feed(rewrite)
+    scanner$finish()
+
+    expect_identical(artifact_store_values(store), values)
+    artifact <- artifact_get(store, "doc")
+    wait_until_ready(store, "doc")
+    expect_match(paste(artifact$html, collapse = ""), "Second.", fixed = TRUE)
+  }
 })
 
 test_that("a streamed reply's turn keeps its text and shows the link", {
