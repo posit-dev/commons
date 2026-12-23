@@ -94,6 +94,17 @@ test_that("the share footer follows the shared fixture", {
   }
 })
 
+test_that("the code fold follows the shared fixture", {
+  spec <- shared_fixture("share")$code
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    fold <- paste(share_code_html(case$kind, case$code, case$app_url), collapse = "")
+    expected <- gsub("{language}", "r", case$expected, fixed = TRUE)
+    expect_identical(fold, expected, label = case$name)
+  }
+})
+
 test_that("a shared output's page follows the shared fixture", {
   spec <- shared_fixture("share")$output
   expect_gt(length(spec$cases), 0)

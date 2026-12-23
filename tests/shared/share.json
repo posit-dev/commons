@@ -118,6 +118,27 @@
       }
     ]
   },
+  "code": {
+    "description": "The fold below a shared plot or table, with the code that made it. `{language}` is `r` or `python`. Without code there is no fold, and `expected` is empty.",
+    "cases": [
+      {
+        "name": "a table's code, escaped, with a link to the app",
+        "kind": "table",
+        "code": "run_sql(\"SELECT 1 < 2\")",
+        "app_url": "https://c.example/app/?a=1&b=2",
+        "expected": "<details class=\"commons-share-code\"><summary>Code</summary><p>The code <a href=\"https://c.example/app/?a=1&amp;b=2\" target=\"_blank\" rel=\"noopener\">the data agent</a> ran to make this table:</p><pre><code class=\"language-{language}\">run_sql(&quot;SELECT 1 &lt; 2&quot;)</code></pre></details>"
+      },
+      {
+        "name": "a figure's code without a link",
+        "kind": "figure",
+        "code": "plot(1)",
+        "app_url": null,
+        "expected": "<details class=\"commons-share-code\"><summary>Code</summary><p>The code the data agent ran to make this figure:</p><pre><code class=\"language-{language}\">plot(1)</code></pre></details>"
+      },
+      { "name": "no code", "kind": "table", "code": null, "app_url": null, "expected": "" },
+      { "name": "empty code", "kind": "table", "code": "", "app_url": null, "expected": "" }
+    ]
+  },
   "output": {
     "description": "The page of a shared plot or table. A styled table brings its own stylesheet, which moves to the page's head so the table looks as it did in the chat. The page still shows any other tag it filters as text. `head` and `body` are substrings of the page before and after `</head>`, and `body_excludes` are substrings the body must not have.",
     "cases": [
