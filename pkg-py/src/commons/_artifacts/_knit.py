@@ -149,6 +149,8 @@ class ArtifactRun:
         self._pieces: list[dict[str, Any]] = []
         self._sent: list[str] = []
         self._cache: dict[str, str] = {}
+        # Set once the whole source has arrived.
+        self._complete = False
         self.cancelled = False
 
     # ---- driving the run ---------------------------------------------------
@@ -157,11 +159,13 @@ class ArtifactRun:
         """Bring the run up to date with the source received so far.
 
         Validates the frontmatter once it closes, queues every newly complete
-        code unit, and sends the pieces whose HTML changed.
+        code unit, and sends the pieces whose HTML changed. A partial update
+        that arrives after the complete source is ignored.
         """
         with self._lock:
-            if self.cancelled:
+            if self.cancelled or (self._complete and not complete):
                 return
+            self._complete = complete
             if self._front is None and self._front_error is None:
                 split = split_artifact_source(source, complete=complete)
                 if split is None:

@@ -115,12 +115,13 @@ def _tools(shape_name: str, trusted_only: bool = False) -> list[Tool]:
         )
         for spec in shape.get("semantic_stubs", [])
     }
-    return build_commons_tools(
+    # A trusted-only agent writes no documents, so it has no store.
+    store = None if trusted_only else ArtifactStore(lambda m, a: None)
+    tools = build_commons_tools(
         ToolContext(
             sources=sources,
             trusted_only=trusted_only,
-            # A trusted-only agent writes no documents, so it has no store.
-            artifacts=None if trusted_only else ArtifactStore(lambda m, a: None),
+            artifacts=store,
             measures={spec["name"]: _measure(spec) for spec in shape["measures"]},
             definitions=Registry(
                 [
@@ -131,6 +132,9 @@ def _tools(shape_name: str, trusted_only: bool = False) -> list[Tool]:
             ),
         )
     )
+    if store is not None:
+        store.close()
+    return tools
 
 
 def registered(shape_name: str, trusted_only: bool = False) -> list[str]:

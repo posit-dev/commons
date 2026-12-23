@@ -9,6 +9,7 @@ document sessions, and a real Commons over DuckDB.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -274,6 +275,22 @@ async def test_a_prose_edit_runs_a_stopped_cell_again() -> None:
     result = store.edit("notes", "New.", "Newer.").result(30)
 
     assert result.value == "Saved version 3 of `notes`."
+    store.close()
+
+
+async def test_giving_up_on_an_edit_is_not_an_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = restored_store()
+    edit = asyncio.ensure_future(
+        asyncio.wrap_future(store.edit("notes", "Saved.", "`{python} 6 * 7`"))
+    )
+    await asyncio.sleep(0)
+    edit.cancel()
+    with caplog.at_level(logging.ERROR, logger="concurrent.futures"):
+        await asyncio.to_thread(store.rendered().result, 30)
+
+    assert caplog.records == []
     store.close()
 
 
