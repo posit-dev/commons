@@ -140,16 +140,8 @@ test_that("a shared plot or table folds its code above the footer", {
   write_output_bundle(output, dir, app = list(url = "https://connect.example.com/app/"))
 
   html <- read_utf8(file.path(dir, "index.html"))
-  expect_match(html, "<details class=\"commons-share-code\"><summary>Code</summary>", fixed = TRUE)
-  expect_match(
-    html,
-    paste0(
-      "The code <a href=\"https://connect.example.com/app/\" ",
-      "target=\"_blank\" rel=\"noopener\">the data agent</a> ran to make this table:"
-    ),
-    fixed = TRUE
-  )
-  expect_match(html, "SELECT 1 &lt; 2", fixed = TRUE)
+  fold <- share_code_html("table", output$code, "https://connect.example.com/app/")
+  expect_match(html, fold, fixed = TRUE)
   expect_lt(
     regexpr("</details>", html, fixed = TRUE),
     regexpr("<footer class=\"commons-share-footer\">", html, fixed = TRUE)

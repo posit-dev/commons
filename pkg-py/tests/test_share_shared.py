@@ -16,6 +16,7 @@ from pathlib import Path
 
 from commons._share import (
     clean_share_title,
+    share_code_html,
     share_fallback_title,
     share_footer_html,
     share_title,
@@ -84,6 +85,15 @@ def test_the_share_footer_follows_the_shared_fixture() -> None:
     for case in spec["cases"]:
         on = date.fromisoformat(case["date"])
         assert share_footer_html(case["app"], on) == case["expected"], case["name"]
+
+
+def test_the_code_fold_follows_the_shared_fixture() -> None:
+    spec = SPEC["code"]
+    assert spec["cases"]
+    for case in spec["cases"]:
+        fold = share_code_html(case["kind"], case["code"], case["app_url"])
+        expected = case["expected"].replace("{language}", "python")
+        assert fold == expected, case["name"]
 
 
 def test_a_shared_outputs_page_follows_the_shared_fixture(tmp_path: Path) -> None:
