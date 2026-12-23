@@ -139,14 +139,15 @@ class WorkerThread:
         """Whether a cancelled call restarted the session since the last ask."""
         return self._worker.take_restart()
 
-    def close(self) -> None:
+    def close(self, wait: bool = True) -> None:
         """Close the worker, then stop the loop and its thread.
 
         Calling it again does nothing. Running calls are cancelled first, so
         the worker stops quickly instead of waiting for a call to time out. If
         the shutdown takes longer than ``CLOSE_TIMEOUT``, it continues in the
         background, and the loop stops when it ends. When called from the
-        loop's own thread, it starts the shutdown and returns at once.
+        loop's own thread, or with ``wait=False``, it starts the shutdown and
+        returns at once.
         """
         with self._lock:
             if self._closed:
@@ -161,7 +162,7 @@ class WorkerThread:
         closing = asyncio.run_coroutine_threadsafe(self._worker.aclose(), loop)
         closing.add_done_callback(lambda _: loop.call_soon_threadsafe(loop.stop))
         # Waiting here on the loop's own thread would block the shutdown.
-        if threading.current_thread() is thread:
+        if not wait or threading.current_thread() is thread:
             return
         try:
             closing.result(CLOSE_TIMEOUT)

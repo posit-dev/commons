@@ -774,16 +774,17 @@ def test_a_cell_that_never_closes_is_reported() -> None:
 
 
 @needs_worker
-@pytest.mark.parametrize(
-    "source", ["```{python}\n1 + 1\n```", "Intro `{python} 1 + 1`"]
-)
-def test_an_update_after_the_source_is_complete_changes_nothing(source: str) -> None:
+def test_an_update_after_the_source_is_complete_changes_nothing() -> None:
     """A delayed update from the stream can arrive once the document has closed."""
-    run = ArtifactRun("report", "Report", resolve=lambda m, a: None, notify=Recorder())
-    outcome = run.finish(source)
+    source = "```{python}\n1 + 1\n```"
+    view = Recorder()
+    run = ArtifactRun("report", "Report", resolve=lambda m, a: None, notify=view)
+    run.finish(source).result(timeout=60)
+    shown = list(view.events)
+
     run.update(source)
 
-    assert outcome.result(timeout=60).html == knit(source).html
+    assert view.events == shown
 
 
 @needs_worker

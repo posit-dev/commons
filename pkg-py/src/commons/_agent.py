@@ -579,13 +579,16 @@ class Agent(Chat[Any, Any]):
 
     async def _stop_tools_when(self, controller: StreamController) -> None:
         """Stop running Python calls and edits once ``controller`` is cancelled."""
-        while not controller.cancelled:
+        while True:
             await asyncio.sleep(STOP_POLL_INTERVAL)
-        if self._python is not None:
-            self._python.stop_calls()
-        if self._artifacts is not None:
-            # Off this loop, because closing an edit's session can take seconds.
-            await asyncio.to_thread(self._artifacts.stop_edits)
+            # chatlas still makes the reply's remaining tool calls after a
+            # stop, so keep stopping them until the stream ends.
+            if not controller.cancelled:
+                continue
+            if self._python is not None:
+                self._python.stop_calls()
+            if self._artifacts is not None:
+                self._artifacts.stop_edits()
 
     # ---- chatlas.Chat entry points an Agent does not support ----------------------
 

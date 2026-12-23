@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import AsyncIterator
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ from commons._execution._sandbox import protection_mode
 from commons._reminders import ContentTurnReminder
 
 from ._provider import ScriptedProvider, collect, scripted_chat, text
+from ._shared import load_shared_fixture
 
 try:
     _PROTECTION = protection_mode()
@@ -41,6 +44,8 @@ pytestmark = pytest.mark.skipif(
     _PROTECTION is None or os.name != "posix",
     reason="this host cannot sandbox the worker",
 )
+
+DROPPED: dict[str, Any] = load_shared_fixture("artifact-dropped")
 
 DICTIONARY = """
 name: retail sales
@@ -97,14 +102,15 @@ class DroppedProvider(ScriptedProvider):
         async def dropped() -> AsyncIterator[Content]:
             async for chunk in chunks:
                 yield chunk
+            await asyncio.sleep(2)
             raise ConnectionError("connection reset")
 
         return dropped()
 
 
-def restored_store(source: str = "Saved.\n") -> ArtifactStore:
+def restored_store() -> ArtifactStore:
     store = ArtifactStore(lambda m, a: None)
-    store.restore({"notes": {"title": "Notes", "sources": [source]}})
+    store.restore({"notes": {"title": "Notes", "sources": [DROPPED["saved"]]}})
     return store
 
 
@@ -212,15 +218,32 @@ async def test_a_provider_error_mid_document_stops_its_run(
     sales_commons: Commons,
 ) -> None:
     """Otherwise the document's session keeps running and its view waits forever."""
-    half = CLEAN.removesuffix("\n</artifact>")
+    # A cell deaf to the interrupt takes seconds to close.
+    deaf = (
+        "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        "time.sleep(50)\n```\nMore"
+    )
+    half = CLEAN.split("len(")[0] + deaf
     agent = Agent(Chat(provider=DroppedProvider([text(half)])), sales_commons)
     store = store_of(agent)
     events: list[dict[str, Any]] = []
     store.listener = events.append
 
+    ticks: list[float] = []
+
+    async def tick() -> None:
+        while True:
+            ticks.append(time.monotonic())
+            await asyncio.sleep(0.05)
+
+    ticking = asyncio.ensure_future(tick())
     with pytest.raises(ConnectionError):
         await collect(await agent.stream_async("Write a report."))
+    ticks.append(time.monotonic())
+    ticking.cancel()
 
+    # Other sessions share this loop, so closing the document can't block it.
+    assert max(b - a for a, b in pairwise(ticks)) < 1
     assert store._streams == {}
     assert events[-1]["type"] == "error"
     assert events[-1]["reason"] == "unclosed"
@@ -229,7 +252,7 @@ async def test_a_provider_error_mid_document_stops_its_run(
 
 
 async def test_stopping_the_answer_interrupts_an_edit(sales_commons: Commons) -> None:
-    """The stop button must not wait for a slow cell to finish."""
+    """The stop button must not wait for a slow cell, in this call or the next one."""
     slow = ContentToolRequest(
         id="call-1",
         name="edit_artifact",
@@ -239,7 +262,17 @@ async def test_stopping_the_answer_interrupts_an_edit(sales_commons: Commons) ->
             "new_string": "import time; time.sleep(50)",
         },
     )
-    client = scripted_chat([text(CLEAN), [slow]])
+    second = slow.model_copy(
+        update={
+            "id": "call-2",
+            "arguments": {
+                "id": "sales",
+                "old_string": "time.sleep(50)",
+                "new_string": "time.sleep(51)",
+            },
+        }
+    )
+    client = scripted_chat([text(CLEAN), [slow, second]])
     agent = Agent(client, sales_commons)
     await collect(await agent.stream_async("Write a report."))
     store = store_of(agent)
@@ -256,8 +289,8 @@ async def test_stopping_the_answer_interrupts_an_edit(sales_commons: Commons) ->
 
     artifact = store.get("sales")
     assert artifact is not None
-    # The edit is saved, and its document says why the cell has no result.
-    assert len(artifact.versions) == 2
+    # Each edit is saved, and its document says why the cell has no result.
+    assert len(artifact.versions) == 3
     assert artifact.status == "ready"
     assert artifact.errors == ["Cell 1: the run was stopped."]
 
@@ -336,25 +369,19 @@ def test_chat_saves_the_documents_in_its_reply(sales_commons: Commons) -> None:
     assert any("<pre><code>2\n</code></pre>" in piece for piece in artifact.html)
 
 
-@pytest.mark.parametrize(
-    ("reply", "why"),
-    [
-        ('<artifact id="notes" title="Notes">\nNever closed.', "was never closed"),
-        ('<artifact id="Bad Id">\nBody.\n</artifact>', "malformed opening tag"),
-    ],
-)
-def test_chat_reports_a_document_it_could_not_read(
-    sales_commons: Commons, reply: str, why: str
+@pytest.mark.parametrize("case", DROPPED["cases"], ids=lambda case: case["name"])
+def test_chat_reports_a_document_it_did_not_save(
+    sales_commons: Commons, case: dict[str, Any]
 ) -> None:
     """Without a word to anyone, the document would just be gone."""
-    client = scripted_chat([text(reply), text("Ok.")])
+    client = scripted_chat([text(case["reply"]), text("Ok.")])
     agent = Agent(client, sales_commons)
 
-    with pytest.warns(UserWarning, match=why):
+    with pytest.warns(UserWarning, match="not saved"):
         agent.chat("Notes?", echo="none")
 
     (reminder,) = reminders_in(provider_of(client).requests[1][-1])
-    assert why in reminder
+    assert case["reminder"] in reminder
 
 
 def test_chat_sends_a_document_with_errors_back_to_the_model(
@@ -403,22 +430,19 @@ def test_documents_are_restored_from_the_turns_that_wrote_them(
     assert artifact.status == "ready"
 
 
-@pytest.mark.parametrize(
-    "rewrite",
-    [
-        '<artifact id="notes" title="Notes">\nNever closed.',
-        '<artifact id="notes" title="Notes">\n---\nfilters: [x]\n---\nBody.\n</artifact>',
-    ],
-    ids=["unclosed", "refused"],
-)
-def test_a_restored_document_survives_a_failed_rewrite(rewrite: str) -> None:
+@pytest.mark.parametrize("case", DROPPED["cases"], ids=lambda case: case["name"])
+def test_a_restored_document_survives_a_dropped_rewrite(case: dict[str, Any]) -> None:
     """The saved version must still open when nothing replaced it."""
     store = restored_store()
     scanner = CitationScanner([], on_artifact=store.scan_handler())
-    scanner.feed(rewrite)
+    scanner.feed(case["reply"])
     scanner.finish()
 
-    assert store.values() == {"notes": {"title": "Notes", "sources": ["Saved.\n"]}}
+    (reminder,) = store.reminders
+    assert case["reminder"] in reminder
+    assert store.values() == {
+        "notes": {"title": "Notes", "sources": [DROPPED["saved"]]}
+    }
     artifact = store.get("notes")
     assert artifact is not None
     store.rendered().result(timeout=60)

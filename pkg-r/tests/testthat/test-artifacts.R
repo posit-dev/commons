@@ -774,18 +774,14 @@ test_that("outside Shiny, a call's documents are knitted and reported", {
   )
 })
 
-test_that("outside Shiny, a document that can't be read is reported", {
-  replies <- c(
-    "was never closed" = "<artifact id=\"doc\" title=\"Doc\">\nHalf a",
-    "malformed opening tag" = "<artifact id=\"Bad Id\">\nBody.\n</artifact>"
-  )
-  for (why in names(replies)) {
+test_that("outside Shiny, a document that isn't saved is reported", {
+  for (case in shared_fixture("artifact-dropped")$cases) {
     store <- new_artifact_store(resolve_input = function(method, args) NULL)
-    turn <- ellmer::AssistantTurn(list(ellmer::ContentText(replies[[why]])))
+    turn <- ellmer::AssistantTurn(list(ellmer::ContentText(case$reply)))
 
-    expect_warning(save_turn_artifacts(store, list(turn)), why)
+    expect_warning(save_turn_artifacts(store, list(turn)), "not saved")
     expect_length(store$reminders, 1)
-    expect_match(store$reminders, why, fixed = TRUE)
+    expect_match(store$reminders, case$reminder, fixed = TRUE, info = case$name)
   }
 })
 
@@ -981,23 +977,21 @@ test_that("a restored document can be edited or rewritten before it's opened", {
   expect_length(ls(rewritten$pending), 0)
 })
 
-test_that("a restored document survives a failed rewrite", {
-  values <- artifact_store_values(prose_store())
-  rewrites <- c(
-    unclosed = "<artifact id=\"doc\" title=\"Doc\">\nNever closed.",
-    refused = "<artifact id=\"doc\" title=\"Doc\">\n---\nfilters: [x]\n---\nBody.\n</artifact>"
-  )
-  for (rewrite in rewrites) {
+test_that("a restored document survives a dropped rewrite", {
+  spec <- shared_fixture("artifact-dropped")
+  values <- list(notes = list(title = "Notes", sources = list(spec$saved)))
+  for (case in spec$cases) {
     store <- new_artifact_store(resolve_input = function(method, args) NULL)
     artifact_store_restore(store, values)
     scanner <- citation_scanner(on_artifact = artifact_scan_handler(store))
-    scanner$feed(rewrite)
+    scanner$feed(case$reply)
     scanner$finish()
 
+    expect_match(store$reminders, case$reminder, fixed = TRUE, info = case$name)
     expect_identical(artifact_store_values(store), values)
-    artifact <- artifact_get(store, "doc")
-    wait_until_ready(store, "doc")
-    expect_match(paste(artifact$html, collapse = ""), "Second.", fixed = TRUE)
+    artifact <- artifact_get(store, "notes")
+    wait_until_ready(store, "notes")
+    expect_match(paste(artifact$html, collapse = ""), "Saved.", fixed = TRUE)
   }
 })
 

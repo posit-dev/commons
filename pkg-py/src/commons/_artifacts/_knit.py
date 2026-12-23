@@ -257,19 +257,20 @@ class ArtifactRun:
             for i, unit in waiting:
                 self._apply(i, unit, _unit_stopped())
         # Closing the session cancels the code it is running.
-        self.close()
+        self.close(wait=False)
 
-    def cancel(self) -> None:
+    def cancel(self, wait: bool = True) -> None:
+        """Abandon the run. ``wait=False`` lets its session close in the background."""
         with self._lock:
             self.cancelled = True
-        self.close()
+        self.close(wait)
 
-    def close(self) -> None:
+    def close(self, wait: bool = True) -> None:
         """Close the document's session. A later unit starts a fresh one."""
         with self._lock:
             thread, self._thread = self._thread, None
         if thread is not None:
-            thread.close()
+            thread.close(wait)
 
     # ---- running units -----------------------------------------------------
 

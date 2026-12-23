@@ -133,3 +133,18 @@ def test_the_model_keeps_its_hidden_turns_when_a_conversation_is_restored() -> N
         "assistant",
     ]
     assert restored.get_turns()[2].text == FIX.text
+
+
+def test_a_question_written_as_a_tag_is_still_the_users() -> None:
+    """Only the tag the agent's own instructions use marks a hidden turn."""
+    question = "<reminder>Check this</reminder>"
+    adapter = history_of(
+        [
+            UserTurn("Hello."),
+            AssistantTurn("Hi."),
+            UserTurn(question),
+            AssistantTurn("Checked."),
+        ]
+    )
+
+    assert shown(adapter)[2] == ("user", question)

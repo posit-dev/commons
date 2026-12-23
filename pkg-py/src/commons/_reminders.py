@@ -46,8 +46,7 @@ RESTORED_CONVERSATION_REMINDER: Final = (
 )
 
 
-# `<reminder>` is what trajectories recorded before the rename used.
-_REMINDER = re.compile(r"^<(system-instruction|reminder)>.*</\1>$", re.DOTALL)
+_REMINDER = re.compile(r"^<system-instruction>.*</system-instruction>$", re.DOTALL)
 
 
 def is_reminder_text(text: str) -> bool:

@@ -314,7 +314,11 @@ class ArtifactStore:
     # ---- the stream --------------------------------------------------------
 
     def scan_handler(self) -> Callable[[dict[str, Any]], str | None]:
-        """The scanner's ``on_artifact``: streams each document into its own run."""
+        """The scanner's ``on_artifact``: streams each document into its own run.
+
+        It is called on the chat's event loop, so it never waits for a
+        session to close.
+        """
         return self._on_scan
 
     def _on_scan(self, event: dict[str, Any]) -> str | None:
@@ -328,7 +332,7 @@ class ArtifactStore:
                     run=self._new_run(artifact), title=event["title"]
                 )
             if old is not None:
-                old.run.cancel()
+                old.run.cancel(wait=False)
             self.notify(event)
             return None
         if kind == "delta":
@@ -359,7 +363,7 @@ class ArtifactStore:
             with self._lock:
                 stream = self._streams.pop(id, None)
             if stream is not None:
-                stream.run.cancel()
+                stream.run.cancel(wait=False)
                 self._shelve(id)
         self.notify(event)
         self.remind(scan_reminder(event))
@@ -433,7 +437,7 @@ class ArtifactStore:
             doc = parse_artifact_document(source)
         except ArtifactInvalid as exc:
             if run is not None:
-                run.cancel()
+                run.cancel(wait=False)
             self.notify({"type": "rejected", "id": id, "error": str(exc)})
             return str(exc)
         with self._lock:
