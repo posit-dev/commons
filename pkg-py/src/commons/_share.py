@@ -56,9 +56,13 @@ _STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.IGNORECASE | re.DOTALL)
 
 
 def share_title(title: str) -> str:
-    """``title`` as Connect accepts it: 3 to 1024 characters on one line."""
+    """``title`` as Connect accepts it: 3 to 1024 bytes on one line."""
     text = re.sub(r"[\t\n\f\r]+", " ", title).strip()
-    return "Shared copy" if len(text) < 3 else text[:1024]
+    data = text.encode("utf-8")
+    if len(data) < 3:
+        return "Shared copy"
+    # Ignoring errors drops a character the cut splits.
+    return data[:1024].decode("utf-8", errors="ignore")
 
 
 def share_fallback_title(app_title: str | None, noun: str) -> str:

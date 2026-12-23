@@ -36,12 +36,14 @@
   },
   "titles": {
     "connect": {
-      "description": "Connect requires a title of 3 to 1024 characters without line breaks. `repeat` builds a long input.",
+      "description": "Connect requires a title of 3 to 1024 bytes of UTF-8 without line breaks. `repeat` builds a long input, and `expected_chars` is how many characters are left of it.",
       "cases": [
         { "name": "line breaks become spaces", "input": "Orders\nby region", "expected": "Orders by region" },
         { "name": "too short falls back", "input": "Hi", "expected": "Shared copy" },
         { "name": "three characters is enough", "input": "Q3!", "expected": "Q3!" },
-        { "name": "too long is cut", "repeat": { "text": "a", "times": 2000 }, "expected_chars": 1024 }
+        { "name": "too long is cut", "repeat": { "text": "a", "times": 2000 }, "expected_chars": 1024 },
+        { "name": "two characters of three bytes each are enough", "input": "\u58f2\u4e0a", "expected": "\u58f2\u4e0a" },
+        { "name": "a long title is cut between characters", "repeat": { "text": "\u58f2", "times": 1000 }, "expected_chars": 341 }
       ]
     },
     "fallback": {
