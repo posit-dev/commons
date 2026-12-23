@@ -21,6 +21,7 @@ from commons._share import (
     share_title,
     share_wrap,
     truncate_title,
+    write_output_bundle,
     write_static_manifest,
 )
 from tests._shared import load_shared_fixture
@@ -83,6 +84,23 @@ def test_the_share_footer_follows_the_shared_fixture() -> None:
     for case in spec["cases"]:
         on = date.fromisoformat(case["date"])
         assert share_footer_html(case["app"], on) == case["expected"], case["name"]
+
+
+def test_a_shared_outputs_page_follows_the_shared_fixture(tmp_path: Path) -> None:
+    spec = SPEC["output"]
+    assert spec["cases"]
+    for case in spec["cases"]:
+        write_output_bundle(
+            tmp_path, kind="table", title="Orders", markup=case["markup"], code=None
+        )
+        page = (tmp_path / "index.html").read_text(encoding="utf-8")
+        head, body = page.split("</head>")
+        for text in case["head"]:
+            assert text in head, case["name"]
+        for text in case["body"]:
+            assert text in body, case["name"]
+        for text in case["body_excludes"]:
+            assert text not in body, case["name"]
 
 
 def test_a_static_bundles_manifest_follows_the_shared_fixture(tmp_path: Path) -> None:

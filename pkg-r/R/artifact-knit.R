@@ -764,8 +764,9 @@ artifact_error_inline <- function(message) {
 }
 
 # A standalone page for `$chat()`, which has no drawer to show the pieces in,
-# under the same policy as the drawer's frame.
-artifact_document_html <- function(title, pieces) {
+# under the same policy as the drawer's frame. `styles` is `<style>` elements
+# for the page's head, written as they are.
+artifact_document_html <- function(title, pieces, styles = character()) {
   css <- read_utf8(system.file(
     "www", "commons-chat", "commons-document.css",
     package = "commons"
@@ -776,7 +777,8 @@ artifact_document_html <- function(title, pieces) {
     "'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; ",
     "base-uri 'none'\"><title>",
     html_escape(title),
-    "</title><style>\n", css, "\n</style></head><body><main>\n",
+    "</title><style>\n", css, "\n</style>", paste(styles, collapse = ""),
+    "</head><body><main>\n",
     # Stripping first, so removing a tag cannot join the pieces around it
     # into a tag the filter would have escaped.
     filter_raw_tags(strip_navigation_tags(paste(pieces, collapse = "\n"))),

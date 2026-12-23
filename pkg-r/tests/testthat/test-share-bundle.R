@@ -156,3 +156,17 @@ test_that("a shared plot or table folds its code above the footer", {
   )
   expect_setequal(list.files(dir), c("index.html", "manifest.json"))
 })
+
+test_that("a shared gt table keeps its styling", {
+  skip_if_not_installed("gt")
+  dir <- withr::local_tempdir()
+  table <- render_gt_table(gt::gt(data.frame(region = "EMEA"), id = "orders"))
+
+  write_output_bundle(list(kind = "table", title = "Orders", html = table$html), dir)
+
+  page <- strsplit(read_utf8(file.path(dir, "index.html")), "</head>", fixed = TRUE)[[1]]
+  expect_match(page[1], "#orders .gt_table {", fixed = TRUE)
+  expect_match(page[2], "EMEA", fixed = TRUE)
+  expect_no_match(page[2], "#orders", fixed = TRUE)
+  expect_no_match(page[2], "&lt;style", fixed = TRUE)
+})
