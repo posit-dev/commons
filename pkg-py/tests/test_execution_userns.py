@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import gc
 import json
 import os
 import select
@@ -780,6 +781,60 @@ def test_the_probe_refuses_an_architecture_with_no_known_syscall_numbers(
     # not in the table cannot be sandboxed however willing the kernel is.
     monkeypatch.setattr(_userns, "_SYSCALLS", {})
     assert _userns.available() is False
+
+
+@linux_only
+def test_the_probe_never_collects_garbage_in_its_child() -> None:
+    """A finalizer that waits on another thread hangs the child, and so the caller.
+
+    The child of a fork has only the thread that forked, and an object such as
+    a DuckDB connection joins its own threads when it is freed.
+    """
+    parent = os.getpid()
+    read_fd, write_fd = os.pipe()
+
+    def collected(phase: str, _info: dict[str, int]) -> None:
+        if os.getpid() != parent:
+            os.write(write_fd, b"x")
+
+    threshold = gc.get_threshold()
+    gc.callbacks.append(collected)
+    try:
+        # Low enough that the child's own work would start a collection.
+        gc.set_threshold(1, 1, 1)
+        _userns.available()
+        assert gc.isenabled()
+    finally:
+        gc.set_threshold(*threshold)
+        gc.callbacks.remove(collected)
+        os.close(write_fd)
+    with os.fdopen(read_fd, "rb") as reader:
+        assert reader.read() == b""
+
+
+@linux_only
+def test_overlapping_probes_each_fork_with_garbage_collection_off(monkeypatch) -> None:
+    """Documents start their sessions on threads of their own, so probes overlap."""
+    collecting: list[bool] = []
+
+    def fork() -> int:
+        # Long enough for the other probe to finish, if it could run meanwhile.
+        time.sleep(0.2)
+        collecting.append(gc.isenabled())
+        raise OSError("no child is needed")
+
+    # Reach the fork on an architecture the sandbox does not support, too.
+    monkeypatch.setattr(_userns, "_syscall_numbers", dict)
+    monkeypatch.setattr(_userns.os, "fork", fork)
+    probes = [threading.Thread(target=_userns.available) for _ in range(2)]
+    for probe in probes:
+        probe.start()
+        time.sleep(0.1)
+    for probe in probes:
+        probe.join()
+
+    assert collecting == [False, False]
+    assert gc.isenabled()
 
 
 @requires_userns

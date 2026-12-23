@@ -37,7 +37,7 @@ import concurrent.futures
 import html
 import threading
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -81,10 +81,15 @@ PENDING_INLINE = '<span class="commons-pending">…</span>'
 
 @dataclass(frozen=True)
 class KnitOutcome:
-    """How a run went: each piece's HTML, and the errors to report to the model."""
+    """How a run went: each piece's HTML, and the errors to report to the model.
+
+    ``write_error`` says why the version's files could not be written, which
+    the model cannot fix, so it is kept apart from the document's errors.
+    """
 
     html: list[str]
     errors: list[str] = field(default_factory=list)
+    write_error: str = ""
 
 
 Notify = Callable[[dict[str, Any]], None]
@@ -144,6 +149,8 @@ class ArtifactRun:
         self._pieces: list[dict[str, Any]] = []
         self._sent: list[str] = []
         self._cache: dict[str, str] = {}
+        # Set once the whole source has arrived.
+        self._complete = False
         self.cancelled = False
 
     # ---- driving the run ---------------------------------------------------
@@ -152,11 +159,13 @@ class ArtifactRun:
         """Bring the run up to date with the source received so far.
 
         Validates the frontmatter once it closes, queues every newly complete
-        code unit, and sends the pieces whose HTML changed.
+        code unit, and sends the pieces whose HTML changed. A partial update
+        that arrives after the complete source is ignored.
         """
         with self._lock:
-            if self.cancelled:
+            if self.cancelled or (self._complete and not complete):
                 return
+            self._complete = complete
             if self._front is None and self._front_error is None:
                 split = split_artifact_source(source, complete=complete)
                 if split is None:
@@ -213,7 +222,7 @@ class ArtifactRun:
                 self._status("running")
 
             def settle() -> None:
-                self.close()
+                self.close(wait=False)
                 with self._lock:
                     self._emit()
                     outcome.set_result(
@@ -227,17 +236,41 @@ class ArtifactRun:
             settle()
         return outcome
 
-    def cancel(self) -> None:
+    def adopt(self, units: Sequence[dict[str, Any]]) -> None:
+        """Start from an earlier run's finished units, whose code is unchanged."""
+        with self._lock:
+            self._units = [dict(unit) for unit in units]
+
+    def units(self) -> list[dict[str, Any]]:
+        """The code units and how each one ran."""
+        with self._lock:
+            return [dict(unit) for unit in self._units]
+
+    def stop(self) -> None:
+        """Stop the code still running or waiting, which becomes an error in place.
+
+        Unlike ``cancel()``, the run still settles, with what it has.
+        """
+        with self._lock:
+            waiting = list(self._pending)
+            self._pending.clear()
+            for i, unit in waiting:
+                self._apply(i, unit, _unit_stopped())
+        # Closing the session cancels the code it is running.
+        self.close(wait=False)
+
+    def cancel(self, wait: bool = True) -> None:
+        """Abandon the run. ``wait=False`` lets its session close in the background."""
         with self._lock:
             self.cancelled = True
-        self.close()
+        self.close(wait)
 
-    def close(self) -> None:
+    def close(self, wait: bool = True) -> None:
         """Close the document's session. A later unit starts a fresh one."""
         with self._lock:
             thread, self._thread = self._thread, None
         if thread is not None:
-            thread.close()
+            thread.close(wait)
 
     # ---- running units -----------------------------------------------------
 
@@ -311,7 +344,7 @@ class ArtifactRun:
     ) -> dict[str, Any] | None:
         """A finished unit's result, closing the session when it was lost."""
         if done.cancelled():
-            return None if self.cancelled else _unit_failure("the run was stopped.")
+            return None if self.cancelled else _unit_stopped()
         exc = done.exception()
         if exc is not None:
             self.close()
@@ -453,6 +486,11 @@ def _unit_failure(message: str) -> dict[str, Any]:
         "html": artifact_error_html(message),
         "value": artifact_error_inline(message),
     }
+
+
+def _unit_stopped() -> dict[str, Any]:
+    """The result of code that was stopped, so it must run before it is reused."""
+    return {**_unit_failure("the run was stopped."), "stopped": True}
 
 
 def _failure_text(reply: Result | Error | Failure) -> str:

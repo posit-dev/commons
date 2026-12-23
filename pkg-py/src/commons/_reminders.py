@@ -7,6 +7,7 @@ not just this file. ``pkg-r/R/turn-reminder.R`` holds the same contract for R.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any, Final
 
@@ -20,6 +21,7 @@ __all__ = [
     "ContentTurnReminder",
     "append_restored_conversation_reminder",
     "append_turn_reminder",
+    "is_reminder_text",
 ]
 
 
@@ -42,6 +44,17 @@ RESTORED_CONVERSATION_REMINDER: Final = (
     "tools, recreate objects, and reload packages before continuing."
     "</system-instruction>"
 )
+
+
+_REMINDER = re.compile(r"^<system-instruction>.*</system-instruction>$", re.DOTALL)
+
+
+def is_reminder_text(text: str) -> bool:
+    """Whether ``text`` is a reminder, for turns that lost their content's class.
+
+    Serializing a turn keeps a reminder's text but not its type.
+    """
+    return _REMINDER.match(text) is not None
 
 
 def append_turn_reminder(inputs: Sequence[Any], model: str | None) -> list[Any]:

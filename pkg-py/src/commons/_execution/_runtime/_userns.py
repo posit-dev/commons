@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import gc
 import os
 import platform
 import re
 import stat
+import threading
 import warnings
 
 try:
@@ -130,6 +132,10 @@ class _CapData(ctypes.Structure):
 
 
 _LIBC: ctypes.CDLL | None = None
+
+# Held while a probe has garbage collection off, so another thread's probe
+# cannot turn it back on before the fork.
+_PROBE_LOCK = threading.Lock()
 
 
 def _libc() -> ctypes.CDLL:
@@ -619,8 +625,9 @@ def available() -> bool:
     the whole sandbox, not just the namespace: a host that permits
     ``unshare`` but refuses the mounts would otherwise be reported capable
     and fail only when the worker engages. What the child does before
-    ``_exit`` is syscalls, so it cannot deadlock on a lock held at fork
-    time, which is what Python warns about here.
+    ``_exit`` is syscalls, and garbage collection is off, so it cannot
+    deadlock on a lock or a thread the fork left behind, which is what Python
+    warns about here.
 
     Answers ``False`` for every reason the sandbox does not engage, because
     the caller does the same thing in each case.
@@ -634,18 +641,27 @@ def available() -> bool:
     # Warm the libc handle in the parent, so the child's first call really
     # is a syscall and the fork-warning suppression stays honest.
     _libc()
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            pid = os.fork()
-    except OSError:
-        return False
-    if pid == 0:  # pragma: no cover - runs only in the child
+    with _PROBE_LOCK:
+        # The child inherits this. A collection there would free objects whose
+        # threads the fork did not copy, and a DuckDB connection, for one,
+        # waits for its threads forever.
+        collecting = gc.isenabled()
         try:
-            engage([], [], preserve_fds=[])
-        except BaseException:  # noqa: BLE001 - the child reports by exit status
-            os._exit(1)
-        os._exit(0)
+            gc.disable()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                pid = os.fork()
+            if pid == 0:  # pragma: no cover - runs only in the child
+                try:
+                    engage([], [], preserve_fds=[])
+                except BaseException:  # noqa: BLE001 - the child reports by exit status
+                    os._exit(1)
+                os._exit(0)
+        except OSError:
+            return False
+        finally:
+            if collecting:
+                gc.enable()
     while True:
         try:
             _, status = os.waitpid(pid, 0)

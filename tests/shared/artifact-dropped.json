@@ -1,0 +1,21 @@
+{
+  "description": "What happens to a reply whose document makes no version: its tag never closes, its opening tag is malformed, or its frontmatter is refused. The model is told why (`reminder` is part of that message), in a stream and in a plain chat call alike. A document with the id `notes` restored from an earlier conversation, with `saved` as its only version, keeps that version and still renders it.",
+  "saved": "Saved.\n",
+  "cases": [
+    {
+      "name": "a tag that never closes",
+      "reply": "<artifact id=\"notes\" title=\"Notes\">\nNever closed.",
+      "reminder": "was never closed"
+    },
+    {
+      "name": "a malformed opening tag",
+      "reply": "<artifact id=\"Bad Id\" title=\"Notes\">\nBody.\n</artifact>",
+      "reminder": "had a malformed opening tag"
+    },
+    {
+      "name": "refused frontmatter",
+      "reply": "<artifact id=\"notes\" title=\"Notes\">\n---\nfilters: [x.lua]\n---\n\nBody.\n</artifact>",
+      "reminder": "The document `notes` was not saved"
+    }
+  ]
+}

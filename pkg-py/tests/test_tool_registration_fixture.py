@@ -10,6 +10,7 @@ import pytest
 from chatlas import Tool
 
 from commons import DataSource, data_source, measure
+from commons._artifacts._store import ArtifactStore
 from commons._catalog import Manifest, Relation
 from commons._data_source import TableId
 from commons._definitions import ExportRecord, Registry
@@ -114,10 +115,13 @@ def _tools(shape_name: str, trusted_only: bool = False) -> list[Tool]:
         )
         for spec in shape.get("semantic_stubs", [])
     }
-    return build_commons_tools(
+    # A trusted-only agent writes no documents, so it has no store.
+    store = None if trusted_only else ArtifactStore(lambda m, a: None)
+    tools = build_commons_tools(
         ToolContext(
             sources=sources,
             trusted_only=trusted_only,
+            artifacts=store,
             measures={spec["name"]: _measure(spec) for spec in shape["measures"]},
             definitions=Registry(
                 [
@@ -128,6 +132,9 @@ def _tools(shape_name: str, trusted_only: bool = False) -> list[Tool]:
             ),
         )
     )
+    if store is not None:
+        store.close()
+    return tools
 
 
 def registered(shape_name: str, trusted_only: bool = False) -> list[str]:

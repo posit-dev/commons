@@ -10,17 +10,30 @@ tracking.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import copy
 import logging
 import warnings
 import weakref
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, Literal, NoReturn, get_args
 
 from chatlas import Chat, StreamController, Tool, Turn, UserTurn
-from chatlas.types import ChatResponse, Content, SubmitInputArgsT
+from chatlas.types import (
+    ChatResponse,
+    Content,
+    ContentToolRequest,
+    SubmitInputArgsT,
+)
 from pydantic import BaseModel
 
+from ._artifacts._commons import resolve_artifact_input
+from ._artifacts._store import (
+    ARTIFACT_FOLLOWUP_LIMIT,
+    ArtifactStore,
+    edit_artifact_tools,
+    turns_artifact_values,
+)
 from ._citation_scan import CitationScanner
 from ._citations import (
     CitationRequest,
@@ -106,6 +119,16 @@ class Agent(Chat[Any, Any]):
     process, so it needs no sandbox, and it cannot be combined with
     `network="full"`. It needs at least one measure, governed metric,
     or warehouse semantic model.
+
+    A normal agent can also write documents: reports in Quarto's format,
+    whose cells run when they render, each document in its own sandboxed
+    session. In `stream_async()` a document knits as it streams, and when it
+    runs with errors the model fixes them before the answer ends. `chat()`
+    saves each document after the reply and prints where it was written.
+    Each version is a directory with `report.qmd`, `_quarto.yml`, and the
+    rendered `report.html`. The directories are temporary: they are deleted
+    when the agent is garbage collected or Python exits, so copy any report
+    you want to keep.
 
     `log` requests trajectory capture with OpenTelemetry (default `False`).
     It needs the `tracing` extra (`pip install 'commons[tracing]'`), and warns
@@ -223,6 +246,19 @@ class Agent(Chat[Any, Any]):
                 )
             )
             self._restore_reminder_pending = False
+            # Documents run code too, so a trusted-only agent writes none.
+            self._artifacts: ArtifactStore | None = None
+            if not trusted_only:
+                store = ArtifactStore(
+                    lambda method, arguments: resolve_artifact_input(
+                        commons, method, arguments
+                    ),
+                    network=network,
+                )
+                self._artifacts = store
+                # The callback names only the store, so it never keeps the
+                # agent alive.
+                weakref.finalize(self, store.close)
 
             context = ToolContext(
                 sources=sources,
@@ -234,6 +270,7 @@ class Agent(Chat[Any, Any]):
                 injections=self._injections,
                 first_touch=self._first_touch,
                 trusted_only=trusted_only,
+                artifacts=self._artifacts,
             )
             tools = build_commons_tools(context)
             self._python: WorkerThread | None = None
@@ -309,29 +346,63 @@ class Agent(Chat[Any, Any]):
 
         A reminder queued with `queue_restore_reminder()` rides this turn,
         and a turn that fails leaves it queued for the next one.
+
+        Documents the reply writes are saved after it, in a temporary
+        directory that is deleted with the agent. One that runs with errors
+        gets up to two hidden turns in which the model fixes it.
         """
         was_pending = self._restore_reminder_pending
         inputs = self._prepare_turn_inputs(args)
         self._reset_citation_request()
-        # A synchronous chat cannot await an async tool, so chatlas
-        # refuses to run while the async run_python tool is registered.
-        # This workaround swaps in the sync variant of run_python for this call.
-        swap = any(tool.name == EXECUTION_TOOL for tool in self.get_tools())
-        if swap:
-            self.register_tool(self._run_python_sync, force=True)
+        swaps = self._sync_tools()
+        for sync_tool, _ in swaps:
+            self.register_tool(sync_tool, force=True)
         turn = start_turn_span(trajectory_user()) if self._tracing else None
         try:
             with as_current(turn):
+                n_turns = len(self.get_turns())
                 response = super().chat(
                     *inputs, echo=echo, stream=stream, kwargs=kwargs
                 )
+                self._consume_restore_reminder(was_pending)
+                store = self._artifacts
+                for followups in range(ARTIFACT_FOLLOWUP_LIMIT + 1):
+                    if store is None:
+                        break
+                    turns = self.get_turns()
+                    store.save_turn_documents(turns[n_turns:], echo=echo != "none")
+                    if followups == ARTIFACT_FOLLOWUP_LIMIT or not store.reminders:
+                        break
+                    # As in a stream, the model fixes what failed to render in
+                    # a hidden turn, and its reply to that turn is the answer.
+                    n_turns = len(turns)
+                    response = super().chat(
+                        *self._prepare_turn_inputs([]),
+                        echo=echo,
+                        stream=stream,
+                        kwargs=kwargs,
+                    )
         finally:
             if turn is not None:
                 turn.end()
-            if swap:
-                self.register_tool(self._run_python, force=True)
-        self._consume_restore_reminder(was_pending)
+            for _, async_tool in swaps:
+                self.register_tool(async_tool, force=True)
         return response
+
+    def _sync_tools(self) -> list[tuple[Tool, Tool]]:
+        """The registered async tools with their sync variants, for ``chat()``.
+
+        A synchronous chat cannot await an async tool, so chatlas refuses to
+        run while one is registered.
+        """
+        swaps: list[tuple[Tool, Tool]] = []
+        names = {tool.name: tool for tool in self.get_tools()}
+        if EXECUTION_TOOL in names:
+            swaps.append((self._run_python_sync, self._run_python))
+        edit = names.get("edit_artifact")
+        if isinstance(edit, Tool) and self._artifacts is not None:
+            swaps.append((edit_artifact_tools(self._artifacts)[1], edit))
+        return swaps
 
     async def stream_async(
         self,
@@ -373,7 +444,18 @@ class Agent(Chat[Any, Any]):
         )
         # Read now: the stream is pulled outside the session that asked.
         user = trajectory_user() if self._tracing else None
-        return self._projected(raw, from_index, was_pending, controller, user)
+
+        async def followup() -> AsyncGenerator[Any, None]:
+            # A hidden turn whose only inputs are the pending instructions.
+            return await super(Agent, self).stream_async(
+                *self._prepare_turn_inputs([]),
+                content=content,
+                echo=echo,
+                kwargs=kwargs,
+                controller=controller,
+            )
+
+        return self._projected(raw, from_index, was_pending, controller, user, followup)
 
     # Citations are always projected, so reserved model markup cannot reach
     # the browser whatever the display layer does with the stream.
@@ -384,50 +466,94 @@ class Agent(Chat[Any, Any]):
         was_pending: bool,
         controller: StreamController | None = None,
         user: str | None = None,
+        followup: Callable[[], Awaitable[AsyncGenerator[Any, None]]] | None = None,
     ) -> AsyncGenerator[str | Content, None]:
         # `raw` is the stream chatlas returns, before citation projection.
         turn = start_turn_span(user) if self._tracing else None
+        store = self._artifacts
+        scanner = CitationScanner(
+            self._corpus,
+            on_artifact=store.scan_handler() if store is not None else None,
+        )
+        # Whether text has arrived since the last break between tool rounds.
+        text_open = False
         try:
-            scanner = CitationScanner(self._corpus)
             # chatlas checks the controller only between chunks, so a running
-            # run_python call would otherwise finish before a stop takes effect.
+            # tool call would otherwise finish before a stop takes effect.
             watch = (
-                asyncio.ensure_future(self._stop_python_when(controller))
+                asyncio.ensure_future(self._stop_tools_when(controller))
                 if controller is not None and self._python is not None
                 else None
             )
-            try:
-                while True:
-                    # chatlas starts its spans on the first pull of `raw`,
-                    # under whatever is current then. The turn span is current
-                    # only while `raw` is pulled: this generator's body runs in
-                    # whichever context pulls it, so a span attached across a
-                    # `yield` could be detached in another.
-                    with as_current(turn):
-                        try:
-                            chunk = await anext(raw)
-                        except StopAsyncIteration:
-                            break
-                    # A provider's structured content passes through untouched;
-                    # only the model's own text can carry the reserved dialect.
-                    if not isinstance(chunk, str):
-                        yield chunk
-                        continue
-                    projected = scanner.feed(chunk)
-                    if projected:
-                        yield projected
-            finally:
-                if watch is not None:
-                    watch.cancel()
-                # A consumer that walks away early without cancelling still
-                # closes the provider's stream.
-                await raw.aclose()
+            followups = 0
+            while True:
+                try:
+                    while True:
+                        # chatlas starts its spans on the first pull of `raw`,
+                        # under whatever is current then. The turn span is
+                        # current only while `raw` is pulled: this generator's
+                        # body runs in whichever context pulls it, so a span
+                        # attached across a `yield` could be detached in
+                        # another.
+                        with as_current(turn):
+                            try:
+                                chunk = await anext(raw)
+                            except StopAsyncIteration:
+                                break
+                        # A provider's structured content passes through
+                        # untouched; only the model's own text can carry the
+                        # reserved dialect.
+                        if not isinstance(chunk, str):
+                            # With content="all", chatlas puts no text between
+                            # tool rounds. A tag counts only at the start of a
+                            # line, so end the line the call interrupts.
+                            if text_open and isinstance(chunk, ContentToolRequest):
+                                text_open = False
+                                gap = scanner.feed("\n\n")
+                                if gap:
+                                    yield gap
+                            yield chunk
+                            continue
+                        text_open = True
+                        projected = scanner.feed(chunk)
+                        if projected:
+                            yield projected
+                finally:
+                    if watch is not None:
+                        watch.cancel()
+                    # A consumer that walks away early without cancelling
+                    # still closes the provider's stream.
+                    await raw.aclose()
 
-            self._consume_restore_reminder(was_pending)
+                self._consume_restore_reminder(was_pending)
 
-            tail = scanner.finish()
-            if tail:
-                yield tail
+                tail = scanner.finish()
+                if tail:
+                    yield tail
+
+                # Documents written in this reply may still be rendering. Once
+                # they finish, any errors go back to the model in a hidden
+                # turn, so the same response carries the fix.
+                if (
+                    store is None
+                    or followup is None
+                    or followups >= ARTIFACT_FOLLOWUP_LIMIT
+                    or _cancelled(controller)
+                ):
+                    break
+                await _until_settled(store.settled(), controller)
+                if not store.reminders or _cancelled(controller):
+                    break
+                followups += 1
+                raw = await followup()
+                watch = (
+                    asyncio.ensure_future(self._stop_tools_when(controller))
+                    if controller is not None and self._python is not None
+                    else None
+                )
+                gap = scanner.feed("\n\n")
+                if gap:
+                    yield gap
 
             tag = derive_provenance_tag(
                 collect_appended_tags(self.get_turns(), from_index),
@@ -445,15 +571,25 @@ class Agent(Chat[Any, Any]):
             if aside:
                 yield aside
         finally:
+            # A stream that failed or was closed inside a document drops it,
+            # which stops its run.
+            scanner.finish()
             if turn is not None:
                 turn.end()
 
-    async def _stop_python_when(self, controller: StreamController) -> None:
-        """Stop the Python session's calls once ``controller`` is cancelled."""
-        while not controller.cancelled:
+    async def _stop_tools_when(self, controller: StreamController) -> None:
+        """Stop running Python calls and edits once ``controller`` is cancelled."""
+        while True:
             await asyncio.sleep(STOP_POLL_INTERVAL)
-        if self._python is not None:
-            self._python.stop_calls()
+            # chatlas still makes the reply's remaining tool calls after a
+            # stop, so keep stopping them until the stream ends.
+            if not controller.cancelled:
+                continue
+            if self._python is not None:
+                self._python.stop_calls()
+            if self._artifacts is not None:
+                # On another thread, because a stopped edit still writes its files.
+                await asyncio.to_thread(self._artifacts.stop_edits)
 
     # ---- chatlas.Chat entry points an Agent does not support ----------------------
 
@@ -523,6 +659,12 @@ class Agent(Chat[Any, Any]):
     def set_turns(self, turns: Sequence[Turn]) -> None:
         """Replace the conversation, dropping any reminder queued for it."""
         self._restore_reminder_pending = False
+        # Editing a message or switching branches keeps only some of the
+        # turns, so the documents become what those turns wrote, as of their
+        # last version there. They render again when they're next needed.
+        if self._artifacts is not None:
+            self._artifacts.reset()
+            self._artifacts.restore(turns_artifact_values(turns))
         super().set_turns(turns)
 
     def _reset_citation_request(self) -> None:
@@ -537,6 +679,8 @@ class Agent(Chat[Any, Any]):
         self, inputs: Sequence[Content | str]
     ) -> list[Content | str]:
         prepared = append_turn_reminder(inputs, self.model)
+        if self._artifacts is not None:
+            prepared = [*prepared, *self._artifacts.take_reminders()]
         # The reminder is about the Python session, which a trusted-only
         # agent does not have.
         if self._restore_reminder_pending and not self._trusted_only:
@@ -644,3 +788,18 @@ def _system_prompt(
         trusted_only=trusted_only,
     )
     return render_system_prompt(system_prompt_template(), data)
+
+
+def _cancelled(controller: StreamController | None) -> bool:
+    return controller is not None and bool(controller.cancelled)
+
+
+async def _until_settled(
+    settled: concurrent.futures.Future[None], controller: StreamController | None
+) -> None:
+    """Wait for ``settled``, or until the stream is stopped, whichever is first."""
+    waiting = asyncio.wrap_future(settled)
+    while not waiting.done():
+        if _cancelled(controller):
+            return
+        await asyncio.wait({waiting}, timeout=STOP_POLL_INTERVAL)

@@ -5,6 +5,7 @@ only when its table is first used, and a table then reflects that value for the
 lifetime of the source.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -256,3 +257,17 @@ def test_overlapping_labels_load_only_the_one_the_error_named(
 
     assert source.query(f'SELECT count(*) AS n FROM "{long_label}"') == [{"n": 2}]
     assert reads == ["long-pin"]
+
+
+def test_threads_that_first_use_a_pin_together_read_it_once(
+    board: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Documents query from threads of their own, and a pin's table is created only once."""
+    reads = record_reads(board, monkeypatch)
+    source = data_source(board, tables={"sales": "sales-pin"})
+
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(source.query, ["SELECT count(*) AS n FROM sales"] * 16))
+
+    assert results == [[{"n": 2}]] * 16
+    assert reads == ["sales-pin"]

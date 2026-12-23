@@ -12,15 +12,17 @@ a live conversation to attach it to.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from chatlas import ContentToolResult, Tool
 from chatlas.types import ToolAnnotations
 
+from ._backends import DuckDBBackend
 from ._catalog import (
     CatalogAuthorizationError,
     Manifest,
@@ -65,6 +67,9 @@ from ._semantic_models import (
     semantic_registry,
 )
 from ._skills import Skill, builtin_skills
+
+if TYPE_CHECKING:
+    from ._artifacts._store import ArtifactStore
 
 __all__ = [
     "FirstTouch",
@@ -128,6 +133,8 @@ class ToolContext:
     # Measure name to the arguments commons supplies, from resolve_injections.
     injections: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     first_touch: FirstTouch = field(default_factory=FirstTouch)
+    # The conversation's documents; None for an agent that writes none.
+    artifacts: ArtifactStore | None = None
 
     def __post_init__(self) -> None:
         if self.trusted_only:
@@ -200,6 +207,10 @@ def build_commons_tools(context: ToolContext) -> list[Tool]:
     )
     if not context.trusted_only:
         tools.append(_run_sql(context))
+    if context.artifacts is not None:
+        from ._artifacts._store import edit_artifact_tools
+
+        tools.append(edit_artifact_tools(context.artifacts)[0])
     tools.append(_load_skill([tool.name for tool in tools]))
     return tools
 
@@ -544,11 +555,22 @@ def run_measure(
     # a board source has to have read its pins before that connection can
     # answer: the measure holds the connection, not the DataSource, so
     # the read-on-demand that query() does never fires for it.
+    held: dict[int, Any] = {}
     for argument in injected:
         source = sources.get(argument)
-        if source is not None:
-            source.ensure_loaded()
-    return record, args, record.func(**args, **injected)
+        if source is None:
+            continue
+        source.ensure_loaded()
+        # A DuckDB connection serves one thread at a time, and the measure
+        # holds it directly rather than through the source's query().
+        if isinstance(source.backend, DuckDBBackend):
+            held[id(source.backend.lock)] = source.backend.lock
+    with contextlib.ExitStack() as locks:
+        # One order for every measure, whatever names its sources go by, so
+        # two measures sharing sources never wait on each other.
+        for key in sorted(held):
+            locks.enter_context(held[key])
+        return record, args, record.func(**args, **injected)
 
 
 def _parse_json_arguments(arguments: Any) -> dict[str, Any]:

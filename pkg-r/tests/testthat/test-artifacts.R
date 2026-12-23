@@ -774,6 +774,17 @@ test_that("outside Shiny, a call's documents are knitted and reported", {
   )
 })
 
+test_that("outside Shiny, a document that isn't saved is reported", {
+  for (case in shared_fixture("artifact-dropped")$cases) {
+    store <- new_artifact_store(resolve_input = function(method, args) NULL)
+    turn <- ellmer::AssistantTurn(list(ellmer::ContentText(case$reply)))
+
+    expect_warning(save_turn_artifacts(store, list(turn)), "not saved")
+    expect_length(store$reminders, 1)
+    expect_match(store$reminders, case$reminder, fixed = TRUE, info = case$name)
+  }
+})
+
 # --- restored conversations ------------------------------------------------------
 
 prose_store <- function() {
@@ -805,6 +816,17 @@ test_that("saved turns show each document tag as a link to the document", {
 
   replayed <- ellmer::contents_replay(ellmer::contents_record(projected[[2]]))
   expect_identical(replayed@contents[[1]]@display, contents[[1]]@display)
+})
+
+test_that("a restored id that could leave the store's root is skipped", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  entry <- list(title = "T", sources = list("Body.\n"))
+  values <- list(entry, entry, entry, entry)
+  names(values) <- c("/tmp/escape", "../escape", "Doc", "doc")
+
+  artifact_store_restore(store, values)
+
+  expect_identical(ls(store$pending), "doc")
 })
 
 test_that("a restored document renders when it's first needed", {
@@ -953,6 +975,24 @@ test_that("a restored document can be edited or rewritten before it's opened", {
   wait_for_promise(committed$rendered)
   expect_identical(committed$version, 3L)
   expect_length(ls(rewritten$pending), 0)
+})
+
+test_that("a restored document survives a dropped rewrite", {
+  spec <- shared_fixture("artifact-dropped")
+  values <- list(notes = list(title = "Notes", sources = list(spec$saved)))
+  for (case in spec$cases) {
+    store <- new_artifact_store(resolve_input = function(method, args) NULL)
+    artifact_store_restore(store, values)
+    scanner <- citation_scanner(on_artifact = artifact_scan_handler(store))
+    scanner$feed(case$reply)
+    scanner$finish()
+
+    expect_match(store$reminders, case$reminder, fixed = TRUE, info = case$name)
+    expect_identical(artifact_store_values(store), values)
+    artifact <- artifact_get(store, "notes")
+    wait_until_ready(store, "notes")
+    expect_match(paste(artifact$html, collapse = ""), "Saved.", fixed = TRUE)
+  }
 })
 
 test_that("a streamed reply's turn keeps its text and shows the link", {

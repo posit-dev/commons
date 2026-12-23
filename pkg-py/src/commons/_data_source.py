@@ -391,15 +391,19 @@ class DataSource:
         # the tables it reports missing: run it, load the pending tables the
         # error names, retry. A genuine error (bad column, syntax) surfaces
         # unchanged, and each pass either loads a table or stops, so the loop
-        # is bounded.
-        while True:
-            try:
-                return self.backend.query(sql)
-            except Exception as error:
-                todo = self._pending_tables_named_in(str(error))
-                if not todo:
-                    raise
-                self._load_pins(todo)
+        # is bounded. The lock spans the retry, so a table another thread
+        # loads between the failure and the check cannot look genuinely absent.
+        backend = self.backend
+        assert isinstance(backend, DuckDBBackend)
+        with backend.lock:
+            while True:
+                try:
+                    return backend.query(sql)
+                except Exception as error:
+                    todo = self._pending_tables_named_in(str(error))
+                    if not todo:
+                        raise
+                    self._load_pins(todo)
 
     def _pending_tables_named_in(self, message: str) -> list[str]:
         """Pending labels DuckDB reported as missing relations.
@@ -459,12 +463,18 @@ class DataSource:
         assert self.pending is not None
         backend = self.backend
         assert isinstance(backend, DuckDBBackend)
-        with commons_span(
-            "commons_data_source_read_board",
-            {"commons.data_source.n_tables": len(labels)},
+        with (
+            backend.lock,
+            commons_span(
+                "commons_data_source_read_board",
+                {"commons.data_source.n_tables": len(labels)},
+            ),
         ):
             for position, label in enumerate(labels):
-                pin = self.pending.pins[label]
+                # Another thread may have loaded it while this one waited.
+                pin = self.pending.pins.get(label)
+                if pin is None:
+                    continue
                 value = self.pending.board.pin_read(pin)
                 if not is_frame(value):
                     raise TypeError(

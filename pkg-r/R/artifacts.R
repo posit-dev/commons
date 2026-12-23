@@ -214,8 +214,9 @@ artifact_store_restore <- function(store, values) {
   for (id in names(values)) {
     entry <- values[[id]]
     sources <- as.character(unlist(entry$sources))
+    # The id names the version's directory under the store's root.
     if (
-      !rlang::is_string(id) ||
+      !is_artifact_id(id) ||
         !rlang::is_string(entry$title) ||
         length(sources) == 0 ||
         !is.null(store$artifacts[[id]])
@@ -356,6 +357,23 @@ artifact_ensure <- function(store, id) {
   artifact
 }
 
+# Returns a restored document to `pending` when its rewrite was dropped. The
+# rewrite's tag took it out, and the restored version has still to render.
+artifact_shelve <- function(store, id) {
+  artifact <- store$artifacts[[id]]
+  if (length(artifact$versions) == 0 || !is.na(artifact_latest_dir(artifact))) {
+    return(invisible())
+  }
+  rm(list = id, envir = store$artifacts)
+  entry <- drop_nulls(list(
+    title = artifact$title,
+    sources = lapply(artifact$versions, `[[`, "source"),
+    thumbnail = artifact$thumbnail
+  ))
+  assign(id, entry, envir = store$pending)
+  invisible()
+}
+
 artifact_latest_dir <- function(artifact) {
   artifact$versions[[length(artifact$versions)]]$dir
 }
@@ -391,6 +409,7 @@ artifact_scan_handler <- function(store) {
           run = run
         )
         if (!is.null(committed$error)) {
+          artifact_shelve(store, event$id)
           artifact_remind(
             store,
             artifact_rejected_reminder(event$id, committed$error)
@@ -420,6 +439,7 @@ artifact_scan_handler <- function(store) {
         if (!is.null(event$id) && !is.null(store$streams[[event$id]])) {
           artifact_run_cancel(store$streams[[event$id]])
           rm(list = event$id, envir = store$streams)
+          artifact_shelve(store, event$id)
         }
         artifact_notify(store, event)
         artifact_remind(store, artifact_scan_reminder(event))
@@ -959,8 +979,11 @@ save_turn_artifacts <- function(store, turns) {
     return(invisible())
   }
   committed <- list()
+  unread <- character()
   on_artifact <- function(event) {
-    if (identical(event$type, "close")) {
+    if (identical(event$type, "error")) {
+      unread <<- c(unread, artifact_scan_reminder(event))
+    } else if (identical(event$type, "close")) {
       committed[[length(committed) + 1L]] <<- c(
         list(id = event$id),
         artifact_commit(store, event$id, event$title, event$body)
@@ -974,6 +997,10 @@ save_turn_artifacts <- function(store, turns) {
     scanner$finish()
   }
 
+  for (problem in unread) {
+    artifact_remind(store, problem)
+    cli::cli_warn("{problem}")
+  }
   for (item in committed) {
     if (!is.null(item$error)) {
       artifact_remind(store, artifact_rejected_reminder(item$id, item$error))

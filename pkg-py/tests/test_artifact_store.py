@@ -1,0 +1,573 @@
+"""The documents an agent writes: saved, knitted, edited, and fixed by the model.
+
+A document the model writes must reach the user as a saved, rendered version,
+and errors in its code must go back to the model so it fixes them before the
+answer ends. These tests run the real chat loop with a scripted provider, real
+document sessions, and a real Commons over DuckDB.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import AsyncIterator
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+from chatlas import AssistantTurn, Chat, StreamController, UserTurn
+from chatlas.types import Content, ContentToolRequest, ContentToolResult
+
+from commons import Agent, Commons, data_source
+from commons._artifacts._store import (
+    ARTIFACT_FOLLOWUP_LIMIT,
+    ArtifactStore,
+    turns_artifact_values,
+)
+from commons._citation_scan import CitationScanner
+from commons._execution._sandbox import protection_mode
+from commons._reminders import ContentTurnReminder
+
+from ._provider import ScriptedProvider, collect, scripted_chat, text
+from ._shared import load_shared_fixture
+
+try:
+    _PROTECTION = protection_mode()
+except RuntimeError:
+    _PROTECTION = None
+
+pytestmark = pytest.mark.skipif(
+    _PROTECTION is None or os.name != "posix",
+    reason="this host cannot sandbox the worker",
+)
+
+DROPPED: dict[str, Any] = load_shared_fixture("artifact-dropped")
+
+DICTIONARY = """
+name: retail sales
+tables:
+  - name: sales
+    description: One row per order line.
+    columns:
+      - name: revenue
+        type: number(quantity)
+      - name: region
+        type: enum
+        values: [Americas, EMEA]
+"""
+
+BROKEN = (
+    '<artifact id="sales" title="Sales">\n---\ntitle: Sales\n---\n\n'
+    "```{python}\nundefined_name\n```\n</artifact>"
+)
+
+CLEAN = (
+    '<artifact id="sales" title="Sales">\n---\ntitle: Sales\n---\n\n'
+    "```{python}\nlen(commons.run_sql('SELECT * FROM sales'))\n```\n</artifact>"
+)
+
+
+@pytest.fixture
+def sales_commons(tmp_path: Path) -> Commons:
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    frame = pd.DataFrame({"revenue": [500.0, 900.0], "region": ["EMEA", "Americas"]})
+    return Commons(
+        data_sources={"sales_db": data_source(sales=frame, dictionary=dictionary)}
+    )
+
+
+def provider_of(chat: Chat) -> ScriptedProvider:
+    provider = chat.provider
+    assert isinstance(provider, ScriptedProvider)
+    return provider
+
+
+def store_of(agent: Agent) -> ArtifactStore:
+    store = agent._artifacts
+    assert store is not None
+    return store
+
+
+class DroppedProvider(ScriptedProvider):
+    """Streams its scripted answer, then loses the connection."""
+
+    async def chat_perform_async(self, **kwargs: Any) -> AsyncIterator[Content]:  # type: ignore[override]
+        chunks = await super().chat_perform_async(**kwargs)
+
+        async def dropped() -> AsyncIterator[Content]:
+            async for chunk in chunks:
+                yield chunk
+            await asyncio.sleep(2)
+            raise ConnectionError("connection reset")
+
+        return dropped()
+
+
+def restored_store() -> ArtifactStore:
+    store = ArtifactStore(lambda m, a: None)
+    store.restore({"notes": {"title": "Notes", "sources": [DROPPED["saved"]]}})
+    return store
+
+
+def reminders_in(turn: Any) -> list[str]:
+    return [c.text for c in turn.contents if isinstance(c, ContentTurnReminder)]
+
+
+async def test_a_streamed_document_with_errors_goes_back_to_the_model(
+    sales_commons: Commons,
+) -> None:
+    client = scripted_chat(
+        [text("Here it is.\n\n", BROKEN[:40], BROKEN[40:], "\n\nDone."), text("Fixed.")]
+    )
+    agent = Agent(client, sales_commons)
+
+    chunks = await collect(await agent.stream_async("Write a report."))
+    shown = "".join(c for c in chunks if isinstance(c, str))
+
+    assert (
+        '<commons-artifact-link artifact="sales">Sales</commons-artifact-link>' in shown
+    )
+    assert "undefined_name" not in shown
+    assert "Fixed." in shown
+    # The hidden turn carried the errors, and the user never saw them.
+    followup = provider_of(client).requests[1][-1]
+    (reminder,) = reminders_in(followup)
+    assert "Version 1 of the document `sales` ran with errors" in reminder
+    assert "NameError" in reminder
+    artifact = store_of(agent).get("sales")
+    assert artifact is not None
+    report = artifact.versions[-1].dir
+    assert report is not None
+    assert (report / "report.qmd").read_text().startswith("---\ntitle: Sales\n---")
+    assert (report / "_quarto.yml").is_file()
+    assert "commons-cell-error" in (report / "report.html").read_text()
+
+
+async def test_edit_artifact_saves_and_renders_a_new_version(
+    sales_commons: Commons,
+) -> None:
+    edit = ContentToolRequest(
+        id="call-1",
+        name="edit_artifact",
+        arguments={
+            "id": "sales",
+            "old_string": "len(commons.run_sql('SELECT * FROM sales'))",
+            "new_string": "6 * 7",
+        },
+    )
+    client = scripted_chat([[*text(CLEAN), edit], text("Updated.")])
+    agent = Agent(client, sales_commons)
+
+    await collect(await agent.stream_async("Write a report, then change it."))
+
+    results = [
+        c
+        for turn in agent.get_turns()
+        for c in turn.contents
+        if isinstance(c, ContentToolResult)
+    ]
+    assert [r.value for r in results] == ["Saved version 2 of `sales`."]
+    artifact = store_of(agent).get("sales")
+    assert artifact is not None
+    assert len(artifact.versions) == 2
+    assert any("42" in piece for piece in artifact.html)
+
+
+async def test_an_unclosed_document_is_reported_to_the_model(
+    sales_commons: Commons,
+) -> None:
+    client = scripted_chat([text('<artifact id="notes">\nNever closed.'), text("Ok.")])
+    agent = Agent(client, sales_commons)
+
+    shown = "".join(
+        c
+        for c in await collect(await agent.stream_async("Notes?"))
+        if isinstance(c, str)
+    )
+
+    assert "Never closed" not in shown
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert "was never closed with `</artifact>`" in reminder
+
+
+@pytest.mark.parametrize("content", ["text", "all"])
+async def test_a_document_right_after_a_tool_call_is_saved(
+    sales_commons: Commons, content: Any
+) -> None:
+    """The text before a tool call often has no newline, and a tag must start a line."""
+    call = ContentToolRequest(
+        id="call-1", name="run_sql", arguments={"sql": "SELECT 1 AS n"}
+    )
+    client = scripted_chat([[*text("I will look first."), call], text(CLEAN)])
+    agent = Agent(client, sales_commons)
+
+    chunks = await collect(await agent.stream_async("Write a report.", content=content))
+    shown = "".join(c for c in chunks if isinstance(c, str))
+
+    assert store_of(agent).ids() == ["sales"]
+    assert "<artifact" not in shown
+    assert "<commons-artifact-link" in shown
+
+
+async def test_a_provider_error_mid_document_stops_its_run(
+    sales_commons: Commons,
+) -> None:
+    """Otherwise the document's session keeps running and its view waits forever."""
+    # A cell deaf to the interrupt takes seconds to close.
+    deaf = (
+        "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        "time.sleep(50)\n```\nMore"
+    )
+    half = CLEAN.split("len(")[0] + deaf
+    agent = Agent(Chat(provider=DroppedProvider([text(half)])), sales_commons)
+    store = store_of(agent)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+
+    ticks: list[float] = []
+
+    async def tick() -> None:
+        while True:
+            ticks.append(time.monotonic())
+            await asyncio.sleep(0.05)
+
+    ticking = asyncio.ensure_future(tick())
+    with pytest.raises(ConnectionError):
+        await collect(await agent.stream_async("Write a report."))
+    ticks.append(time.monotonic())
+    ticking.cancel()
+
+    # Other sessions share this loop, so closing the document can't block it.
+    assert max(b - a for a, b in pairwise(ticks)) < 1
+    assert store._streams == {}
+    assert events[-1]["type"] == "error"
+    assert events[-1]["reason"] == "unclosed"
+    (reminder,) = store.reminders
+    assert "was never closed" in reminder
+
+
+async def test_stopping_the_answer_interrupts_an_edit(sales_commons: Commons) -> None:
+    """The stop button must not wait for a slow cell, in this call or the next one."""
+    slow = ContentToolRequest(
+        id="call-1",
+        name="edit_artifact",
+        arguments={
+            "id": "sales",
+            "old_string": "len(commons.run_sql('SELECT * FROM sales'))",
+            "new_string": "import time; time.sleep(50)",
+        },
+    )
+    second = slow.model_copy(
+        update={
+            "id": "call-2",
+            "arguments": {
+                "id": "sales",
+                "old_string": "time.sleep(50)",
+                "new_string": "time.sleep(51)",
+            },
+        }
+    )
+    client = scripted_chat([text(CLEAN), [slow, second]])
+    agent = Agent(client, sales_commons)
+    await collect(await agent.stream_async("Write a report."))
+    store = store_of(agent)
+    controller = StreamController()
+    loop = asyncio.get_running_loop()
+
+    def stop_once_editing(event: dict[str, Any]) -> None:
+        if event["type"] == "version" and event["version"] == 2:
+            loop.call_later(1, controller.cancel)
+
+    store.listener = stop_once_editing
+    stream = await agent.stream_async("Change it.", controller=controller)
+    await asyncio.wait_for(collect(stream), timeout=20)
+
+    artifact = store.get("sales")
+    assert artifact is not None
+    # Each edit is saved, and its document says why the cell has no result.
+    assert len(artifact.versions) == 3
+    assert artifact.status == "ready"
+    assert artifact.errors == ["Cell 1: the run was stopped."]
+
+
+async def test_a_prose_edit_runs_a_stopped_cell_again() -> None:
+    """Reusing the stopped result would leave the cell broken for good."""
+    store = ArtifactStore(lambda m, a: None)
+    source = "```{python}\nimport time; time.sleep(3); 6 * 7\n```\n\nOld.\n"
+    store.restore({"notes": {"title": "Notes", "sources": [source]}})
+    stopped = store.edit("notes", "Old.", "New.")
+    await asyncio.sleep(1)
+    store.stop_edits()
+    assert "the run was stopped" in str(stopped.result(30).value)
+
+    result = store.edit("notes", "New.", "Newer.").result(30)
+
+    assert result.value == "Saved version 3 of `notes`."
+    store.close()
+
+
+async def test_giving_up_on_an_edit_is_not_an_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = restored_store()
+    edit = asyncio.ensure_future(
+        asyncio.wrap_future(store.edit("notes", "Saved.", "`{python} 6 * 7`"))
+    )
+    await asyncio.sleep(0)
+    edit.cancel()
+    with caplog.at_level(logging.ERROR, logger="concurrent.futures"):
+        await asyncio.to_thread(store.rendered().result, 30)
+
+    assert caplog.records == []
+    store.close()
+
+
+async def test_a_refused_document_goes_back_to_the_model(
+    sales_commons: Commons,
+) -> None:
+    """A tag whose frontmatter is refused saves nothing, so the model must be told."""
+    refused = (
+        '<artifact id="sales" title="Sales">\n---\ntitle: Sales\n'
+        "filters: [x.lua]\n---\n\nBody.\n</artifact>"
+    )
+    client = scripted_chat([text(refused), text("Ok.")])
+    agent = Agent(client, sales_commons)
+
+    await collect(await agent.stream_async("Write a report."))
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert "The document `sales` was not saved" in reminder
+    assert store_of(agent).get("sales") is None
+
+
+async def test_streamed_fixes_stop_at_the_followup_limit(
+    sales_commons: Commons,
+) -> None:
+    """A model that never fixes its document must not loop forever."""
+    client = scripted_chat([text(BROKEN)] * (ARTIFACT_FOLLOWUP_LIMIT + 3))
+    agent = Agent(client, sales_commons)
+
+    await collect(await agent.stream_async("Write a report."))
+
+    assert len(provider_of(client).requests) == ARTIFACT_FOLLOWUP_LIMIT + 1
+
+
+def test_chat_saves_the_documents_in_its_reply(sales_commons: Commons) -> None:
+    client = scripted_chat([text(CLEAN)])
+    agent = Agent(client, sales_commons)
+
+    agent.chat("Write a report.", echo="none")
+
+    artifact = store_of(agent).get("sales")
+    assert artifact is not None
+    assert artifact.errors == []
+    assert any("<pre><code>2\n</code></pre>" in piece for piece in artifact.html)
+
+
+@pytest.mark.parametrize("case", DROPPED["cases"], ids=lambda case: case["name"])
+def test_chat_reports_a_document_it_did_not_save(
+    sales_commons: Commons, case: dict[str, Any]
+) -> None:
+    """Without a word to anyone, the document would just be gone."""
+    client = scripted_chat([text(case["reply"]), text("Ok.")])
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match="not saved"):
+        agent.chat("Notes?", echo="none")
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert case["reminder"] in reminder
+
+
+def test_chat_sends_a_document_with_errors_back_to_the_model(
+    sales_commons: Commons,
+) -> None:
+    """Outside a stream, errors in a document still reach the model in a hidden turn."""
+    client = scripted_chat([text(BROKEN), text("Fixed.")])
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match="ran with errors"):
+        agent.chat("Write a report.", echo="none")
+
+    (reminder,) = reminders_in(provider_of(client).requests[1][-1])
+    assert "Version 1 of the document `sales` ran with errors" in reminder
+    assert "NameError" in reminder
+
+
+def test_chat_fixes_stop_at_the_followup_limit(sales_commons: Commons) -> None:
+    """A model that never fixes its document must not loop forever."""
+    client = scripted_chat([text(BROKEN)] * (ARTIFACT_FOLLOWUP_LIMIT + 3))
+    agent = Agent(client, sales_commons)
+
+    with pytest.warns(UserWarning, match="ran with errors"):
+        agent.chat("Write a report.", echo="none")
+
+    assert len(provider_of(client).requests) == ARTIFACT_FOLLOWUP_LIMIT + 1
+
+
+def test_documents_are_restored_from_the_turns_that_wrote_them(
+    sales_commons: Commons,
+) -> None:
+    client = scripted_chat([text(CLEAN)])
+    agent = Agent(client, sales_commons)
+    agent.chat("Write a report.", echo="none")
+    turns = agent.get_turns()
+
+    fresh = Agent(scripted_chat(), sales_commons)
+    fresh.set_turns(turns)
+
+    store = store_of(fresh)
+    assert list(store.pending) == ["sales"]
+    artifact = store.get("sales")
+    assert artifact is not None
+    assert artifact.title == "Sales"
+    store.rendered().result(timeout=60)
+    assert artifact.status == "ready"
+
+
+@pytest.mark.parametrize("case", DROPPED["cases"], ids=lambda case: case["name"])
+def test_a_restored_document_survives_a_dropped_rewrite(case: dict[str, Any]) -> None:
+    """The saved version must still open when nothing replaced it."""
+    store = restored_store()
+    scanner = CitationScanner([], on_artifact=store.scan_handler())
+    scanner.feed(case["reply"])
+    scanner.finish()
+
+    (reminder,) = store.reminders
+    assert case["reminder"] in reminder
+    assert store.values() == {
+        "notes": {"title": "Notes", "sources": [DROPPED["saved"]]}
+    }
+    artifact = store.get("notes")
+    assert artifact is not None
+    store.rendered().result(timeout=60)
+    assert artifact.status == "ready"
+    assert any("Saved." in piece for piece in artifact.html)
+    store.close()
+
+
+def test_keeping_earlier_turns_drops_documents_written_later(
+    sales_commons: Commons,
+) -> None:
+    """Editing a message must not leave documents from the replies it replaced."""
+    agent = Agent(scripted_chat([text(CLEAN)]), sales_commons)
+    agent.chat("Write a report.", echo="none")
+    assert store_of(agent).get("sales") is not None
+
+    agent.set_turns(agent.get_turns()[:1])
+
+    store = store_of(agent)
+    assert store.get("sales") is None
+    assert store.ids() == []
+
+
+def test_a_saved_edit_is_replayed_when_documents_are_restored() -> None:
+    source = "---\ntitle: Sales\n---\n\nOld text.\n"
+    request = ContentToolRequest(
+        id="call-1",
+        name="edit_artifact",
+        arguments={"id": "sales", "old_string": "Old", "new_string": "New"},
+    )
+    history = [
+        UserTurn("Write it."),
+        AssistantTurn([f'<artifact id="sales" title="Sales">\n{source}</artifact>']),
+        AssistantTurn([request]),
+        UserTurn(
+            [ContentToolResult(value="Saved version 2 of `sales`.", request=request)]
+        ),
+    ]
+
+    values = turns_artifact_values(history)
+
+    assert values["sales"]["title"] == "Sales"
+    assert [s.strip().splitlines()[-1] for s in values["sales"]["sources"]] == [
+        "Old text.",
+        "New text.",
+    ]
+
+
+def test_a_version_that_cannot_be_written_says_so() -> None:
+    store = ArtifactStore(lambda m, a: None)
+    # A file where the document's directory should go makes every write fail.
+    (store.root / "notes").write_text("in the way")
+
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+
+    assert not isinstance(committed, str)
+    outcome = committed.rendered.result(timeout=60)
+    # The model can't fix the disk, so this is no error in the document.
+    assert outcome.errors == []
+    assert outcome.write_error
+    # The view stops waiting and tells the user.
+    (status,) = [e for e in events if e["type"] == "status"]
+    assert status["status"] == "ready"
+    assert "could not be saved to disk" in status["error"]
+
+    result = store.edit("notes", "Hello", "Goodbye").result(timeout=60)
+    assert str(result.value).startswith("Saved version 2 of `notes`.")
+    assert "could not be written" in str(result.value)
+    store.close()
+
+
+def test_editing_a_missing_document_names_the_ones_that_exist() -> None:
+    """The model needs the real ids to retry an edit aimed at the wrong one."""
+    store = ArtifactStore(lambda m, a: None)
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    with pytest.raises(ValueError, match="'notes'"):
+        store.edit("missing", "Hello", "Goodbye")
+    store.close()
+
+
+@pytest.mark.parametrize("id", ["/tmp/escape", "../escape", "a/../../b", "Sales"])
+def test_a_restored_id_that_is_not_a_document_id_is_skipped(id: str) -> None:
+    """A restored id names a directory, so one that could leave the store's root is dropped."""
+    store = ArtifactStore(lambda m, a: None)
+
+    store.restore(
+        {
+            id: {"title": "T", "sources": ["Body.\n"]},
+            "ok": {"title": "T", "sources": ["Body.\n"]},
+        }
+    )
+
+    assert list(store.pending) == ["ok"]
+    store.close()
+
+
+def test_chat_names_each_versions_own_report(
+    sales_commons: Commons, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = CLEAN.replace("SELECT *", "SELECT revenue")
+    client = scripted_chat([text(CLEAN + "\n\n" + second)])
+    agent = Agent(client, sales_commons)
+
+    agent.chat("Write a report twice.", echo="text")
+
+    printed = capsys.readouterr().out
+    assert "sales/v1/report.html" in printed
+    assert "sales/v2/report.html" in printed
+
+
+def test_chat_says_when_a_document_could_not_be_written(
+    sales_commons: Commons, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = scripted_chat([text(CLEAN)])
+    agent = Agent(client, sales_commons)
+    (store_of(agent).root / "sales").write_text("in the way")
+
+    with pytest.warns(UserWarning, match="could not be written"):
+        agent.chat("Write a report.", echo="text")
+
+    # No report exists to point to.
+    assert "report.html" not in capsys.readouterr().out
