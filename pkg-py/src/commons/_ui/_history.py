@@ -99,6 +99,15 @@ def save_as_shown(chat: shinychat.Chat, agent: Agent) -> None:
     controller.replay_ui = replay_with_current_icons
 
 
+# The asset version in the URL of an aside's icon, or of the icon in a
+# citation's title, inside a JSON string.
+_ICON_BASE = re.compile(
+    r"""((?:<shiny-aside label=\\"[^"\\]*\\" icon|"""
+    r"""<span class=\\"commons-citation-title\\"><img src)"""
+    r"""=\\"[^"\\]*?)commons-chat-[0-9.]+/figs/"""
+)
+
+
 def _use_current_icons(record: ConversationRecord) -> None:
     """Point a conversation's icons at the assets this app serves.
 
@@ -111,9 +120,7 @@ def _use_current_icons(record: ConversationRecord) -> None:
         node = record.nodes[id]
         for i, message in enumerate(node.ui or []):
             if node.ui and message.get("role") == "assistant":
-                saved = re.sub(
-                    r"commons-chat-[0-9.]+/figs/", current, json.dumps(message)
-                )
+                saved = _ICON_BASE.sub(rf"\g<1>{current}", json.dumps(message))
                 node.ui[i] = json.loads(saved)
 
 

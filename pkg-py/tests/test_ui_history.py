@@ -29,6 +29,8 @@ from shinychat._history_types import new_conversation_record
 
 import commons
 from commons._agent import Agent
+from commons._citations import citation_aside_html
+from commons._icons import set_asset_base_url
 from commons._provenance import Tag, provenance_aside
 from commons._reminders import BREVITY_TURN_REMINDER, ContentTurnReminder
 from commons._ui._assets import commons_chat_dependency
@@ -278,15 +280,24 @@ async def test_a_page_load_gives_the_model_its_own_words(
     assert restored.get_turns()[-1].text == answer
 
 
-async def test_a_citation_split_by_a_tool_call_reopens_as_it_streamed(
-    tmp_path: Path,
+@pytest.mark.parametrize("call_first", [False, True])
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(
+            f"One.\n\n{CITED.split('> ')[0]}",
+            f"> {CITED.split('> ')[1]}\n\nDone.",
+            id="inside a citation",
+        ),
+        # A tag counts only at the start of a line.
+        pytest.param("One.", f"{CITED}\n\nDone.", id="before a citation"),
+    ],
+)
+async def test_an_answer_split_by_a_tool_call_reopens_as_it_streamed(
+    before: str, after: str, call_first: bool, tmp_path: Path
 ) -> None:
-    opening, closing = CITED.split("> ")
-    client = citing_agent(
-        tmp_path,
-        [*text(f"One.\n\n{opening}"), *QUERY],
-        text(f"> {closing}\n\nDone."),
-    )
+    calls = [*QUERY, *text(before)] if call_first else [*text(before), *QUERY]
+    client = citing_agent(tmp_path, calls, text(after))
     adapter = controller_of(client).adapter
 
     streamed = "".join(await collect(client, "How many?"))
@@ -324,6 +335,25 @@ def test_a_reopened_document_is_a_link_until_someone_opens_it() -> None:
     # A rewrite that wasn't saved showed no link while it streamed.
     assert second[1].strip() == "Written."
     assert list(store.pending) == ["notes"]
+
+
+def test_each_document_link_keeps_the_title_it_was_shown_with() -> None:
+    client = agent()
+    adapter = controller_of(client).adapter
+    client.set_turns(
+        [
+            UserTurn("Write the notes."),
+            # Without a title in the frontmatter, the tag's title is used.
+            written("---\nsubtitle: EMEA\n---\n\nEMEA leads.\n"),
+            UserTurn("Rename them."),
+            written(NOTES.replace("Regional", "Final")),
+        ]
+    )
+
+    _, first, _, second = shown(adapter)
+
+    assert ">Regional notes</commons-artifact-link>" in first[1]
+    assert ">Final notes</commons-artifact-link>" in second[1]
 
 
 def test_a_trusted_only_answer_reopens_without_a_marker() -> None:
@@ -370,7 +400,16 @@ async def test_a_reopened_conversation_uses_the_icons_this_app_serves() -> None:
     controller = controller_of(agent())
     record = new_conversation_record(title="t")
     icon = "lib/commons-chat-0.0.1/figs/trusted-icon.svg"
-    turns = [UserTurn(f"What is {icon}?"), AssistantTurn(f'<img src="{icon}">')]
+    set_asset_base_url("lib/commons-chat-0.0.1")
+    marker = provenance_aside(Tag.A)
+    assert f'icon="{icon}"' in marker
+    citation = citation_aside_html(QUOTE, "Why.", "Notes", "prose")
+    icons = (marker + citation).count("commons-chat-0.0.1")
+    assert icons == 3
+    turns = [
+        UserTurn(f"What is {icon}?"),
+        AssistantTurn(f"The file {icon}.{citation}{marker}"),
+    ]
     groups: Any = [[turn.model_dump(mode="json")] for turn in turns]
     extend_record_linear(record, groups, [], ui_offset=0)
 
@@ -381,5 +420,7 @@ async def test_a_reopened_conversation_uses_the_icons_this_app_serves() -> None:
     replayed = json.dumps(answer)
     dep = commons_chat_dependency()
     assert icon in json.dumps(question)
-    assert "commons-chat-0.0.1" not in replayed
-    assert f"{dep.name}-{dep.version}/figs/trusted-icon.svg" in replayed
+    # Only the marker's icon changes, not a path the answer mentions.
+    assert f"The file {icon}." in replayed
+    assert replayed.count("commons-chat-0.0.1") == 1
+    assert replayed.count(f"{dep.name}-{dep.version}/figs/") == icons

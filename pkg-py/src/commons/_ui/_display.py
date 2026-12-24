@@ -52,6 +52,7 @@ def displayed_group(client: Agent, group: Sequence[TurnDict]) -> list[TurnDict]:
         if texts and turn.get("role") == "user" and not is_tool_result_turn(turn):
             texts[-1]["text"] += scanner.finish() + scanner.feed("\n\n")
             text_open = False
+        calls = False
         contents: list[Any] = []
         for content in turn.get("contents") or []:
             kind = content.get("content_type")
@@ -59,15 +60,18 @@ def displayed_group(client: Agent, group: Sequence[TurnDict]) -> list[TurnDict]:
                 tag = extra_tag(content.get("extra"))
                 if tag is not None:
                     tags.append(tag)
-            elif kind == "tool_request" and text_open:
-                texts[-1]["text"] += scanner.feed("\n\n")
-                text_open = False
+            elif kind == "tool_request":
+                calls = True
             elif kind == "text" and turn.get("role") == "assistant":
                 own = content["text"]
                 content = {**content, "text": scanner.feed(own), _MODEL_TEXT: own}
                 texts.append(content)
                 text_open = True
             contents.append(content)
+        # chatlas streams a turn's tool calls after all of its text.
+        if calls and text_open:
+            texts[-1]["text"] += scanner.feed("\n\n")
+            text_open = False
         projected = turn.copy()
         projected["contents"] = contents
         turns.append(projected)
