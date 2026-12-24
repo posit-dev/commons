@@ -47,6 +47,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 DROPPED: dict[str, Any] = load_shared_fixture("artifact-dropped")
+TITLES: dict[str, Any] = load_shared_fixture("artifact-title")
 
 DICTIONARY = """
 name: retail sales
@@ -925,34 +926,30 @@ def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
     store.close()
 
 
-def test_a_streamed_document_is_headed_by_its_tags_title() -> None:
-    """The skill says the tag's title is the document's title, so most
-    documents have no other. The id is a slug the user should not see."""
+@pytest.mark.parametrize("case", TITLES["cases"], ids=lambda case: case["name"])
+def test_a_document_is_headed_by_its_title(case: dict[str, Any]) -> None:
+    """The id is a slug the user should not see, in the view or the saved page."""
+    from commons._artifacts._store import artifact_select_event
+
     store = ArtifactStore(lambda m, a: None)
     events: list[dict[str, Any]] = []
     store.listener = events.append
     scanner = CitationScanner([], on_artifact=store.scan_handler())
+    heading = f"<h1>{case['title']}</h1>"
 
-    scanner.feed('<artifact id="sales" title="Sales by region">\nHello.\n</artifact>')
+    scanner.feed(case["reply"])
+    stream = store._streams[case["id"]]
+    stream.run.update(stream.source, complete=False)
+    assert heading in view_text(events)
+    # Opening it from a link meanwhile titles the drawer the same way.
+    select = artifact_select_event(store.artifacts[case["id"]], stream.run)
+    assert select["title"] == case["title"]
+
+    scanner.feed("</artifact>")
     store.settled().result(timeout=60)
-
-    assert "<h1>Sales by region</h1>" in view_text(events)
-    report = (store.root / "sales" / "v1" / "report.html").read_text(encoding="utf-8")
-    assert "<h1>Sales by region</h1>" in report
-    store.close()
-
-
-def test_opening_a_rewrite_from_its_link_names_the_rewrite() -> None:
-    from commons._artifacts._store import artifact_select_event
-
-    store, _, scan = rewrite_store()
-    scan({"type": "error", "id": "notes", "reason": "unclosed"})
-    scan({"type": "open", "id": "notes", "title": "Newer notes"})
-
-    artifact = store.get("notes")
-    assert artifact is not None
-    event = artifact_select_event(artifact, store.streaming_run("notes"))
-    assert event["title"] == "Newer notes"
+    assert heading in view_text(events)
+    report = store.root / case["id"] / "v1" / "report.html"
+    assert heading in report.read_text(encoding="utf-8")
     store.close()
 
 
@@ -1016,9 +1013,11 @@ def test_a_restored_document_is_shown_again_when_its_rewrite_is_not_saved(
         return
     assert "Saved." in view_text(events)
     kinds = [e["type"] for e in events]
-    # A new version clears the view's notice, so the reason has to follow it.
+    # The view may show another document by now, which a version would replace.
+    assert "version" not in kinds
+    # A restore clears the view's notice, so the reason has to follow it.
     reason = max(i for i, k in enumerate(kinds) if k in ("error", "rejected"))
-    assert kinds.index("version") < reason
+    assert kinds.index("restore") < reason
     assert store.values()["notes"]["sources"] == [DROPPED["saved"]]
     store.close()
 

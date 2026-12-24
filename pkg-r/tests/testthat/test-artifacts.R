@@ -977,6 +977,24 @@ test_that("a restored document can be edited or rewritten before it's opened", {
   expect_length(ls(rewritten$pending), 0)
 })
 
+test_that("a document is headed by its title, never its id", {
+  for (case in shared_fixture("artifact-title")$cases) {
+    store <- new_artifact_store(resolve_input = function(method, args) NULL)
+    scanner <- citation_scanner(on_artifact = artifact_scan_handler(store))
+    heading <- sprintf("<h1>%s</h1>", case$title)
+
+    scanner$feed(case$reply)
+    run <- store$streams[[case$id]]
+    artifact_run_update(run, run$source)
+    expect_match(paste(run$sent, collapse = ""), heading, fixed = TRUE, info = case$name)
+
+    scanner$feed("</artifact>")
+    wait_until_ready(store, case$id)
+    html <- paste(artifact_get(store, case$id)$html, collapse = "")
+    expect_match(html, heading, fixed = TRUE, info = case$name)
+  }
+})
+
 test_that("a restored document survives a dropped rewrite", {
   spec <- shared_fixture("artifact-dropped")
   values <- list(notes = list(title = "Notes", sources = list(spec$saved)))

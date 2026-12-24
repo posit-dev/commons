@@ -274,10 +274,10 @@ class ArtifactStore:
                     continue
                 self.pending[id] = {"title": title, "sources": sources}
 
-    def _materialize(self, id: str) -> None:
+    def _materialize(self, id: str, select: bool = True) -> None:
         artifact = self._ensure(id)
         latest = artifact.versions.pop()
-        self.commit(id, artifact.title, latest.source)
+        self.commit(id, artifact.title, latest.source, select=select)
 
     def _ensure(self, id: str) -> Artifact:
         artifact = self.artifacts.get(id)
@@ -426,12 +426,9 @@ class ArtifactStore:
             if artifact.versions and artifact.versions[-1].dir is None:
                 # A restored version has nothing to show until it renders,
                 # which can wait when there is no view.
-                self._shelve(id)
                 if self.listener is None:
                     return
-                artifact = self.get(id)
-                if artifact is None:
-                    return
+                self._materialize(id, select=False)
             elif artifact.versions:
                 # Not "select": the view may be showing another document.
                 self.notify({**artifact_select_event(artifact), "type": "restore"})
@@ -500,14 +497,20 @@ class ArtifactStore:
     # ---- versions ----------------------------------------------------------
 
     def commit(
-        self, id: str, title: str, source: str, run: ArtifactRun | None = None
+        self,
+        id: str,
+        title: str,
+        source: str,
+        run: ArtifactRun | None = None,
+        select: bool = True,
     ) -> Committed | str:
         """Validate and save a version, then finish running it.
 
         A streamed version's run has been going since its frontmatter
         arrived; an edited one gets a new run, which reuses the last
-        version's outputs when none of its code changed. Returns the reason
-        a version was refused, when it was.
+        version's outputs when none of its code changed. With ``select``
+        false, the view keeps the document it shows. Returns the reason a
+        version was refused, when it was.
         """
         try:
             doc = parse_artifact_document(source)
@@ -537,9 +540,13 @@ class ArtifactStore:
                 retaken = artifact.run is not run
                 artifact.run = run
             self._runs.add(run)
-        self.notify(
-            {"type": "version", "id": id, "title": artifact.title, "version": version}
-        )
+        if select:
+            title = artifact.title
+            self.notify(
+                {"type": "version", "id": id, "title": title, "version": version}
+            )
+        else:
+            self.notify({**artifact_select_event(artifact), "type": "restore"})
         if retaken:
             # The run sent nothing while the edit was on view.
             with run.sending:
@@ -1013,7 +1020,7 @@ def artifact_select_event(
     return {
         "type": "select",
         "id": artifact.id,
-        "title": artifact.title if streaming is None else streaming.title,
+        "title": artifact.title if streaming is None else streaming.heading,
         **view_pieces(pieces),
         "status": status,
         "error": failure,

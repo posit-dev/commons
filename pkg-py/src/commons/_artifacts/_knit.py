@@ -252,6 +252,12 @@ class ArtifactRun:
         return list(self._sent)
 
     @property
+    def heading(self) -> str:
+        """The document's title: its frontmatter's, or else its tag's."""
+        with self._lock:
+            return str((self._front or {}).get("title") or self.title)
+
+    @property
     def front_error(self) -> str | None:
         """Why the frontmatter was refused, or None."""
         with self._lock:
