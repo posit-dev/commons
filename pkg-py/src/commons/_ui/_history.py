@@ -1,16 +1,22 @@
-"""Leaves the messages only the model reads out of a saved conversation."""
+"""Saves a conversation as the messages the user saw."""
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
 import shinychat
 from chatlas.types import ContentText
 from shinychat._history_client import TurnDict, TurnsAdapter
+from shinychat._history_types import ConversationRecord
 
+from .._agent import Agent
 from .._reminders import is_reminder_text
+from ._assets import commons_chat_dependency
+from ._display import displayed_group, model_turns
 
-__all__ = ["hide_reminders"]
+__all__ = ["save_as_shown"]
 
 _show_text = shinychat.message_content.dispatch(ContentText)
 
@@ -26,6 +32,10 @@ def _(message: ContentText) -> Any:
 
 class _VisibleTurns(TurnsAdapter):
     """Groups an agent's turns into the messages the user saw."""
+
+    def __init__(self, client: Any, agent: Agent) -> None:
+        super().__init__(client)
+        self._agent = agent
 
     def get_turns_json(self) -> list[TurnDict]:
         """The turns without reminders. shinychat titles conversations from these."""
@@ -43,7 +53,9 @@ class _VisibleTurns(TurnsAdapter):
         """Every turn, in one group per message shown.
 
         The replies on either side of a hidden turn streamed as one message,
-        so they and the hidden turn share a group.
+        so they and the hidden turn share a group. shinychat saves a message's
+        display from its group, so the text is as the chat showed it, next to
+        the model's own words for ``set_turns_json()``.
         """
         # The base class groups what get_turns_json() returns, and the saved
         # conversation needs the reminders too.
@@ -57,18 +69,46 @@ class _VisibleTurns(TurnsAdapter):
             else:
                 merged.append(list(group))
             joins = hidden
-        return merged
+        return [displayed_group(self._agent, group) for group in merged]
+
+    def set_turns_json(self, turns: list[TurnDict]) -> None:
+        """Give the agent saved turns, in the model's own words."""
+        super().set_turns_json(model_turns(turns))
 
 
-def hide_reminders(chat: shinychat.Chat) -> None:
+def save_as_shown(chat: shinychat.Chat, agent: Agent) -> None:
     """Save ``chat``'s history as the messages the user saw.
 
     Without this, shinychat would show a turn of nothing but reminders as a
-    message from the user, and count it when finding a message to edit.
+    message from the user, count it when finding a message to edit, and show
+    the citation and document markup the model wrote.
     """
     controller = chat.history._controller
-    if controller is not None and chat.client is not None:
-        controller.adapter = _VisibleTurns(chat.client)
+    if controller is None or chat.client is None:
+        return
+    controller.adapter = _VisibleTurns(chat.client, agent)
+    replay_ui = controller.replay_ui
+
+    async def replay_with_current_icons(record: ConversationRecord) -> None:
+        _use_current_icons(record)
+        await replay_ui(record)
+
+    controller.replay_ui = replay_with_current_icons
+
+
+def _use_current_icons(record: ConversationRecord) -> None:
+    """Point a conversation's icons at the assets this app serves.
+
+    An icon's URL names the assets' version, and a saved conversation can
+    outlive the version that streamed it.
+    """
+    dep = commons_chat_dependency()
+    current = f"{dep.name}-{dep.version}/figs/"
+    for id in record.path_node_ids():
+        node = record.nodes[id]
+        if node.ui:
+            saved = json.dumps(node.ui)
+            node.ui = json.loads(re.sub(r"commons-chat-[0-9.]+/figs/", current, saved))
 
 
 def _is_reminder(content: Any) -> bool:

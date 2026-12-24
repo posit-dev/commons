@@ -254,6 +254,18 @@ async def test_a_shared_conversation_shows_what_the_chat_showed(
     await session.close()
 
 
+def test_a_shared_answer_keeps_its_provenance_marker(tmp_path: Path) -> None:
+    """A reader can't tell how far to trust a number whose marker is gone."""
+    s = share_chat()
+    s.agent.set_turns([*s.agent.get_turns(), AssistantTurn("Two regions.")])
+
+    write_conversation_bundle(s.agent, tmp_path, APP, "Regions")
+
+    messages = json.dumps(initial_messages((tmp_path / "index.html").read_bytes()))
+    assert "Two regions." in messages
+    assert json.dumps('<shiny-aside label="Untrusted"')[1:-1] in messages
+
+
 async def test_a_shared_conversation_has_no_link_for_a_refused_rewrite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
