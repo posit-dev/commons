@@ -59,6 +59,10 @@ _SESSION_ERROR_CODE = 215
 # Results a people search shows.
 SEARCH_LIMIT = 8
 
+# Seconds to wait for each answer to a viewer's request. Connect answers an
+# upload only once it has unpacked the bundle.
+_VISITOR_TIMEOUT = 60
+
 
 class ShareError(RuntimeError):
     """A share failed for a reason the viewer can act on."""
@@ -73,7 +77,8 @@ class ShareOpened:
     """A share as the viewer: their key, who they are, and the copy's content.
 
     ``created`` says the content is new, because the viewer had no copy or
-    the one they had is gone.
+    the one they had is gone. ``visitor`` stays open for the share's later
+    calls, so the caller closes it when the share ends.
     """
 
     visitor: ConnectClient
@@ -191,7 +196,7 @@ def _attach_visitor_integration(
 
 def _visitor(token: str, audience: str) -> ConnectClient:
     """A client that acts as the viewer whose session ``token`` is."""
-    with ConnectClient.from_env() as owner:
+    with ConnectClient.from_env(timeout=_VISITOR_TIMEOUT) as owner:
         try:
             body = owner.request(
                 "POST",
@@ -210,7 +215,9 @@ def _visitor(token: str, audience: str) -> ConnectClient:
             if _error_code(error) == _SESSION_ERROR_CODE:
                 raise ShareError("session") from error
             raise
-        return ConnectClient(owner.server, body["access_token"])
+        return ConnectClient(
+            owner.server, body["access_token"], timeout=_VISITOR_TIMEOUT
+        )
 
 
 def _error_code(error: ConnectError) -> object:
@@ -284,11 +291,20 @@ def share_deploy(
 
 
 def _wait_task(client: ConnectClient, id: str, timeout: float) -> None:
-    """Wait for task ``id`` to finish. It can 404 briefly before it exists."""
+    """Wait for task ``id`` to finish.
+
+    It can 404 briefly before it exists. A poll that gets no answer is tried
+    again, since the deploy goes on without it.
+    """
     deadline = time.monotonic() + timeout
     while True:
-        response = client.request("GET", "tasks", id, accept=(404,))
-        if response.status_code == 200:
+        try:
+            response = client.request("GET", "tasks", id, accept=(404,))
+        except ConnectError as error:
+            if error.status_code is not None:
+                raise
+            response = None
+        if response is not None and response.status_code == 200:
             task = response.json()
             if task.get("finished"):
                 if task.get("code") != 0:

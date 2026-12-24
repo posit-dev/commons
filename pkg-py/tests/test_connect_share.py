@@ -176,6 +176,50 @@ def test_a_deploy_that_never_finishes_gives_up_at_the_timeout(
     assert timed_out.value.reason == "timeout"
 
 
+def test_a_deploy_outlasts_polls_connect_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deploy goes on in Connect, so one slow answer isn't a failed share."""
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+    connect.unanswered_polls = 2
+
+    share_deploy(opened.visitor, opened.content["guid"], archive())
+
+    assert connect.requests.count("GET tasks/task1") == 3
+
+
+def test_a_deploy_connect_refuses_to_report_on_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+    connect.fail["GET tasks/task1"] = 500
+
+    with pytest.raises(ConnectError):
+        share_deploy(opened.visitor, opened.content["guid"], archive())
+
+
+def test_a_share_waits_for_a_slow_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Connect unpacks a whole bundle before it answers the upload.
+
+    Giving up on the new content's request could also leave a copy behind that
+    the viewer never hears about.
+    """
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+    guid = opened.content["guid"]
+    share_deploy(opened.visitor, guid, archive())
+
+    for request in (
+        "POST oauth/integrations/credentials",
+        "POST content",
+        f"POST content/{guid}/bundles",
+        f"POST content/{guid}/deploy",
+    ):
+        assert connect.read_timeouts[request] >= 60
+
+
 def test_only_an_expired_session_is_reported_as_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
