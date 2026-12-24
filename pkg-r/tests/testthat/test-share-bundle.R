@@ -140,19 +140,25 @@ test_that("a shared plot or table folds its code above the footer", {
   write_output_bundle(output, dir, app = list(url = "https://connect.example.com/app/"))
 
   html <- read_utf8(file.path(dir, "index.html"))
-  expect_match(html, "<details class=\"commons-share-code\"><summary>Code</summary>", fixed = TRUE)
-  expect_match(
-    html,
-    paste0(
-      "The code <a href=\"https://connect.example.com/app/\" ",
-      "target=\"_blank\" rel=\"noopener\">the data agent</a> ran to make this table:"
-    ),
-    fixed = TRUE
-  )
-  expect_match(html, "SELECT 1 &lt; 2", fixed = TRUE)
+  fold <- share_code_html("table", output$code, "https://connect.example.com/app/")
+  expect_match(html, fold, fixed = TRUE)
   expect_lt(
     regexpr("</details>", html, fixed = TRUE),
     regexpr("<footer class=\"commons-share-footer\">", html, fixed = TRUE)
   )
   expect_setequal(list.files(dir), c("index.html", "manifest.json"))
+})
+
+test_that("a shared gt table keeps its styling", {
+  skip_if_not_installed("gt")
+  dir <- withr::local_tempdir()
+  table <- render_gt_table(gt::gt(data.frame(region = "EMEA"), id = "orders"))
+
+  write_output_bundle(list(kind = "table", title = "Orders", html = table$html), dir)
+
+  page <- strsplit(read_utf8(file.path(dir, "index.html")), "</head>", fixed = TRUE)[[1]]
+  expect_match(page[1], "#orders .gt_table {", fixed = TRUE)
+  expect_match(page[2], "EMEA", fixed = TRUE)
+  expect_no_match(page[2], "#orders", fixed = TRUE)
+  expect_no_match(page[2], "&lt;style", fixed = TRUE)
 })

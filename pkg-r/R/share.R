@@ -785,10 +785,15 @@ share_archive <- function(client, target, app = list()) {
   bundle_archive(dir)
 }
 
-# Connect requires a title of 3 to 1024 characters without line breaks.
+# Connect requires a title of 3 to 1024 bytes without line breaks.
 share_title <- function(title) {
-  title <- trimws(gsub("[\t\n\f\r]+", " ", title))
-  if (nchar(title) < 3) "Shared copy" else substr(title, 1, 1024)
+  title <- enc2utf8(trimws(gsub("[\t\n\f\r]+", " ", title)))
+  if (nchar(title, "bytes") < 3) {
+    return("Shared copy")
+  }
+  # Connect's limit is in bytes, so cut after the last character that fits.
+  bytes <- cumsum(nchar(strsplit(title, "")[[1]], "bytes"))
+  substr(title, 1, sum(bytes <= 1024))
 }
 
 share_receipt <- function(content) {

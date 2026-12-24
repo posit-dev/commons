@@ -44,5 +44,5 @@ jobs:
           working-directory: pkg-r
       - name: Locate Chrome
         run: Rscript -e 'stopifnot(nzchar(chromote::find_chrome()))'
-      - name: Run citation browser tests
-        run: Rscript -e 'devtools::test(filter = "citation-browser")'
+      - name: Run browser tests
+        run: Rscript -e 'devtools::test(filter = "browser")'
