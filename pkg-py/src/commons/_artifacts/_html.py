@@ -187,9 +187,7 @@ def artifact_error_inline(message: str) -> str:
     )
 
 
-def artifact_document_html(
-    title: str, pieces: Sequence[str], styles: str = ""
-) -> str:
+def artifact_document_html(title: str, pieces: Sequence[str], styles: str = "") -> str:
     """A standalone page for the pieces, under the same policy as the drawer's frame.
 
     ``styles`` is ``<style>`` elements for the page's head, written as they are.

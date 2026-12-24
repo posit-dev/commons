@@ -1,5 +1,5 @@
-"""A shared copy's markup, titles, footer, and manifest follow the contract in
-``tests/shared/share.json``, which both packages read.
+"""A shared copy's markup, titles, footer, code fold, stylesheets, and manifest
+follow the contract in ``tests/shared/share.json``, which both packages read.
 
 The browser script ships with both packages, so a server whose markup differs
 shows no share buttons and raises no error. Add a case to that file rather than

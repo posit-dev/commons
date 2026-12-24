@@ -2,7 +2,8 @@
 
 Connect serves a shared copy as it is, so nothing in it can reach a model or
 take input. ``tests/shared/share.json`` pins the markup the browser script
-reads, the titles and footer a copy has, and a bundle's manifest.
+reads, a copy's titles, footer, code fold, and stylesheets, and a bundle's
+manifest.
 """
 
 from __future__ import annotations
