@@ -32,6 +32,7 @@ dependencies = [
 Homepage = "https://github.com/posit-dev/commons"
 Documentation = "https://posit-dev.github.io/commons/py/"
 Issues = "https://github.com/posit-dev/commons/issues"
+Changelog = "https://github.com/posit-dev/commons/blob/main/pkg-py/CHANGELOG.md"
 
 [project.optional-dependencies]
 tracing = [
