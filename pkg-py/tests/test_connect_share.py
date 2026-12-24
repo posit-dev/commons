@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import io
 import tarfile
+import threading
 
+import httpx
 import pytest
 
 from commons._connect import ConnectClient, ConnectError
@@ -18,6 +20,7 @@ from commons._connect_share import (
     ShareError,
     app_access,
     app_info,
+    app_people,
     grant,
     permissions,
     revoke,
@@ -28,7 +31,7 @@ from commons._connect_share import (
     share_open,
     visitor_role,
 )
-from tests._share_fake import share_connect
+from tests._share_fake import SERVER, ShareConnect, share_connect
 
 
 def archive() -> bytes:
@@ -318,3 +321,32 @@ def test_an_apps_access_is_read_with_its_own_key(
     assert access["access_type"] == "acl"
     assert access["owner_guid"] == "olive"
     assert [p["principal_guid"] for p in access["principals"]] == ["bob", "g1"]
+
+
+def test_the_apps_people_are_looked_up_together() -> None:
+    """The people search waits for these lookups, one or two for each entry.
+
+    Each lookup here waits for another to be under way, so lookups made one at
+    a time would fail.
+    """
+    connect = ShareConnect()
+    together = threading.Barrier(3, timeout=10)
+
+    def wait_then_respond(request: httpx.Request) -> httpx.Response:
+        together.wait()
+        return connect.respond(request)
+
+    http = httpx.Client(transport=httpx.MockTransport(wait_then_respond))
+    access = {
+        "access_type": "acl",
+        "owner_guid": "olive",
+        "principals": [
+            {"principal_guid": "ada", "principal_type": "user"},
+            {"principal_guid": "bob", "principal_type": "user"},
+        ],
+    }
+
+    people = app_people(ConnectClient(SERVER, "owner-key", http=http), access)
+
+    assert people is not None
+    assert [p["guid"] for p in people] == ["ada", "bob", "olive"]

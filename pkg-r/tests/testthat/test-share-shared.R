@@ -215,7 +215,18 @@ test_that("the app's audience follows the shared fixture", {
       return(json_response(req, list(guid = parts[2], name = group$name)))
     }
     if (!is.null(group) && identical(parts[3], "members")) {
-      return(json_response(req, list(results = lapply(group$members, user))))
+      if (is.null(group$members)) {
+        return(json_response(req, list(error = "forbidden"), 403L))
+      }
+      # Connect puts 10 members on a page unless asked for more.
+      query <- httr2::url_parse(req$url)$query
+      size <- min(as.integer(query$page_size %||% 10L), directory$member_page_limit)
+      start <- (as.integer(query$page_number %||% 1L) - 1L) * size
+      on_page <- seq_along(group$members) > start & seq_along(group$members) <= start + size
+      return(json_response(req, list(
+        results = lapply(group$members[on_page], user),
+        total = length(group$members)
+      )))
     }
     json_response(req, list(error = "not found"), 404L)
   })
