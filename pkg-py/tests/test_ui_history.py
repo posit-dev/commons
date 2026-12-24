@@ -403,7 +403,7 @@ async def test_a_reopened_conversation_uses_the_icons_this_app_serves() -> None:
     set_asset_base_url("lib/commons-chat-0.0.1")
     marker = provenance_aside(Tag.A)
     assert f'icon="{icon}"' in marker
-    citation = citation_aside_html(QUOTE, "Why.", "Notes", "prose")
+    citation = citation_aside_html(QUOTE, "Why.", "Café \\ notes", "prose")
     icons = (marker + citation).count("commons-chat-0.0.1")
     assert icons == 3
     turns = [

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -100,11 +99,11 @@ def save_as_shown(chat: shinychat.Chat, agent: Agent) -> None:
 
 
 # The asset version in the URL of an aside's icon, or of the icon in a
-# citation's title, inside a JSON string.
+# citation's title.
 _ICON_BASE = re.compile(
-    r"""((?:<shiny-aside label=\\"[^"\\]*\\" icon|"""
-    r"""<span class=\\"commons-citation-title\\"><img src)"""
-    r"""=\\"[^"\\]*?)commons-chat-[0-9.]+/figs/"""
+    r"""((?:<shiny-aside label="[^"]*" icon|"""
+    r"""<span class="commons-citation-title"><img src)"""
+    r"""="[^"]*?)commons-chat-[0-9.]+/figs/"""
 )
 
 
@@ -118,10 +117,22 @@ def _use_current_icons(record: ConversationRecord) -> None:
     current = f"{dep.name}-{dep.version}/figs/"
     for id in record.path_node_ids():
         node = record.nodes[id]
-        for i, message in enumerate(node.ui or []):
-            if node.ui and message.get("role") == "assistant":
-                saved = _ICON_BASE.sub(rf"\g<1>{current}", json.dumps(message))
-                node.ui[i] = json.loads(saved)
+        node.ui = [
+            _replace_icon_base(message, current)
+            if message.get("role") == "assistant"
+            else message
+            for message in node.ui or []
+        ] or node.ui
+
+
+def _replace_icon_base(value: Any, current: str) -> Any:
+    if isinstance(value, str):
+        return _ICON_BASE.sub(rf"\g<1>{current}", value)
+    if isinstance(value, dict):
+        return {k: _replace_icon_base(v, current) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_replace_icon_base(v, current) for v in value]
+    return value
 
 
 def _is_reminder(content: Any) -> bool:
