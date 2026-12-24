@@ -61,12 +61,17 @@ _STYLE = re.compile(
 
 def share_title(title: str) -> str:
     """``title`` as Connect accepts it: 3 to 1024 bytes on one line."""
-    text = re.sub(r"[\t\n\f\r]+", " ", title).strip()
-    data = text.encode("utf-8")
+    text = _drop_surrogates(title)
+    data = re.sub(r"[\t\n\f\r]+", " ", text).strip().encode("utf-8")
     if len(data) < 3:
         return "Shared copy"
     # Ignoring errors drops a character the cut splits.
     return data[:1024].decode("utf-8", errors="ignore")
+
+
+def _drop_surrogates(text: str) -> str:
+    """``text`` without the half of an emoji pair that JSON can hold but UTF-8 can't."""
+    return text.encode("utf-8", errors="ignore").decode("utf-8")
 
 
 def share_fallback_title(app_title: str | None, noun: str) -> str:
@@ -132,7 +137,10 @@ def write_static_page(
     title: str, pieces: Sequence[str], path: Path, styles: str = ""
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(artifact_document_html(title, pieces, styles).encode("utf-8"))
+    # Before the page is filtered, since dropping one can join a tag's halves.
+    pieces = [_drop_surrogates(piece) for piece in pieces]
+    page = artifact_document_html(_drop_surrogates(title), pieces, styles)
+    path.write_bytes(page.encode("utf-8"))
 
 
 def write_document_page(
@@ -164,6 +172,7 @@ def write_output_bundle(
 ) -> None:
     """A shared plot or table: the output, its code folded, and its source."""
     app = app or {}
+    markup = _drop_surrogates(markup)
     write_static_page(
         title,
         [

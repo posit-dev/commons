@@ -15,6 +15,7 @@ import pytest
 
 from commons._share import (
     bundle_archive,
+    share_title,
     write_document_bundle,
     write_output_bundle,
 )
@@ -76,6 +77,32 @@ def test_a_plot_or_table_without_code_has_no_code_fold(tmp_path: Path) -> None:
 
     page = (tmp_path / "index.html").read_text("utf-8")
     assert '<details class="commons-share-code">' not in page
+
+
+def test_text_cut_mid_emoji_can_still_be_shared(tmp_path: Path) -> None:
+    # JSON from a browser or a model can have half of an emoji's surrogate pair.
+    assert share_title("\ud83d Q3 sales") == "Q3 sales"
+    assert share_title("Hi\ud83d") == "Shared copy"
+
+    write_document_bundle(tmp_path, "Q3 \ud83d", ["<p>Up \ud83d.</p>"], APP)
+
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "<p>Up .</p>" in page
+
+
+def test_a_tag_split_by_half_an_emoji_is_still_filtered(tmp_path: Path) -> None:
+    redirect = '<me\ud83dta http-equiv="refresh" content="0;url=https://x.example">'
+    write_output_bundle(
+        tmp_path,
+        kind="table",
+        title="Orders",
+        markup=f"<style>a {{}}</sty\ud83dle>{redirect}</style><scr\ud83dipt>{redirect}",
+        code=None,
+    )
+
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "x.example" not in page
+    assert "<script" not in page
 
 
 def test_a_bundles_archive_holds_every_file_and_the_manifest(tmp_path: Path) -> None:
