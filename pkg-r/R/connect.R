@@ -731,12 +731,31 @@ connect_app_people <- function(client, access) {
 
 connect_group_people <- function(client, guid) {
   group <- connect_principal(client, "group", guid)
-  members <- connect_json(connect_req(client, "groups", guid, "members"))
-  members <- promises::catch(members, function(err) list(results = list()))
+  members <- connect_group_members(client, guid)
   promises::then(promises::promise_all(group = group, members = members), function(x) {
-    c(list(x$group), lapply(x$members$results, connect_user_principal))
+    c(list(x$group), lapply(x$members, connect_user_principal))
   })
 }
+
+# The group's members, up to the first page that can't be read.
+connect_group_members <- coro::async(function(client, guid) {
+  members <- list()
+  page_number <- 1L
+  repeat {
+    # Connect puts at most 500 members on a page.
+    page <- connect_json(
+      connect_req(client, "groups", guid, "members") |>
+        httr2::req_url_query(page_size = 500, page_number = page_number)
+    )
+    body <- await(promises::catch(page, function(err) NULL))
+    members <- c(members, body$results)
+    # Connect's total counts the members on every page.
+    if (length(body$results) == 0 || length(members) >= (body$total %||% 0)) {
+      return(members)
+    }
+    page_number <- page_number + 1L
+  }
+})
 
 # The app's link and title, for shared pages and untitled outputs.
 connect_app_info <- function() {

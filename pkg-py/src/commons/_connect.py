@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
@@ -103,27 +103,43 @@ class ConnectError(RuntimeError):
 
     ``status_code`` is ``None`` when there is no failing status: the request
     never got a response, or the response had a shape commons cannot read.
+    ``response`` is the failing response when commons keeps it. It can be
+    ``None`` even when Connect answered, as for a 401 or 403 from a trace or
+    job request.
     """
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        response: httpx.Response | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.response = response
 
 
 class ConnectClient:
     """Authenticated access to one Posit Connect server's v1 API.
 
     Use it as a context manager, or call ``close()``, to release the HTTP
-    client it creates. A client passed as ``http`` stays open.
+    client it creates. A client passed as ``http`` stays open, and keeps its
+    own timeout rather than ``timeout``, which is in seconds.
     """
 
     def __init__(
-        self, server: str, api_key: str, *, http: httpx.Client | None = None
+        self,
+        server: str,
+        api_key: str,
+        *,
+        http: httpx.Client | None = None,
+        timeout: float = 5,
     ) -> None:
         self.server = normalize_server(server)
         self.api_key = api_key
         self._owns_http = http is None
-        self._http = httpx.Client() if http is None else http
+        self._http = httpx.Client(timeout=timeout) if http is None else http
 
     def close(self) -> None:
         if self._owns_http:
@@ -137,7 +153,11 @@ class ConnectClient:
 
     @classmethod
     def from_env(
-        cls, *, server: str | None = None, http: httpx.Client | None = None
+        cls,
+        *,
+        server: str | None = None,
+        http: httpx.Client | None = None,
+        timeout: float = 5,
     ) -> ConnectClient:
         """A client for `server`, or CONNECT_SERVER, with CONNECT_API_KEY."""
         if server is None:
@@ -153,7 +173,7 @@ class ConnectClient:
                 "Set the CONNECT_API_KEY environment variable to a Posit "
                 "Connect API key."
             )
-        return cls(server, api_key, http=http)
+        return cls(server, api_key, http=http, timeout=timeout)
 
     def request(
         self,
@@ -161,16 +181,26 @@ class ConnectClient:
         *path: str,
         params: dict[str, Any] | None = None,
         json: Any = None,
+        data: dict[str, str] | None = None,
+        content: bytes | None = None,
+        content_type: str | None = None,
+        accept: Collection[int] = (),
+        timeout: float | None = None,
         versioned: bool = True,
     ) -> httpx.Response:
         """Perform a request against ``/__api__/v1/<path>``.
 
+        ``data`` sends a form, and ``content`` raw bytes of ``content_type``.
+        ``timeout`` replaces the client's own for this request, in seconds.
         ``versioned=False`` drops the ``v1``, for the few endpoints outside
         the versioned API.
 
         Raises ``ConnectError`` when the request fails in transit or the
-        status is anything other than 2xx.
+        status is anything other than 2xx or one of ``accept``.
         """
+        headers = {"Authorization": f"Key {self.api_key}"}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
         prefix = ("__api__", "v1") if versioned else ("__api__",)
         route = "/" + "/".join((*prefix, *path))
         # Messages name the path only: the request carries the API key in a
@@ -182,18 +212,22 @@ class ConnectClient:
                 url,
                 params=params,
                 json=json,
-                headers={"Authorization": f"Key {self.api_key}"},
+                data=data,
+                content=content,
+                headers=headers,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
         except (httpx.RequestError, httpx.InvalidURL) as error:
             raise ConnectError(
                 f"Could not reach Posit Connect for {method} {route}: "
                 f"{type(error).__name__}"
             ) from error
-        if not response.is_success:
+        if not response.is_success and response.status_code not in accept:
             raise ConnectError(
                 f"Posit Connect returned {response.status_code} for "
                 f"{method} {url.path}",
                 status_code=response.status_code,
+                response=response,
             )
         return response
 

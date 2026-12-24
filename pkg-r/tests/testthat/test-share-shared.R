@@ -1,5 +1,5 @@
-# Sharing's markup, titles, footer, and manifest are cross-language
-# contracts: the cases live in tests/shared/share.json. Do not restate a case
+# Sharing's markup, titles, footer, manifest, copy reuse, grants, and audience are
+# cross-language contracts: the cases live in tests/shared/share.json. Do not restate a case
 # here; add it to the fixture.
 
 share_script <- function() {
@@ -139,4 +139,125 @@ test_that("a static bundle's manifest follows the shared fixture", {
   manifest <- jsonlite::read_json(file.path(dir, "manifest.json"))
   expect_identical(manifest[c("version", "metadata")], spec$expected[c("version", "metadata")])
   expect_identical(manifest$files[order(names(manifest$files))], spec$expected$files[order(names(spec$expected$files))])
+})
+
+test_that("sharing again follows the shared fixture", {
+  spec <- shared_fixture("share")$copies
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    local({
+      connect <- local_fake_connect()
+      connect$content$earlier <- list(
+        guid = "earlier",
+        title = "Orders",
+        access_type = "acl",
+        owner_guid = case$copy_owner %||% "ada"
+      )
+      if (!is.null(case$copy_status)) {
+        connect$fail[["GET content/earlier"]] <- as.integer(case$copy_status)
+      }
+      if (!is.null(case$role)) {
+        connect$users$ada$user_role <- case$role
+      }
+      if (isTRUE(case$session_expired)) {
+        connect$fail[["POST oauth/integrations/credentials"]] <- "session"
+      }
+
+      out <- tryCatch(
+        list(value = sync_promise(
+          connect_share_open("session-token", "publisher", "Orders", guid = "earlier")
+        )),
+        error = function(err) list(error = err)
+      )
+
+      if (case$expected == "refused") {
+        expect_s3_class(out$error, "commons_share_error")
+        expect_match(
+          conditionMessage(out$error),
+          share_error_messages[[case$reason]],
+          fixed = TRUE,
+          label = case$name
+        )
+      } else if (case$expected == "failed") {
+        expect_s3_class(out$error, paste0("httr2_http_", case$copy_status))
+      } else {
+        reused <- case$expected == "reused"
+        expect_identical(out$value$created, !reused, label = case$name)
+        expect_identical(out$value$content$guid == "earlier", reused, label = case$name)
+      }
+      expect_false(is.null(connect$content$earlier), label = case$name)
+      expect_identical(
+        sum(connect$requests == "POST content"),
+        as.integer(case$expected == "replaced"),
+        label = case$name
+      )
+    })
+  }
+})
+
+test_that("adding someone to a copy follows the shared fixture", {
+  spec <- shared_fixture("share")$grant
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    local({
+      connect <- local_fake_connect()
+      opened <- sync_promise(connect_share_open("session-token", "publisher", "Orders"))
+      guid <- opened$content$guid
+      sync_promise(connect_grant(opened$visitor, guid, case$principal$guid, case$principal$type))
+
+      expect_length(connect$permissions[[guid]], 1)
+      permission <- connect$permissions[[guid]][[1]]
+      expect_identical(permission[names(case$expected)], case$expected, label = case$name)
+    })
+  }
+})
+
+test_that("the app's audience follows the shared fixture", {
+  spec <- shared_fixture("share")$audience
+  expect_gt(length(spec$cases), 0)
+  directory <- spec$directory
+  user <- function(guid) {
+    name <- directory$users[[guid]]
+    list(guid = guid, username = tolower(name), first_name = name, last_name = "", email = paste0(tolower(name), "@example.com"))
+  }
+  httr2::local_mocked_responses(function(req) {
+    parts <- strsplit(sub("^/__api__/v1/", "", httr2::url_parse(req$url)$path), "/", fixed = TRUE)[[1]]
+    if (parts[1] == "users" && !is.null(directory$users[[parts[2]]])) {
+      return(json_response(req, user(parts[2])))
+    }
+    group <- if (parts[1] == "groups") directory$groups[[parts[2]]]
+    if (!is.null(group) && length(parts) == 2) {
+      return(json_response(req, list(guid = parts[2], name = group$name)))
+    }
+    if (!is.null(group) && identical(parts[3], "members")) {
+      query <- httr2::url_parse(req$url)$query
+      page <- as.integer(query$page_number %||% 1L)
+      if (identical(page, group$failing_page)) {
+        return(json_response(req, list(error = "boom"), 500L))
+      }
+      # Connect puts 10 members on a page unless asked for more.
+      size <- min(as.integer(query$page_size %||% 10L), directory$member_page_limit)
+      start <- (page - 1L) * size
+      on_page <- seq_along(group$members) > start & seq_along(group$members) <= start + size
+      return(json_response(req, list(
+        results = lapply(group$members[on_page], user),
+        total = length(group$members)
+      )))
+    }
+    json_response(req, list(error = "not found"), 404L)
+  })
+  client <- list(server = "https://connect.example.com", api_key = "owner-key")
+
+  for (case in spec$cases) {
+    people <- sync_promise(connect_app_people(client, case$access))
+    if (is.null(case$expected)) {
+      expect_null(people, label = case$name)
+    } else {
+      guids <- vapply(people, `[[`, "", "guid")
+      expect_setequal(guids, unlist(case$expected))
+      expect_length(guids, length(case$expected))
+    }
+  }
 })
