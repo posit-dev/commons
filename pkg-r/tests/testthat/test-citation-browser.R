@@ -603,3 +603,259 @@ test_that("the provenance marker renders after any final block", {
     "P:answer|P after TABLE|P after UL|P after PRE"
   )
 })
+
+# Both packages ship the view's script. The events a server sends decide what
+# the user reads, so these send them to the real script in a real page.
+local_artifact_view <- function(env = parent.frame()) {
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("artifact-view"),
+    name = "artifact-view",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
+  )
+  withr::defer(app$stop(), envir = env)
+  view <- "document.querySelector('commons-artifact-view')"
+  notice <- paste0(view, ".querySelector('.commons-artifact-notice')")
+  app$run_js(paste0(
+    "window.sent = 0; window.alerts = 0;",
+    "Shiny.addCustomMessageHandler('events-sent', (_) => { window.sent += 1; });",
+    "new MutationObserver((changes) => { window.alerts += changes.length; })",
+    ".observe(", notice, ", { childList: true });"
+  ))
+
+  sent <- 0
+  frame <- NULL
+  list(
+    send = function(...) {
+      sent <<- sent + 1
+      events <- jsonlite::toJSON(list(...), auto_unbox = TRUE)
+      app$run_js(sprintf(
+        "Shiny.setInputValue('events', %s, { priority: 'event' });",
+        jsonlite::toJSON(as.character(events), auto_unbox = TRUE)
+      ))
+      app$wait_for_js(sprintf("window.sent === %d", sent))
+    },
+    notice = function() app$get_js(paste0(notice, ".textContent")),
+    title = function() app$get_js(paste0(view, ".querySelector('iframe').title")),
+    shown = function(text) {
+      app$wait_for_js(paste0(view, ".ready"))
+      if (is.null(frame)) {
+        frame <<- document_frame(app$get_chromote_session()$parent)
+      }
+      document_text(frame, text)
+    },
+    alerts = function() {
+      count <- app$get_js("window.alerts")
+      app$run_js("window.alerts = 0;")
+      count
+    }
+  )
+}
+
+# The document's sandboxed frame runs in a target of its own.
+document_frame <- function(browser) {
+  targets <- browser$Target$getTargets()$targetInfos
+  target <- Filter(function(t) identical(t$type, "iframe"), targets)[[1]]$targetId
+  chromote::ChromoteSession$new(parent = browser, targetId = target)
+}
+
+# What the frame displays, once it is `text` or time runs out.
+document_text <- function(frame, text) {
+  deadline <- Sys.time() + 10
+  repeat {
+    actual <- frame$Runtime$evaluate(
+      "document.getElementById('doc').textContent",
+      returnByValue = TRUE
+    )$result$value
+    if (identical(actual, text) || Sys.time() > deadline) {
+      return(actual)
+    }
+    Sys.sleep(0.1)
+  }
+}
+
+view_event <- function(type, id, ..., html = NULL) {
+  event <- list(type = type, id = id, ...)
+  if (!is.null(html)) {
+    event$pieces <- lapply(seq_along(html), function(i) list(index = i - 1L, html = html[[i]]))
+    event$count <- length(html)
+  }
+  event
+}
+
+test_that("the document view keeps the right document and reason on view", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  view <- local_artifact_view()
+  unclosed <- "The document was never finished, so it wasn't saved."
+
+  # A dropped rewrite gives the view back to the saved version, and the reason
+  # outlasts that version finishing and the document being opened again.
+  view$send(
+    view_event("open", "a"),
+    view_event("pieces", "a", html = c("Rewrite.", "More."))
+  )
+  expect_identical(view$shown("Rewrite.More."), "Rewrite.More.")
+  view$send(
+    view_event("restore", "a", status = "running", error = "", html = "Saved."),
+    view_event("error", "a", reason = "unclosed"),
+    view_event("status", "a", status = "ready")
+  )
+  expect_identical(view$shown("Saved."), "Saved.")
+  expect_identical(view$notice(), unclosed)
+  view$send(view_event("select", "a", status = "ready", error = "", html = "Saved."))
+  expect_identical(view$notice(), unclosed)
+
+  # Both reasons show when the version could not be written either.
+  view$send(view_event("status", "a", status = "ready", error = "Disk full."))
+  expect_identical(view$notice(), paste("Disk full.", unclosed))
+
+  # The next version replaces them, and they stay gone once it finishes.
+  view$send(view_event("version", "a"))
+  expect_identical(view$notice(), "")
+  view$send(view_event("status", "a", status = "ready"))
+  expect_identical(view$notice(), "")
+
+  # A document given back behind another one leaves that one on view.
+  view$send(
+    view_event("open", "b"),
+    view_event("pieces", "b", html = "Other."),
+    view_event("restore", "a", status = "ready", error = "", html = "Saved.")
+  )
+  expect_identical(view$shown("Other."), "Other.")
+})
+
+test_that("the document view says why a rewrite or an edit was refused", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  view <- local_artifact_view()
+  unclosed <- "The document was never finished, so it wasn't saved."
+
+  # A refused rewrite gives the view back, then says why.
+  view$send(
+    view_event("open", "a"),
+    view_event("restore", "a", status = "ready", error = "", html = "Saved."),
+    view_event("rejected", "a", error = "Not allowed.")
+  )
+  expect_identical(view$notice(), "Not allowed.")
+
+  # A new rewrite clears the reason, also once it finishes.
+  view$send(view_event("error", "a", reason = "unclosed"))
+  expect_identical(view$notice(), paste("Not allowed.", unclosed))
+  view$send(view_event("open", "a"), view_event("status", "a", status = "ready"))
+  expect_identical(view$notice(), "")
+
+  # A refused edit saves nothing, so why the last rewrite dropped still counts.
+  view$send(
+    view_event("error", "a", reason = "unclosed"),
+    view_event("rejected", "a", error = "Not allowed.")
+  )
+  expect_identical(view$notice(), paste("Not allowed.", unclosed))
+
+  # A restore starts over from the reasons the server sends with it.
+  view$send(view_event("restore", "a", status = "ready", error = "", html = "Saved."))
+  expect_identical(view$notice(), "")
+})
+
+test_that("the document's frame is named after the document on view", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  # A screen reader announces the frame by its title.
+  view <- local_artifact_view()
+  view$send(view_event("open", "a", title = "Sales 2026"))
+  expect_identical(view$title(), "Sales 2026")
+  # An update without a title keeps the one it has.
+  view$send(view_event("pieces", "a", html = "Rewrite."))
+  expect_identical(view$title(), "Sales 2026")
+  view$send(view_event("restore", "a", title = "Sales 2025", status = "ready", html = "Saved."))
+  expect_identical(view$title(), "Sales 2025")
+  view$send(view_event("select", "b", title = "Costs", status = "ready", html = "Other."))
+  expect_identical(view$title(), "Costs")
+  # A new version can remove the title.
+  view$send(view_event("version", "b", title = ""))
+  expect_identical(view$title(), "Document")
+})
+
+test_that("the document view announces a notice once per document", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  # The notice is an alert, which a screen reader reads whenever it is rewritten.
+  view <- local_artifact_view()
+  view$send(
+    view_event("open", "a"),
+    view_event("status", "a", status = "failed", error = "It broke.")
+  )
+  expect_identical(view$notice(), "It broke.")
+  view$alerts()
+
+  for (text in c("One", "One two", "One two three")) {
+    view$send(view_event("pieces", "a", html = text))
+  }
+  expect_equal(view$alerts(), 0)
+
+  # Another document's notice is news even when the words are the same.
+  view$send(view_event("select", "b", status = "failed", error = "It broke.", html = "B."))
+  expect_gt(view$alerts(), 0)
+})
+
+test_that("the document view shows a document on a page served over plain HTTP", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  # Some browser APIs exist only on HTTPS and localhost, and an app on an
+  # internal server may have neither, so this browser reaches the app by a
+  # host name.
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("artifact-view"),
+    name = "artifact-view-http",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
+  )
+  withr::defer(app$stop())
+  browser <- chromote::Chromote$new(chromote::Chrome$new(args = c(
+    chromote::get_chrome_args(),
+    "--host-resolver-rules=MAP commons.example 127.0.0.1"
+  )))
+  withr::defer(browser$close())
+  page <- browser$new_session()
+  evaluate <- function(js) {
+    page$Runtime$evaluate(js, returnByValue = TRUE)$result$value
+  }
+  wait_until <- function(js) {
+    deadline <- Sys.time() + 20
+    while (!isTRUE(evaluate(js)) && Sys.time() < deadline) {
+      Sys.sleep(0.1)
+    }
+  }
+
+  page$Page$navigate(sub("127.0.0.1", "commons.example", app$get_url(), fixed = TRUE))
+  wait_until("!!window.Shiny?.setInputValue && !!window.Shiny.shinyapp?.isConnected()")
+  expect_false(evaluate("window.isSecureContext"))
+
+  events <- list(view_event("select", "a", status = "ready", html = "Saved."))
+  evaluate(sprintf(
+    "Shiny.setInputValue('events', %s, { priority: 'event' });",
+    jsonlite::toJSON(
+      as.character(jsonlite::toJSON(events, auto_unbox = TRUE)),
+      auto_unbox = TRUE
+    )
+  ))
+  view_ready <- "document.querySelector('commons-artifact-view').ready === true"
+  wait_until(view_ready)
+  expect_true(evaluate(view_ready))
+  expect_identical(document_text(document_frame(browser), "Saved."), "Saved.")
+})

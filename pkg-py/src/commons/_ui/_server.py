@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
 import shinychat
+from htmltools import Tag, div
+from shiny import reactive
 from shiny.session import Session, require_active_session
 
 from .._agent import Agent
+from .._artifacts._store import ArtifactStore, artifact_select_event
 from .._tracing import commons_span
 from ._history import hide_reminders
 
@@ -24,6 +28,12 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     the answers reference are served. In a deployed app, build the agent
     inside the server function and pass it here, so each session gets its
     own agent state.
+
+    Documents the agent writes open in the chat's drawer, which
+    `shinychat.page_chat()` and `shinychat.chat_ui()` include by default. A
+    page with `drawer=False` does not show them, though the agent still writes
+    them. They read best in a wider drawer than the default, such as
+    `drawer=shinychat.chat_drawer(width=640, open=False)`.
 
     A `client` that is not a commons agent raises `TypeError`: a plain
     chatlas chat has none of the citation or provenance handling the chat
@@ -41,17 +51,132 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     check_commons_client(client)
 
     with commons_span("commons_server_start", {"commons.server.id": id}):
-        _prewarm_on_idle(client, require_active_session(None))
+        session = require_active_session(None)
+        _prewarm_on_idle(client, session)
         chat = shinychat.Chat(id, client=client, **kwargs)
         hide_reminders(chat)
+        store = client._artifacts
+        if store is not None:
+            _artifact_drawer(id, store, chat, session)
 
         # shinychat owns the conversation identity; commons only needs to
         # know that a restore happened.
         @chat.history.on_restore
         def _(values: dict[str, Any]) -> None:
             client.queue_restore_reminder()
+            if store is not None:
+                store.restore(values.get("commons_artifacts") or {})
+
+        if store is not None:
+
+            @chat.history.on_save
+            def _(values: dict[str, Any]) -> None:
+                values["commons_artifacts"] = store.values()
 
     return chat
+
+
+def _artifact_drawer(
+    id: str, store: ArtifactStore, chat: shinychat.Chat, session: Session
+) -> None:
+    """Show the agent's documents in the chat's drawer.
+
+    The drawer is filled once with a `<commons-artifact-view>`, because every
+    drawer update replaces its content wholesale; streaming and renders
+    reach the view as custom messages instead.
+    """
+    view = session.ns(id)
+    open_input = f"{id}_artifact_open"
+    store.link_input = session.ns(open_input)
+    store.link_view = view
+    mounted = False
+    # The document on view, whose title the drawer has.
+    on_view: str | None = None
+    # A document's session answers on its own thread, and the view needs its
+    # events in the order they happened, so one task sends them all.
+    events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    async def show(title: str) -> None:
+        nonlocal mounted
+        if mounted:
+            await chat.drawer.show(title=title)
+        else:
+            await chat.drawer.show(content=artifact_view_ui(view), title=title)
+            mounted = True
+
+    async def deliver(event: dict[str, Any]) -> None:
+        nonlocal on_view
+        kind, document = event.get("type"), event.get("id")
+        title = str(event.get("title") or document)
+        if kind in ("open", "version", "select"):
+            on_view = document
+            await show(title)
+        elif kind == "restore" and document == on_view:
+            # The dropped rewrite may have had another title. An update leaves
+            # a drawer the user has closed as it is.
+            await chat.drawer.update(title=title)
+        elif kind == "reset":
+            on_view = None
+            if mounted:
+                await chat.drawer.hide()
+        message: dict[str, object] = {"view": view}
+        message.update({k: v for k, v in event.items() if v is not None})
+        await session.send_custom_message("commons-artifact", message)
+
+    async def send_events() -> None:
+        while True:
+            event = await events.get()
+            try:
+                await deliver(event)
+            except Exception:
+                logger.warning("A document event was not shown", exc_info=True)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # Only a server function called outside an app has no loop, and it
+        # has no page to show documents on.
+        return
+    sender = loop.create_task(send_events())
+
+    def listener(event: dict[str, Any]) -> None:
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(events.put_nowait, event)
+
+    def stop_sending() -> None:
+        sender.cancel()
+        # An agent shared across sessions may have moved on to a newer one.
+        if store.listener is listener:
+            store.listener = None
+
+    session.on_ended(stop_sending)
+    store.listener = listener
+
+    @reactive.effect
+    @reactive.event(session.input[open_input])
+    def _() -> None:
+        request = session.input[open_input]()
+        artifact = store.get(
+            request.get("artifact") if isinstance(request, dict) else None
+        )
+        if artifact is None:
+            return
+        streaming = store.streaming_run(artifact.id)
+        events.put_nowait(artifact_select_event(artifact, streaming))
+
+
+def artifact_view_ui(view: str) -> Tag:
+    """The drawer's document view, which `commons-artifact.js` fills."""
+    return Tag(
+        "commons-artifact-view",
+        div(
+            div(class_="commons-artifact-status", role="status"),
+            class_="commons-artifact-actions",
+        ),
+        div(class_="commons-artifact-notice", role="alert"),
+        div(class_="commons-artifact-body"),
+        view=view,
+    )
 
 
 def check_commons_client(client: Agent) -> None:
