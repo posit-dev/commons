@@ -110,6 +110,56 @@ test_that("a document's commons answers with tables and values", {
   )
 })
 
+test_that("a document's calls take arguments as text or an object", {
+  spec <- shared_fixture("artifact-arguments")
+  expect_gt(length(spec$cases), 0)
+  sales <- do.call(rbind, lapply(spec$sales, as.data.frame))
+  dictionary <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(
+    c(
+      "name: retail sales",
+      "tables:",
+      "  - name: sales",
+      "    description: One row per order line.",
+      "    columns:",
+      "      - name: revenue",
+      "        type: number(quantity)",
+      "      - name: region",
+      "        type: string",
+      "    definitions:",
+      "      - name: total_revenue",
+      "        description: Revenue over every order line.",
+      "        expr: SUM(revenue)"
+    ),
+    dictionary
+  )
+  commons <- commons(
+    data_sources = list(sales_db = data_source(sales = sales, dictionary = dictionary)),
+    semantic_layer = semantic_layer(measure(
+      "order_count",
+      "Count a region's orders.",
+      function(region) sum(sales$region == region),
+      arguments = list(region = ellmer::type_string())
+    ))
+  )
+
+  for (case in spec$cases) {
+    if (isTRUE(case$refused)) {
+      expect_error(
+        resolve_artifact_input(commons, case$method, case$call),
+        "arguments",
+        info = case$name
+      )
+      next
+    }
+    value <- resolve_artifact_input(commons, case$method, case$call)
+    if (is.data.frame(value)) {
+      value <- value$total_revenue
+    }
+    expect_equal(value, case$value, info = case$name)
+  }
+})
+
 test_that("a document's commons refuses other methods, objects, and plots", {
   skip_if_not_installed("ggplot2")
   commons <- commons(

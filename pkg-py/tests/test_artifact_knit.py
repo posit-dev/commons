@@ -14,11 +14,12 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 import pandas as pd
 import pyarrow as pa
 import pytest
+from pydantic import Field
 
 from commons import Commons, data_source
 from commons._artifacts._commons import KNIT_INIT, ask_host, resolve_artifact_input
@@ -27,6 +28,8 @@ from commons._artifacts._knit import ArtifactRun, KnitOutcome
 from commons._execution._driver import Worker
 from commons._execution._protocol import Result, decode_value, encode_value
 from commons._execution._sandbox import protection_mode
+
+from ._shared import load_shared_fixture
 
 try:
     _PROTECTION = protection_mode()
@@ -37,6 +40,8 @@ needs_worker = pytest.mark.skipif(
     _PROTECTION is None or os.name != "posix",
     reason="this host cannot sandbox the worker",
 )
+
+ARGUMENTS: dict[str, Any] = load_shared_fixture("artifact-arguments")
 
 DICTIONARY = """
 name: retail sales
@@ -449,14 +454,40 @@ def test_a_documents_call_takes_arguments_as_the_tool_does(
     assert commons.received == {"REGION": "EMEA"}
 
 
-def test_a_documents_metrics_take_the_tools_empty_arguments(
-    sales_commons: Commons,
+def test_the_arguments_fixture_has_cases() -> None:
+    assert ARGUMENTS["cases"]
+
+
+@pytest.mark.parametrize("case", ARGUMENTS["cases"], ids=lambda case: case["name"])
+def test_a_documents_calls_take_arguments_as_text_or_an_object(
+    case: dict[str, Any], tmp_path: Path
 ) -> None:
-    """`"{}"` is the tool's default, so it must not count as arguments given."""
-    table = resolve_artifact_input(
-        sales_commons, "metrics", {"metrics": "total_revenue", "arguments": "{}"}
+    """The skill promises the tools' arguments, so both packages must take both forms."""
+    from commons import measure, semantic_layer
+
+    sales = pd.DataFrame(ARGUMENTS["sales"])
+
+    @measure(description="Count a region's orders.")
+    def order_count(
+        region: Annotated[str, Field(description="The sales region.")],
+    ) -> int:
+        return int((sales["region"] == region).sum())
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={"sales_db": data_source(sales=sales, dictionary=dictionary)},
+        semantic_layer=semantic_layer(order_count),
     )
-    assert table.column("total_revenue").to_pylist() == [1700.0]
+
+    if case.get("refused"):
+        with pytest.raises(ValueError, match="arguments"):
+            resolve_artifact_input(commons, case["method"], case["call"])
+        return
+    value = resolve_artifact_input(commons, case["method"], case["call"])
+    if isinstance(value, pa.Table):
+        (value,) = value.column("total_revenue").to_pylist()
+    assert value == case["value"]
 
 
 def test_adjacent_code_folds_merge_into_one() -> None:
