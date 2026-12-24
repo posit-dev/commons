@@ -423,6 +423,42 @@ def test_a_document_can_call_only_the_trusted_calculations_and_sql(
     assert table.column("n").to_pylist() == [3]
 
 
+@pytest.mark.parametrize("method", ["metrics", "calculation"])
+@pytest.mark.parametrize("arguments", [{"REGION": "EMEA"}, '{"REGION": "EMEA"}'])
+def test_a_documents_call_takes_arguments_as_the_tool_does(
+    method: str, arguments: Any
+) -> None:
+    """The model runs a calculation with its tool first, which takes JSON text.
+
+    A document that repeats the call has to pass on the same values, whether
+    it writes them as that text or as a dict.
+    """
+
+    class RecordingCommons:
+        received: Any = None
+
+        def metrics(self, arguments: Any) -> int:
+            self.received = arguments
+            return 1
+
+        calculation = metrics
+
+    commons = RecordingCommons()
+    resolve_artifact_input(commons, method, {"arguments": arguments})
+
+    assert commons.received == {"REGION": "EMEA"}
+
+
+def test_a_documents_metrics_take_the_tools_empty_arguments(
+    sales_commons: Commons,
+) -> None:
+    """`"{}"` is the tool's default, so it must not count as arguments given."""
+    table = resolve_artifact_input(
+        sales_commons, "metrics", {"metrics": "total_revenue", "arguments": "{}"}
+    )
+    assert table.column("total_revenue").to_pylist() == [1700.0]
+
+
 def test_adjacent_code_folds_merge_into_one() -> None:
     fold = '<details class="commons-code"><summary>Code</summary>'
     pieces = [
