@@ -468,24 +468,21 @@ def app_people(
 
 def _group_people(client: ConnectClient, guid: str) -> list[dict[str, Any]]:
     group = principal(client, "group", guid)
-    try:
-        members = _group_members(client, guid)
-    except ConnectError:
-        members = []
-    return [group, *(user_principal(u) for u in members)]
+    return [group, *(user_principal(u) for u in _group_members(client, guid))]
 
 
 def _group_members(client: ConnectClient, guid: str) -> list[dict[str, Any]]:
+    """The group's members, up to the first page that can't be read."""
     members: list[dict[str, Any]] = []
     page_number = 1
     while True:
-        body = client.request(
-            "GET",
-            "groups",
-            guid,
-            "members",
-            params={"page_size": _MEMBER_PAGE_SIZE, "page_number": page_number},
-        ).json()
+        params = {"page_size": _MEMBER_PAGE_SIZE, "page_number": page_number}
+        try:
+            body = client.request(
+                "GET", "groups", guid, "members", params=params
+            ).json()
+        except ConnectError:
+            return members
         page = body.get("results") or []
         members.extend(page)
         # Connect's total counts the members on every page.

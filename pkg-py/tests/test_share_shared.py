@@ -210,6 +210,11 @@ def test_the_apps_audience_follows_the_shared_fixture(
     connect.members = {
         guid: group["members"] for guid, group in directory["groups"].items()
     }
+    connect.failing_member_pages = {
+        guid: group["failing_page"]
+        for guid, group in directory["groups"].items()
+        if "failing_page" in group
+    }
     connect.member_page_limit = directory["member_page_limit"]
 
     with ConnectClient(SERVER, "owner-key") as client:

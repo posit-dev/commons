@@ -216,13 +216,14 @@
     ]
   },
   "audience": {
-    "description": "Whom the share dialog offers when the app lists who can open it: the app's owner, each person and group the list names, and each listed group's members, each once. Order is not pinned. Connect answers a read of a group's members one page at a time, and every page is read. A person Connect cannot find is left out, so one missing person doesn't hide the rest. A group whose members Connect won't list is still offered itself. An app open to everyone gets no list (`null`), and the dialog searches the whole server instead. `directory` is what the Connect fake knows: users by guid with their first name, and groups with their name and members, where `null` members means Connect refuses to list them. `member_page_limit` is the most members the fake puts on a page, whatever size a request asks for.",
+    "description": "Whom the share dialog offers when the app lists who can open it: the app's owner, each person and group the list names, and each listed group's members, each once. Order is not pinned. Connect answers a read of a group's members one page at a time, and every page is read. A person Connect cannot find is left out, so one missing person doesn't hide the rest. When Connect fails to answer a page, the group and the members read so far are still offered. An app open to everyone gets no list (`null`), and the dialog searches the whole server instead. `directory` is what the Connect fake knows: users by guid with their first name, and groups with their name and members. Connect fails to answer the page of members `failing_page` names. `member_page_limit` is the most members the fake puts on a page, whatever size a request asks for.",
     "directory": {
       "users": { "owner": "Olive", "u1": "Ada", "u2": "Grace", "u3": "Mary", "u4": "Edith", "u5": "Joan" },
       "groups": {
         "g1": { "name": "Analysts", "members": ["u2", "u1"] },
         "g2": { "name": "Everyone", "members": ["u1", "u2", "u3", "u4", "u5"] },
-        "g3": { "name": "Hidden", "members": null }
+        "g3": { "name": "Hidden", "members": ["u2"], "failing_page": 1 },
+        "g4": { "name": "Partial", "members": ["u1", "u2", "u3"], "failing_page": 2 }
       },
       "member_page_limit": 2
     },
@@ -269,6 +270,15 @@
           ]
         },
         "expected": ["g3", "u1", "owner"]
+      },
+      {
+        "name": "a group whose second page of members fails",
+        "access": {
+          "access_type": "acl",
+          "owner_guid": "owner",
+          "principals": [{ "principal_guid": "g4", "principal_type": "group" }]
+        },
+        "expected": ["g4", "u1", "u2", "owner"]
       },
       { "name": "an app open to everyone", "access": { "access_type": "logged_in" }, "expected": null }
     ]
