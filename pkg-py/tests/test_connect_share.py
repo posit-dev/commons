@@ -21,6 +21,7 @@ from commons._connect_share import (
     app_access,
     app_info,
     app_people,
+    delete_content,
     grant,
     permissions,
     revoke,
@@ -97,6 +98,20 @@ def test_an_app_that_cannot_get_one_does_not_share_and_checks_again(
     assert share_audience() is None
     del connect.fail["GET content/app/oauth/integrations/associations"]
     assert share_audience() == "publisher"
+
+
+def test_an_app_does_not_share_when_no_integration_can_publish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.integrations[0]["config"] = {"max_role": "Viewer"}
+    attached: list[bool] = []
+
+    assert share_audience(lambda: attached.append(True)) is None
+
+    # Associating one restarts the app, so nothing is associated in vain.
+    assert connect.associations == ["publisher"]
+    assert attached == []
 
 
 def test_a_first_share_makes_content_the_viewer_owns(
@@ -272,6 +287,20 @@ def test_people_search_lists_users_and_groups_together(
     ]
 
 
+def test_people_search_shows_a_short_list_of_each_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    for i in range(12):
+        connect.users[f"b{i}"] = {"guid": f"b{i}", "username": f"b{i}"}
+        connect.groups[f"g{i}"] = {"guid": f"g{i}", "name": f"Birds {i}"}
+
+    with ConnectClient.from_env() as client:
+        found = search_principals(client, "b")
+
+    assert [p["type"] for p in found] == ["user"] * 8 + ["group"] * 8
+
+
 def test_the_app_names_itself_on_shared_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     share_connect(monkeypatch)
 
@@ -279,6 +308,27 @@ def test_the_app_names_itself_on_shared_pages(monkeypatch: pytest.MonkeyPatch) -
         "url": "https://connect.example.com/birds/",
         "title": "Bird explorer",
     }
+
+
+def test_an_app_that_cannot_be_read_has_no_name_yet_and_checks_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A share still works without the app's link and title."""
+    connect = share_connect(monkeypatch)
+    connect.fail["GET content/app"] = 500
+
+    assert app_info() == {}
+    del connect.fail["GET content/app"]
+    assert app_info()["title"] == "Bird explorer"
+
+
+def test_a_deleted_copy_is_gone_from_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+
+    delete_content(opened.visitor, opened.content["guid"])
+
+    assert list(connect.content) == ["app"]
 
 
 def test_access_changes_reach_the_copy_as_viewer_grants(
@@ -321,6 +371,35 @@ def test_an_apps_access_is_read_with_its_own_key(
     assert access["access_type"] == "acl"
     assert access["owner_guid"] == "olive"
     assert [p["principal_guid"] for p in access["principals"]] == ["bob", "g1"]
+
+
+def test_an_apps_access_is_read_with_the_viewers_key_when_its_own_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.users["bob"]["user_role"] = "publisher"
+    opened = share_open("bob-session", "publisher", "Orders")
+    monkeypatch.delenv("CONNECT_API_KEY")
+
+    access = app_access(opened.visitor)
+
+    # Bob is on the app's list, so his key can read it.
+    assert [p["principal_guid"] for p in access["principals"]] == ["bob"]
+
+
+def test_an_apps_access_is_read_with_the_viewers_key_when_its_own_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = share_connect(monkeypatch)
+    connect.users["bob"]["user_role"] = "publisher"
+    opened = share_open("bob-session", "publisher", "Orders")
+    # The app's key is Olive's, and the app is now Ada's.
+    connect.content["app"]["owner_guid"] = "ada"
+
+    access = app_access(opened.visitor)
+
+    assert access["owner_guid"] == "ada"
+    assert [p["principal_guid"] for p in access["principals"]] == ["bob"]
 
 
 def test_the_apps_people_are_looked_up_together() -> None:
