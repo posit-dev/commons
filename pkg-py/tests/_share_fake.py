@@ -60,8 +60,9 @@ class ShareConnect:
         }
     )
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # None for a group whose members Connect won't list.
-    members: dict[str, list[str] | None] = field(default_factory=dict)
+    members: dict[str, list[str]] = field(default_factory=dict)
+    # The page of a group's members that Connect fails to answer.
+    failing_member_pages: dict[str, int] = field(default_factory=dict)
     # The most members on a page, whatever size a request asks for.
     member_page_limit: int = 500
     content: dict[str, dict[str, Any]] = field(
@@ -190,12 +191,13 @@ class ShareConnect:
             return httpx.Response(200, json=self.groups[parts[1]])
         if parts[0] == "groups" and parts[2:] == ["members"]:
             guids = self.members.get(parts[1], [])
-            if guids is None:
-                return httpx.Response(403, json={"error": "forbidden"})
+            page = int(request.url.params.get("page_number", 1))
+            if page == self.failing_member_pages.get(parts[1]):
+                return httpx.Response(500, json={"error": "boom"})
             # Connect puts 10 members on a page unless asked for more.
             size = int(request.url.params.get("page_size", 10))
             size = min(size, self.member_page_limit)
-            start = (int(request.url.params.get("page_number", 1)) - 1) * size
+            start = (page - 1) * size
             members = [self.users[g] for g in guids[start : start + size]]
             return httpx.Response(200, json={"results": members, "total": len(guids)})
         if parts[0] == "tasks":
