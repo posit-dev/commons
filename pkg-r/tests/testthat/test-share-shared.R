@@ -1,4 +1,4 @@
-# Sharing's markup, titles, footer, manifest, copy reuse, and audience are
+# Sharing's markup, titles, footer, manifest, copy reuse, grants, and audience are
 # cross-language contracts: the cases live in tests/shared/share.json. Do not restate a case
 # here; add it to the fixture.
 
@@ -180,8 +180,7 @@ test_that("sharing again follows the shared fixture", {
           label = case$name
         )
       } else if (case$expected == "failed") {
-        expect_false(is.null(out$error), label = case$name)
-        expect_false(inherits(out$error, "commons_share_error"), label = case$name)
+        expect_s3_class(out$error, paste0("httr2_http_", case$copy_status))
       } else {
         reused <- case$expected == "reused"
         expect_identical(out$value$created, !reused, label = case$name)
@@ -193,6 +192,24 @@ test_that("sharing again follows the shared fixture", {
         as.integer(case$expected == "replaced"),
         label = case$name
       )
+    })
+  }
+})
+
+test_that("adding someone to a copy follows the shared fixture", {
+  spec <- shared_fixture("share")$grant
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    local({
+      connect <- local_fake_connect()
+      opened <- sync_promise(connect_share_open("session-token", "publisher", "Orders"))
+      guid <- opened$content$guid
+      sync_promise(connect_grant(opened$visitor, guid, case$principal$guid, case$principal$type))
+
+      expect_length(connect$permissions[[guid]], 1)
+      permission <- connect$permissions[[guid]][[1]]
+      expect_identical(permission[names(case$expected)], case$expected, label = case$name)
     })
   }
 })

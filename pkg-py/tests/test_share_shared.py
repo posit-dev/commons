@@ -18,11 +18,12 @@ from typing import Any
 
 import pytest
 
-from commons._connect import ConnectClient
+from commons._connect import ConnectClient, ConnectError
 from commons._connect_share import (
     SHARE_ERROR_MESSAGES,
     ShareError,
     app_people,
+    grant,
     share_open,
 )
 from commons._share import (
@@ -172,9 +173,9 @@ def test_sharing_again_follows_the_shared_fixture(
         assert refused.value.reason == case["reason"]
         assert str(refused.value) == SHARE_ERROR_MESSAGES[case["reason"]]
     elif case["expected"] == "failed":
-        with pytest.raises(Exception) as failed:
+        with pytest.raises(ConnectError) as failed:
             share()
-        assert not isinstance(failed.value, ShareError)
+        assert failed.value.status_code == case["copy_status"]
     else:
         opened = share()
         reused = case["expected"] == "reused"
@@ -183,6 +184,20 @@ def test_sharing_again_follows_the_shared_fixture(
     assert "earlier" in connect.content
     created = [r for r in connect.requests if r == "POST content"]
     assert len(created) == (case["expected"] == "replaced")
+
+
+@pytest.mark.parametrize("case", SPEC["grant"]["cases"], ids=lambda case: case["name"])
+def test_adding_someone_to_a_copy_follows_the_shared_fixture(
+    monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
+) -> None:
+    connect = share_connect(monkeypatch)
+    opened = share_open("session-token", "publisher", "Orders")
+    guid = opened.content["guid"]
+
+    grant(opened.visitor, guid, case["principal"]["guid"], case["principal"]["type"])
+
+    (permission,) = connect.permissions[guid]
+    assert {k: v for k, v in permission.items() if k != "id"} == case["expected"]
 
 
 @pytest.mark.parametrize(
