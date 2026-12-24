@@ -102,7 +102,7 @@ class Artifact:
     thumbnail: str | None = None
     # Why the latest version's files could not be written, or "".
     write_error: str = ""
-    # Why a rewrite since the latest version was refused, or "".
+    # Why a rewrite or edit since the latest version was refused, or "".
     notice: str = ""
     run: ArtifactRun | None = None
     rendered: concurrent.futures.Future[Any] | None = None
@@ -436,11 +436,18 @@ class ArtifactStore:
             # it. Under the lock, so a version settling meanwhile sends its
             # status after both.
             if notice:
-                artifact.notice = notice
-                failure = artifact_failure(artifact)
-                self.notify({"type": "rejected", "id": id, "error": failure})
+                self._refuse(id, notice)
             if after is not None:
                 self.notify(after)
+
+    def _refuse(self, id: str, reason: str) -> None:
+        """Say why a version was refused, until the next one replaces the notice."""
+        with self._lock:
+            artifact = self.artifacts.get(id)
+            if artifact is not None:
+                artifact.notice = reason
+                reason = artifact_failure(artifact)
+            self.notify({"type": "rejected", "id": id, "error": reason})
 
     def _watch_streamed(
         self, id: str, run: ArtifactRun | None, committed: Committed
@@ -516,7 +523,7 @@ class ArtifactStore:
             doc = parse_artifact_document(source)
         except ArtifactInvalid as exc:
             if run is None:
-                self.notify({"type": "rejected", "id": id, "error": str(exc)})
+                self._refuse(id, str(exc))
             else:
                 # A streamed rewrite's view is given back with the reason,
                 # unless an edit has taken the view since.

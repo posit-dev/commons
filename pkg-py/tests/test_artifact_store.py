@@ -1059,3 +1059,53 @@ def test_the_view_says_why_an_edit_was_refused() -> None:
     assert event["type"] == "rejected"
     assert "format" in event["error"]
     store.close()
+
+
+def test_a_refused_edits_reason_outlasts_the_version_still_rendering() -> None:
+    """A version can finish after an edit to it was refused, and the user still
+    needs to know that the edit is not in what they see."""
+    from commons._artifacts._store import artifact_select_event
+
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    source = "---\ntitle: Notes\n---\n\n```{python}\nimport time; time.sleep(2)\n```\n"
+    committed = store.commit("notes", "Notes", source)
+    assert not isinstance(committed, str)
+
+    with pytest.raises(ValueError, match="format"):
+        store.edit("notes", "title: Notes", "format: pdf")
+    assert store.artifacts["notes"].status == "running"
+    committed.rendered.result(timeout=60)
+
+    status = [e for e in events if e["type"] == "status"][-1]
+    assert status["status"] == "ready"
+    assert "format" in status["error"]
+    # Opening the document again shows it too.
+    assert "format" in artifact_select_event(store.artifacts["notes"])["error"]
+    store.close()
+
+
+def test_a_refused_edit_of_a_version_not_on_disk_shows_both_reasons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusal must not hide that the version on view was never saved."""
+
+    def fail(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("commons._artifacts._store.write_artifact_dir", fail)
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    assert not isinstance(committed, str)
+    committed.rendered.result(timeout=60)
+
+    with pytest.raises(ValueError, match="format"):
+        store.edit("notes", "title: Notes", "format: pdf")
+
+    assert events[-1]["type"] == "rejected"
+    assert "disk full" in events[-1]["error"]
+    assert "format" in events[-1]["error"]
+    store.close()
