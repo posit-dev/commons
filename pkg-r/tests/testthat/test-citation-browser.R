@@ -636,6 +636,7 @@ local_artifact_view <- function(env = parent.frame()) {
       app$wait_for_js(sprintf("window.sent === %d", sent))
     },
     notice = function() app$get_js(paste0(notice, ".textContent")),
+    title = function() app$get_js(paste0(view, ".querySelector('iframe').title")),
     shown = function(text) {
       app$wait_for_js(paste0(view, ".ready"))
       if (is.null(frame)) {
@@ -712,8 +713,10 @@ test_that("the document view keeps the right document and reason on view", {
   view$send(view_event("status", "a", status = "ready", error = "Disk full."))
   expect_identical(view$notice(), paste("Disk full.", unclosed))
 
-  # The next version replaces them.
+  # The next version replaces them, and they stay gone once it finishes.
   view$send(view_event("version", "a"))
+  expect_identical(view$notice(), "")
+  view$send(view_event("status", "a", status = "ready"))
   expect_identical(view$notice(), "")
 
   # A document given back behind another one leaves that one on view.
@@ -723,6 +726,60 @@ test_that("the document view keeps the right document and reason on view", {
     view_event("restore", "a", status = "ready", error = "", html = "Saved.")
   )
   expect_identical(view$shown("Other."), "Other.")
+})
+
+test_that("the document view says why a rewrite or an edit was refused", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  view <- local_artifact_view()
+  unclosed <- "The document was never finished, so it wasn't saved."
+
+  # A refused rewrite gives the view back, then says why.
+  view$send(
+    view_event("open", "a"),
+    view_event("restore", "a", status = "ready", error = "", html = "Saved."),
+    view_event("rejected", "a", error = "Not allowed.")
+  )
+  expect_identical(view$notice(), "Not allowed.")
+
+  # A new rewrite clears the reason, also once it finishes.
+  view$send(view_event("error", "a", reason = "unclosed"))
+  expect_identical(view$notice(), paste("Not allowed.", unclosed))
+  view$send(view_event("open", "a"), view_event("status", "a", status = "ready"))
+  expect_identical(view$notice(), "")
+
+  # A refused edit saves nothing, so why the last rewrite dropped still counts.
+  view$send(
+    view_event("error", "a", reason = "unclosed"),
+    view_event("rejected", "a", error = "Not allowed.")
+  )
+  expect_identical(view$notice(), paste("Not allowed.", unclosed))
+
+  # A restore starts over from the reasons the server sends with it.
+  view$send(view_event("restore", "a", status = "ready", error = "", html = "Saved."))
+  expect_identical(view$notice(), "")
+})
+
+test_that("the document's frame is named after the document on view", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  # A screen reader announces the frame by its title.
+  view <- local_artifact_view()
+  view$send(view_event("open", "a", title = "Sales 2026"))
+  expect_identical(view$title(), "Sales 2026")
+  # An update without a title keeps the one it has.
+  view$send(view_event("pieces", "a", html = "Rewrite."))
+  expect_identical(view$title(), "Sales 2026")
+  view$send(view_event("restore", "a", title = "Sales 2025", status = "ready", html = "Saved."))
+  expect_identical(view$title(), "Sales 2025")
+  view$send(view_event("select", "b", title = "Costs", status = "ready", html = "Other."))
+  expect_identical(view$title(), "Costs")
 })
 
 test_that("the document view announces a notice once per document", {
