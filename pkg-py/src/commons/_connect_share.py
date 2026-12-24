@@ -305,7 +305,7 @@ def _wait_task(client: ConnectClient, id: str, timeout: float) -> None:
     """
     deadline = time.monotonic() + timeout
     while True:
-        # A poll doesn't outlast the deploy's own limit by more than a second.
+        # Near the limit, a poll waits less, so a slow answer can't add a minute.
         left = max(deadline - time.monotonic(), 1)
         try:
             response = client.request(
