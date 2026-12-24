@@ -596,6 +596,18 @@ def rewrite_store() -> tuple[ArtifactStore, list[dict[str, Any]], Any]:
     return store, events, scan
 
 
+def view_text(events: list[dict[str, Any]]) -> str:
+    """The document's HTML after a view has applied ``events`` in order."""
+    pieces: dict[int, str] = {}
+    for event in events:
+        if event["type"] in ("open", "select", "restore"):
+            pieces = {}
+        if "pieces" in event:
+            pieces.update({p["index"]: p["html"] for p in event["pieces"]})
+            pieces = {i: h for i, h in pieces.items() if i < event["count"]}
+    return "".join(pieces[i] for i in sorted(pieces))
+
+
 def restored_text(events: list[dict[str, Any]]) -> str:
     (restore,) = [e for e in events if e["type"] == "restore"]
     return "".join(p["html"] for p in restore["pieces"])
@@ -747,19 +759,29 @@ def test_a_refused_rewrite_of_a_version_not_on_disk_shows_both_reasons() -> None
 
 
 def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> None:
+    """The version's run sends only what changes, so the view needs the rest first."""
     store = ArtifactStore(lambda m, a: None)
-    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    committed = store.commit(
+        "notes",
+        "Notes",
+        "Hello.\n\n```{python}\nimport time; time.sleep(2); 6 * 7\n```\n",
+    )
     assert not isinstance(committed, str)
     artifact = store.artifacts["notes"]
-    version_run = artifact.run
     scan = store.scan_handler()
 
     scan({"type": "open", "id": "notes", "title": "Notes"})
+    assert artifact.status == "running"
     scan({"type": "error", "id": "notes", "reason": "unclosed"})
-
-    assert artifact.run is version_run
     committed.rendered.result(timeout=60)
-    assert artifact.status == "ready"
+
+    kinds = [e["type"] for e in events]
+    after = events[kinds.index("restore") + 1 :]
+    assert any("42" in p["html"] for e in after for p in e.get("pieces", []))
+    assert [e["status"] for e in after if e["type"] == "status"][-1] == "ready"
+    assert view_text(events) == "".join(artifact.html)
     store.close()
 
 
@@ -900,4 +922,137 @@ def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
 
     # Opening the document shows the edit, not the unsaved rewrite.
     assert store.streaming_run("notes") is None
+    store.close()
+
+
+def test_a_streamed_document_is_headed_by_its_tags_title() -> None:
+    """The skill says the tag's title is the document's title, so most
+    documents have no other. The id is a slug the user should not see."""
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    scanner = CitationScanner([], on_artifact=store.scan_handler())
+
+    scanner.feed('<artifact id="sales" title="Sales by region">\nHello.\n</artifact>')
+    store.settled().result(timeout=60)
+
+    assert "<h1>Sales by region</h1>" in view_text(events)
+    report = (store.root / "sales" / "v1" / "report.html").read_text(encoding="utf-8")
+    assert "<h1>Sales by region</h1>" in report
+    store.close()
+
+
+def test_opening_a_rewrite_from_its_link_names_the_rewrite() -> None:
+    from commons._artifacts._store import artifact_select_event
+
+    store, _, scan = rewrite_store()
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+    scan({"type": "open", "id": "notes", "title": "Newer notes"})
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    event = artifact_select_event(artifact, store.streaming_run("notes"))
+    assert event["title"] == "Newer notes"
+    store.close()
+
+
+@pytest.mark.parametrize(
+    ("last", "reason"),
+    [
+        ({"type": "error", "id": "notes", "reason": "unclosed"}, "error"),
+        (
+            {
+                "type": "close",
+                "id": "notes",
+                "title": "Notes",
+                "body": "---\nformat: pdf\n---\n\nHello.\n",
+            },
+            "rejected",
+        ),
+    ],
+    ids=["dropped", "refused"],
+)
+def test_a_first_document_that_was_not_saved_stays_on_view(
+    last: dict[str, Any], reason: str
+) -> None:
+    """There is no saved version to show, so clearing the view would take away
+    the only copy of what the user was reading."""
+    store = ArtifactStore(lambda m, a: None)
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    scan = store.scan_handler()
+    scan({"type": "open", "id": "notes", "title": "Notes"})
+    scan({"type": "delta", "id": "notes", "text": "Hello.\n\n"})
+    store._streams["notes"].run.update("Hello.\n\n", complete=False)
+    assert "Hello." in view_text(events)
+
+    scan(last)
+
+    assert "Hello." in view_text(events)
+    assert events[-1]["type"] == reason
+    assert store.get("notes") is None
+    store.close()
+
+
+@pytest.mark.parametrize("case", DROPPED["cases"], ids=lambda case: case["name"])
+def test_a_restored_document_is_shown_again_when_its_rewrite_is_not_saved(
+    case: dict[str, Any],
+) -> None:
+    """Its saved version has not rendered in this session, so it renders now
+    rather than leaving the view empty."""
+    store = restored_store()
+    events: list[dict[str, Any]] = []
+    store.listener = events.append
+    scanner = CitationScanner([], on_artifact=store.scan_handler())
+
+    scanner.feed(case["reply"])
+    scanner.finish()
+    store.rendered().result(timeout=60)
+
+    if "Bad Id" in case["reply"]:
+        # A malformed tag names no document, so none was on view.
+        assert events[0]["type"] == "error"
+        store.close()
+        return
+    assert "Saved." in view_text(events)
+    kinds = [e["type"] for e in events]
+    # A new version clears the view's notice, so the reason has to follow it.
+    reason = max(i for i, k in enumerate(kinds) if k in ("error", "rejected"))
+    assert kinds.index("version") < reason
+    assert store.values()["notes"]["sources"] == [DROPPED["saved"]]
+    store.close()
+
+
+def test_a_rewrite_finished_after_an_edit_took_the_view_is_shown_whole() -> None:
+    """While the edit is on view the rewrite sends nothing, so the view has
+    none of the pieces the rewrite finished meanwhile."""
+    store, events, scan = rewrite_store()
+    store.edit("notes", "Hello", "Hi").result(timeout=60)
+    more = "\nSecond.\n\nThird.\n"
+    scan({"type": "delta", "id": "notes", "text": more})
+    stream = store._streams["notes"]
+    stream.run.update(stream.source, complete=False)
+
+    scan({"type": "close", "id": "notes", "title": "Notes", "body": stream.source})
+    store.rendered().result(timeout=60)
+
+    artifact = store.get("notes")
+    assert artifact is not None
+    assert "Second." in "".join(artifact.html)
+    assert view_text(events) == "".join(artifact.html)
+    store.close()
+
+
+def test_the_view_says_why_an_edit_was_refused() -> None:
+    store, events, scan = rewrite_store()
+    scan({"type": "error", "id": "notes", "reason": "unclosed"})
+    events.clear()
+
+    with pytest.raises(ValueError, match="format"):
+        store.edit("notes", "title: Notes", "format: pdf")
+
+    # The version on view is still the right one, so nothing replaces it.
+    (event,) = events
+    assert event["type"] == "rejected"
+    assert "format" in event["error"]
     store.close()

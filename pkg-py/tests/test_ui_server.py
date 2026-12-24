@@ -233,7 +233,9 @@ async def test_document_events_reach_the_drawer_in_order() -> None:
     listener = store.listener
     assert listener is not None
 
-    # Events come from a document's own thread, so they go through the loop.
+    # Events come from a document's own thread, so they go through the loop. In
+    # debug mode the loop refuses to be touched from another thread.
+    asyncio.get_running_loop().set_debug(True)
     await asyncio.to_thread(listener, {"type": "status", "id": "a", "status": "x"})
     await asyncio.to_thread(listener, {"type": "thumbnail", "id": "a", "src": ""})
     for _ in range(20):
@@ -429,3 +431,82 @@ async def test_opening_a_document_being_rewritten_from_its_link_shows_the_rewrit
     assert "Bye." in shown
     assert "Hello." not in shown
     store.close()
+
+
+async def test_an_edited_document_shows_the_drawer() -> None:
+    """An edit streams no tag, so its version is what opens the drawer."""
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "version", "id": "notes", "title": "Notes", "version": 2})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 2)
+
+    (show,) = _drawer_actions(messages)
+    assert show["type"] == "drawer_show"
+    assert show["title"] == "Notes"
+
+
+async def test_the_drawers_title_follows_the_version_given_back() -> None:
+    """A dropped rewrite may have had another title, which would then head the
+    version it did not replace."""
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    def last_is_restore(sent: list[Any]) -> bool:
+        return bool(sent) and sent[-1][1].get("type") == "restore"
+
+    store.listener({"type": "open", "id": "notes", "title": "Sales 2026"})
+    store.listener({"type": "restore", "id": "notes", "title": "Sales 2025"})
+    messages = await _drawer_messages(session, last_is_restore)
+
+    # An update, since a show would reopen a drawer the user has closed.
+    actions = _drawer_actions(messages)
+    assert [a["type"] for a in actions] == ["drawer_show", "drawer_update"]
+    assert actions[-1]["title"] == "Sales 2025"
+
+    # Another document's title stays when it is the one on view.
+    session.messages.clear()
+    store.listener({"type": "open", "id": "other", "title": "Other"})
+    store.listener({"type": "restore", "id": "notes", "title": "Sales 2025"})
+    messages = await _drawer_messages(session, last_is_restore)
+    assert [a["title"] for a in _drawer_actions(messages)] == ["Other"]
+
+
+async def test_a_failed_send_does_not_stop_later_events(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One task sends every event, so if it ended the drawer would freeze."""
+
+    class FailsOnce(_RecordingSession):
+        failed = False
+
+        async def send_custom_message(self, type: str, message: Any) -> None:
+            if not self.failed:
+                self.failed = True
+                raise ConnectionError("the page is reconnecting")
+            await super().send_custom_message(type, message)
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = FailsOnce()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "status", "id": "a", "status": "running"})
+    store.listener({"type": "status", "id": "a", "status": "ready"})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 1)
+
+    assert [m["status"] for m in messages] == ["ready"]
+    assert "A document event was not shown" in caplog.text

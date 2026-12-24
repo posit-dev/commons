@@ -307,7 +307,7 @@ class ArtifactStore:
                 "sources": [v.source for v in artifact.versions],
             }
 
-    def _new_run(self, artifact: Artifact) -> ArtifactRun:
+    def _new_run(self, artifact: Artifact, title: str) -> ArtifactRun:
         holder: list[ArtifactRun] = []
 
         def shown() -> bool:
@@ -320,7 +320,7 @@ class ArtifactStore:
 
         run = ArtifactRun(
             artifact.id,
-            artifact.title,
+            title,
             resolve=self.resolve,
             notify=self.notify,
             shown=shown,
@@ -349,7 +349,7 @@ class ArtifactStore:
                 old = self._streams.pop(id, None)
                 previous = old.previous if old is not None else artifact.run
                 self._streams[id] = _Stream(
-                    run=self._new_run(artifact),
+                    run=self._new_run(artifact, event["title"]),
                     title=event["title"],
                     previous=previous,
                 )
@@ -403,15 +403,16 @@ class ArtifactStore:
         stream: _Stream,
         notice: str = "",
         after: dict[str, Any] | None = None,
-    ) -> bool:
-        """Show the version a dropped stream replaced, from scratch.
+    ) -> None:
+        """Show the version a dropped stream replaced, then say why it dropped.
 
         The view holds the dropped stream's pieces, and the version's run
-        sends only the pieces that change, so the view gets all of them.
-        ``notice`` says why the stream was refused, and stays on view until
-        the next version. ``after`` is the event that says why a stream
-        dropped. Returns whether the view was given back; if not, nothing
-        was sent.
+        sends only the pieces that change, so the view gets all of them. A
+        document with no version keeps the dropped pieces on view, since they
+        are all there is of it. ``notice`` says why the stream was refused,
+        and stays on view until the next version. ``after`` is the event that
+        says why a stream dropped. Nothing is sent when an edit has taken the
+        view since.
         """
         previous = stream.previous
         # The restored run can't send a piece between the copy and its send,
@@ -420,21 +421,29 @@ class ArtifactStore:
         with self._lock, sending:
             artifact = self.artifacts.get(id)
             if artifact is None or artifact.run is not stream.run:
-                return False
+                return
             artifact.run = previous
-            if notice:
-                artifact.notice = notice
-            # Not "select": the view may be showing another document.
-            self.notify({**artifact_select_event(artifact), "type": "restore"})
-            # The restore replaced the view's notice, so the reason follows
+            if artifact.versions and artifact.versions[-1].dir is None:
+                # A restored version has nothing to show until it renders,
+                # which can wait when there is no view.
+                self._shelve(id)
+                if self.listener is None:
+                    return
+                artifact = self.get(id)
+                if artifact is None:
+                    return
+            elif artifact.versions:
+                # Not "select": the view may be showing another document.
+                self.notify({**artifact_select_event(artifact), "type": "restore"})
+            # The version replaced the view's notice, so the reason follows
             # it. Under the lock, so a version settling meanwhile sends its
             # status after both.
             if notice:
+                artifact.notice = notice
                 failure = artifact_failure(artifact)
                 self.notify({"type": "rejected", "id": id, "error": failure})
             if after is not None:
                 self.notify(after)
-        return True
 
     def _watch_streamed(
         self, id: str, run: ArtifactRun | None, committed: Committed
@@ -520,14 +529,21 @@ class ArtifactStore:
             artifact.status = "running"
             artifact.write_error = ""
             artifact.notice = ""
+            retaken = False
             if run is None:
                 run = self._rerun(artifact, doc.body)
             else:
+                # An edit made while the tag streamed took the view from it.
+                retaken = artifact.run is not run
                 artifact.run = run
             self._runs.add(run)
         self.notify(
             {"type": "version", "id": id, "title": artifact.title, "version": version}
         )
+        if retaken:
+            # The run sent nothing while the edit was on view.
+            with run.sending:
+                self.notify({"type": "pieces", "id": id, **view_pieces(run.html())})
         rendered: concurrent.futures.Future[KnitOutcome] = concurrent.futures.Future()
 
         def settle(future: concurrent.futures.Future[KnitOutcome]) -> None:
@@ -551,7 +567,7 @@ class ArtifactStore:
         return Committed(version=version, rendered=rendered, run=run)
 
     def _rerun(self, artifact: Artifact, body: str) -> ArtifactRun:
-        run = self._new_run(artifact)
+        run = self._new_run(artifact, artifact.title)
         units = artifact_units(segment_artifact_body(body))
 
         def signature(units: Sequence[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -997,12 +1013,19 @@ def artifact_select_event(
     return {
         "type": "select",
         "id": artifact.id,
-        "title": artifact.title,
-        "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
-        "count": len(pieces),
+        "title": artifact.title if streaming is None else streaming.title,
+        **view_pieces(pieces),
         "status": status,
         "error": failure,
         "thumbnail": artifact.thumbnail or "",
+    }
+
+
+def view_pieces(pieces: Sequence[str]) -> dict[str, Any]:
+    """Every piece of a document, as the view's events send them."""
+    return {
+        "pieces": [{"index": i, "html": h} for i, h in enumerate(pieces)],
+        "count": len(pieces),
     }
 
 

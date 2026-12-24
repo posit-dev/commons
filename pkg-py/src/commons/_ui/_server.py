@@ -25,11 +25,15 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     """Wire a commons agent to the chat element `id` on the page.
 
     Pair this with a page built on `commons.ui.theme()`, so the chat assets
-    the answers reference are served, and give the page a drawer, such as
-    `shinychat.chat_drawer(width=640, open=False)`: the documents the agent
-    writes open there. In a deployed app, build the agent
+    the answers reference are served. In a deployed app, build the agent
     inside the server function and pass it here, so each session gets its
     own agent state.
+
+    Documents the agent writes open in the chat's drawer, which
+    `shinychat.page_chat()` and `shinychat.chat_ui()` include by default. A
+    page with `drawer=False` does not show them, though the agent still writes
+    them. They read best in a wider drawer than the default, such as
+    `drawer=shinychat.chat_drawer(width=640, open=False)`.
 
     A `client` that is not a commons agent raises `TypeError`: a plain
     chatlas chat has none of the citation or provenance handling the chat
@@ -86,6 +90,8 @@ def _artifact_drawer(
     store.link_input = session.ns(open_input)
     store.link_view = view
     mounted = False
+    # The document on view, whose title the drawer has.
+    on_view: str | None = None
     # A document's session answers on its own thread, and the view needs its
     # events in the order they happened, so one task sends them all.
     events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -99,11 +105,20 @@ def _artifact_drawer(
             mounted = True
 
     async def deliver(event: dict[str, Any]) -> None:
-        kind = event.get("type")
-        if kind in ("open", "version"):
-            await show(str(event.get("title") or event.get("id")))
-        elif kind == "reset" and mounted:
-            await chat.drawer.hide()
+        nonlocal on_view
+        kind, document = event.get("type"), event.get("id")
+        title = str(event.get("title") or document)
+        if kind in ("open", "version", "select"):
+            on_view = document
+            await show(title)
+        elif kind == "restore" and document == on_view:
+            # The dropped rewrite may have had another title. An update leaves
+            # a drawer the user has closed as it is.
+            await chat.drawer.update(title=title)
+        elif kind == "reset":
+            on_view = None
+            if mounted:
+                await chat.drawer.hide()
         message: dict[str, object] = {"view": view}
         message.update({k: v for k, v in event.items() if v is not None})
         await session.send_custom_message("commons-artifact", message)
@@ -139,14 +154,13 @@ def _artifact_drawer(
 
     @reactive.effect
     @reactive.event(session.input[open_input])
-    async def _() -> None:
+    def _() -> None:
         request = session.input[open_input]()
         artifact = store.get(
             request.get("artifact") if isinstance(request, dict) else None
         )
         if artifact is None:
             return
-        await show(artifact.title)
         streaming = store.streaming_run(artifact.id)
         events.put_nowait(artifact_select_event(artifact, streaming))
 
