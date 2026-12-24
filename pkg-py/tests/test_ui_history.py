@@ -254,6 +254,48 @@ async def test_the_model_gets_its_own_words_back(tmp_path: Path) -> None:
     ]
 
 
+async def test_a_page_load_gives_the_model_its_own_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page load restores through the adapter shinychat made at startup."""
+    started: list[TurnsAdapter] = []
+
+    def as_turns_adapter(client: Any) -> TurnsAdapter:
+        started.append(TurnsAdapter(client))
+        return started[-1]
+
+    answer = f"One.\n\n{CITED}"
+    client = citing_agent(tmp_path, QUERY, text(answer))
+    adapter = controller_of(client).adapter
+    await collect(client, "How many?")
+    saved = [turn for group in adapter.get_turns_grouped() for turn in group]
+    restored = citing_agent(tmp_path)
+    monkeypatch.setattr("shinychat._history.as_turns_adapter", as_turns_adapter)
+    controller_of(restored)
+
+    started[-1].set_turns_json(saved)
+
+    assert restored.get_turns()[-1].text == answer
+
+
+async def test_a_citation_split_by_a_tool_call_reopens_as_it_streamed(
+    tmp_path: Path,
+) -> None:
+    opening, closing = CITED.split("> ")
+    client = citing_agent(
+        tmp_path,
+        [*text(f"One.\n\n{opening}"), *QUERY],
+        text(f"> {closing}\n\nDone."),
+    )
+    adapter = controller_of(client).adapter
+
+    streamed = "".join(await collect(client, "How many?"))
+
+    reopened = shown(adapter)[-1][1]
+    assert "<shiny-aside" in streamed
+    assert "".join(reopened.split()) == "".join(streamed.split())
+
+
 def written(source: str) -> AssistantTurn:
     tag = f'<artifact id="notes" title="Regional notes">{source}</artifact>'
     return AssistantTurn(f"Written.\n\n{tag}")
@@ -328,14 +370,16 @@ async def test_a_reopened_conversation_uses_the_icons_this_app_serves() -> None:
     controller = controller_of(agent())
     record = new_conversation_record(title="t")
     icon = "lib/commons-chat-0.0.1/figs/trusted-icon.svg"
-    turns = [UserTurn("How many?"), AssistantTurn(f'<img src="{icon}">')]
+    turns = [UserTurn(f"What is {icon}?"), AssistantTurn(f'<img src="{icon}">')]
     groups: Any = [[turn.model_dump(mode="json")] for turn in turns]
     extend_record_linear(record, groups, [], ui_offset=0)
 
     with session_context(LiveSession()):
         await controller.replay_ui(record)
 
-    replayed = json.dumps(controller.chat._messages_for_bookmark())
+    question, answer = controller.chat._messages_for_bookmark()
+    replayed = json.dumps(answer)
     dep = commons_chat_dependency()
+    assert icon in json.dumps(question)
     assert "commons-chat-0.0.1" not in replayed
     assert f"{dep.name}-{dep.version}/figs/trusted-icon.svg" in replayed
