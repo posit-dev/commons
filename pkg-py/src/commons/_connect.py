@@ -185,11 +185,13 @@ class ConnectClient:
         content: bytes | None = None,
         content_type: str | None = None,
         accept: Collection[int] = (),
+        timeout: float | None = None,
         versioned: bool = True,
     ) -> httpx.Response:
         """Perform a request against ``/__api__/v1/<path>``.
 
         ``data`` sends a form, and ``content`` raw bytes of ``content_type``.
+        ``timeout`` replaces the client's own for this request, in seconds.
         ``versioned=False`` drops the ``v1``, for the few endpoints outside
         the versioned API.
 
@@ -213,6 +215,7 @@ class ConnectClient:
                 data=data,
                 content=content,
                 headers=headers,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
         except (httpx.RequestError, httpx.InvalidURL) as error:
             raise ConnectError(
