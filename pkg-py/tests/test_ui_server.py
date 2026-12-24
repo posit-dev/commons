@@ -365,6 +365,55 @@ async def test_a_new_document_shows_the_drawer_with_its_view() -> None:
     assert messages[-1]["type"] == "open"
 
 
+async def test_the_drawer_is_filled_only_once() -> None:
+    """New content replaces the view, which would reload the document's frame."""
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _RecordingSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    assert store.listener is not None
+
+    store.listener({"type": "open", "id": "notes", "title": "Notes"})
+    store.listener({"type": "version", "id": "notes", "title": "Notes", "version": 1})
+    messages = await _drawer_messages(session, lambda m: len(m) >= 4)
+
+    first, second = _drawer_actions(messages)
+    assert "content" in first
+    assert second["type"] == "drawer_show"
+    assert "content" not in second
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("request_", [{"artifact": "missing"}, {}, "notes"])
+async def test_a_link_to_an_unknown_document_does_nothing(request_: Any) -> None:
+    """A page can hold a link to a document this conversation does not have.
+
+    An error in the click's effect would end the user's session.
+    """
+    from shiny import reactive
+
+    agent = agent_with(scripted_chat())
+    store = agent._artifacts
+    assert store is not None
+    session = _LiveSession()
+    with session_context(session):
+        commons.ui.server("chat", agent)
+    await reactive.flush()
+
+    session.input[session.ns("chat_artifact_open")]._set(request_)
+    await reactive.flush()
+    # An event sent after the click arrives alone, so the click sent nothing.
+    assert store.listener is not None
+    store.listener({"type": "status", "id": "a", "status": "ready"})
+    messages = await _drawer_messages(
+        session, lambda m: any(x.get("type") == "status" for _, x in m)
+    )
+
+    assert [m["type"] for m in messages if "view" in m] == ["status"]
+
+
 async def test_a_new_conversation_hides_the_drawer() -> None:
     agent = agent_with(scripted_chat())
     store = agent._artifacts
