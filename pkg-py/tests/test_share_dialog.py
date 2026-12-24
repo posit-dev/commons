@@ -93,7 +93,12 @@ async def test_a_viewer_who_can_share_gets_the_share_script(
     # A session reconnected after the integration restart keeps its page, so
     # the previous process's UI is replaced rather than added to.
     assert session.removes == [".commons-share-config, .commons-share-toolbar"]
-    assert [selector for selector, _ in session.inserts] == ["body"]
+    assert [selector for selector, _ in session.inserts] == [
+        "body",
+        SHINYCHAT_TOOLBAR_SELECTOR,
+    ]
+    assert 'id="chat_share_open"' in session.inserts[1][1]
+    assert "commons-share-toolbar" in session.inserts[1][1]
     html = session.inserts[0][1]
     assert 'class="commons-share-config"' in html
     assert 'data-output-input="chat_share_output"' in html
@@ -827,7 +832,10 @@ async def test_the_chat_server_offers_sharing_on_connect(
     )
     await session.start()
 
-    assert [selector for selector, _ in session.inserts] == ["body"]
+    assert [selector for selector, _ in session.inserts] == [
+        "body",
+        SHINYCHAT_TOOLBAR_SELECTOR,
+    ]
     # A document opens the drawer, whose share button sets the input the
     # dialog reads.
     write_notes(s, "EMEA leads.")
