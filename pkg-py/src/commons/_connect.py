@@ -124,16 +124,22 @@ class ConnectClient:
     """Authenticated access to one Posit Connect server's v1 API.
 
     Use it as a context manager, or call ``close()``, to release the HTTP
-    client it creates. A client passed as ``http`` stays open.
+    client it creates. A client passed as ``http`` stays open, and keeps its
+    own timeout rather than ``timeout``, which is in seconds.
     """
 
     def __init__(
-        self, server: str, api_key: str, *, http: httpx.Client | None = None
+        self,
+        server: str,
+        api_key: str,
+        *,
+        http: httpx.Client | None = None,
+        timeout: float = 5,
     ) -> None:
         self.server = normalize_server(server)
         self.api_key = api_key
         self._owns_http = http is None
-        self._http = httpx.Client() if http is None else http
+        self._http = httpx.Client(timeout=timeout) if http is None else http
 
     def close(self) -> None:
         if self._owns_http:
@@ -147,7 +153,11 @@ class ConnectClient:
 
     @classmethod
     def from_env(
-        cls, *, server: str | None = None, http: httpx.Client | None = None
+        cls,
+        *,
+        server: str | None = None,
+        http: httpx.Client | None = None,
+        timeout: float = 5,
     ) -> ConnectClient:
         """A client for `server`, or CONNECT_SERVER, with CONNECT_API_KEY."""
         if server is None:
@@ -163,7 +173,7 @@ class ConnectClient:
                 "Set the CONNECT_API_KEY environment variable to a Posit "
                 "Connect API key."
             )
-        return cls(server, api_key, http=http)
+        return cls(server, api_key, http=http, timeout=timeout)
 
     def request(
         self,

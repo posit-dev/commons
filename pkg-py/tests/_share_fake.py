@@ -28,6 +28,8 @@ SERVER = "https://connect.example.com"
 @dataclass
 class ShareConnect:
     requests: list[str] = field(default_factory=list)
+    # How long each request waits for an answer, by "METHOD path".
+    read_timeouts: dict[str, float] = field(default_factory=dict)
     fail: dict[str, Any] = field(default_factory=dict)
     users: dict[str, dict[str, Any]] = field(
         default_factory=lambda: {
@@ -58,7 +60,10 @@ class ShareConnect:
         }
     )
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
-    members: dict[str, list[str]] = field(default_factory=dict)
+    # None for a group whose members Connect won't list.
+    members: dict[str, list[str] | None] = field(default_factory=dict)
+    # The most members on a page, whatever size a request asks for.
+    member_page_limit: int = 500
     content: dict[str, dict[str, Any]] = field(
         default_factory=lambda: {
             "app": {
@@ -92,6 +97,8 @@ class ShareConnect:
     )
     # Task polls that 404 before the task is known.
     unknown_polls: int = 0
+    # Task polls that get no answer in time, after any that 404.
+    unanswered_polls: int = 0
     task_code: int = 0
     bundles: list[bytes] = field(default_factory=list)
     counters: dict[str, int] = field(default_factory=dict)
@@ -122,6 +129,7 @@ class ShareConnect:
         path = request.url.path.removeprefix("/__api__/v1/")
         key = f"{method} {path}"
         self.requests.append(key)
+        self.read_timeouts[key] = request.extensions["timeout"]["read"]
         fail = self.fail.get(key)
         if fail == "session":
             return httpx.Response(
@@ -167,24 +175,36 @@ class ShareConnect:
         if path == "users":
             prefix = request.url.params["prefix"].lower()
             found = [u for u in self.users.values() if u["username"].startswith(prefix)]
-            return httpx.Response(200, json={"results": found})
+            size = int(request.url.params["page_size"])
+            return httpx.Response(200, json={"results": found[:size]})
         if path == "groups":
             prefix = request.url.params["prefix"].lower()
             found = [
                 g for g in self.groups.values() if g["name"].lower().startswith(prefix)
             ]
-            return httpx.Response(200, json={"results": found})
+            size = int(request.url.params["page_size"])
+            return httpx.Response(200, json={"results": found[:size]})
         if parts[0] == "groups" and len(parts) == 2:
             if parts[1] not in self.groups:
                 return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json=self.groups[parts[1]])
         if parts[0] == "groups" and parts[2:] == ["members"]:
-            members = [self.users[g] for g in self.members.get(parts[1], [])]
-            return httpx.Response(200, json={"results": members})
+            guids = self.members.get(parts[1], [])
+            if guids is None:
+                return httpx.Response(403, json={"error": "forbidden"})
+            # Connect puts 10 members on a page unless asked for more.
+            size = int(request.url.params.get("page_size", 10))
+            size = min(size, self.member_page_limit)
+            start = (int(request.url.params.get("page_number", 1)) - 1) * size
+            members = [self.users[g] for g in guids[start : start + size]]
+            return httpx.Response(200, json={"results": members, "total": len(guids)})
         if parts[0] == "tasks":
             if self.unknown_polls > 0:
                 self.unknown_polls -= 1
                 return httpx.Response(404, json={"error": "not found"})
+            if self.unanswered_polls > 0:
+                self.unanswered_polls -= 1
+                raise httpx.ReadTimeout("no answer", request=request)
             return httpx.Response(200, json={"finished": True, "code": self.task_code})
         if path == "content" and method == "POST":
             guid = self.next_id("copy")
