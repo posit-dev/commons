@@ -4,6 +4,6 @@ While both Python and R packages are first-class implementations of `commons`, t
 
 | R-only feature | What a Python agent does instead |
 |----|----|
-| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup the model wrote |
+| A conversation restored with `chat.enable_bookmarking()` shows provenance markers, citations as asides, and documents as links | Shows them in a conversation restored from the chat's history. With `chat.enable_bookmarking()`, shows the citation and document markup the model wrote, and no markers |
 
 This page will shrink (and eventually disappear) as the Python package matures.

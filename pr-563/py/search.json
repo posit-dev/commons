@@ -59,7 +59,7 @@
     "href": "user-guide/feature-parity.html",
     "title": "Feature parity with the R package",
     "section": "",
-    "text": "While both Python and R packages are first-class implementations of commons, the R implementation was developed first, and the Python package does not yet implement everything the R package does. This page lists the gaps that remain as of the current version and what a Python agent does instead.\n\n\n\n\n\n\n\nR-only feature\nWhat a Python agent does instead\n\n\n\n\nA restored conversation shows citations as asides and documents as links\nShows the citation and document markup the model wrote\n\n\n\nThis page will shrink (and eventually disappear) as the Python package matures.",
+    "text": "While both Python and R packages are first-class implementations of commons, the R implementation was developed first, and the Python package does not yet implement everything the R package does. This page lists the gaps that remain as of the current version and what a Python agent does instead.\n\n\n\n\n\n\n\nR-only feature\nWhat a Python agent does instead\n\n\n\n\nA conversation restored with chat.enable_bookmarking() shows provenance markers, citations as asides, and documents as links\nShows them in a conversation restored from the chat’s history. With chat.enable_bookmarking(), shows the citation and document markup the model wrote, and no markers\n\n\n\nThis page will shrink (and eventually disappear) as the Python package matures.",
     "crumbs": [
       "User Guide",
       "Feature parity with the R package"
