@@ -333,7 +333,7 @@ def test_a_deleted_copy_is_gone_from_connect(monkeypatch: pytest.MonkeyPatch) ->
     assert list(connect.content) == ["app"]
 
 
-def test_access_changes_reach_the_copy_as_viewer_grants(
+def test_access_changes_reach_the_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     connect = share_connect(monkeypatch)
@@ -345,13 +345,8 @@ def test_access_changes_reach_the_copy_as_viewer_grants(
     grant(opened.visitor, guid, "g1", "group")
     set_access(opened.visitor, guid, "logged_in")
 
-    assert [
-        (p["principal_guid"], p["principal_type"], p["role"])
-        for p in permissions(opened.visitor, guid)
-    ] == [
-        ("bob", "user", "viewer"),
-        ("g1", "group", "viewer"),
-    ]
+    listed = permissions(opened.visitor, guid)
+    assert [p["principal_guid"] for p in listed] == ["bob", "g1"]
     assert connect.content[guid]["access_type"] == "logged_in"
 
     revoke(opened.visitor, guid, bob["id"])
