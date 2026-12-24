@@ -192,6 +192,8 @@ def test_a_deploy_that_never_finishes_gives_up_at_the_timeout(
         share_deploy(opened.visitor, opened.content["guid"], archive(), timeout=0)
 
     assert timed_out.value.reason == "timeout"
+    # A poll Connect doesn't answer can't hold the share past that timeout.
+    assert connect.read_timeouts["GET tasks/task1"] <= 1
 
 
 def test_a_deploy_outlasts_polls_connect_does_not_answer(

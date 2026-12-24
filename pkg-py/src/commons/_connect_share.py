@@ -305,8 +305,16 @@ def _wait_task(client: ConnectClient, id: str, timeout: float) -> None:
     """
     deadline = time.monotonic() + timeout
     while True:
+        # A poll doesn't outlast the deploy's own limit by more than a second.
+        left = max(deadline - time.monotonic(), 1)
         try:
-            response = client.request("GET", "tasks", id, accept=(404,))
+            response = client.request(
+                "GET",
+                "tasks",
+                id,
+                accept=(404,),
+                timeout=min(left, _VISITOR_TIMEOUT),
+            )
         except ConnectError as error:
             if error.status_code is not None:
                 raise
