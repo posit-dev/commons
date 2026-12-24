@@ -35,6 +35,10 @@
     });
   }).observe(document.body, { childList: true, subtree: true });
   decorate();
+  // A document view drawn before sharing was set up hid its share button.
+  for (const view of document.querySelectorAll("commons-artifact-view")) {
+    view.render?.();
+  }
 
   const $ = window.jQuery;
 
@@ -118,6 +122,9 @@
     const copy = event.target.closest(".commons-share-copy");
     if (copy && !copy.disabled && copy.dataset.url) {
       const label = copy.lastChild;
+      // Using the link keeps a first copy, even if the dialog closes before
+      // the clipboard answers.
+      send(copy.dataset.input, Date.now());
       const ok = await copyText(copy.dataset.url, copy.closest(".modal") ?? document.body);
       if (!ok) {
         window.prompt("Copy this link:", copy.dataset.url);
@@ -125,7 +132,6 @@
         label.textContent = "Link copied";
         setTimeout(() => (label.textContent = "Copy link"), 2000);
       }
-      send(copy.dataset.input, Date.now());
     }
   });
 })();
