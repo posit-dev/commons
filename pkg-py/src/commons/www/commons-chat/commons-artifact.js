@@ -47,7 +47,7 @@
     }
     if (!msg.id) return;
     const a = artifactFor(state, msg.id);
-    if (msg.title) a.title = msg.title;
+    if (msg.title != null) a.title = msg.title;
     switch (msg.type) {
       case "open":
         state.current = a.id;

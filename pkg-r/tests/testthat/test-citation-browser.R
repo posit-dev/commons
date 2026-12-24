@@ -780,6 +780,9 @@ test_that("the document's frame is named after the document on view", {
   expect_identical(view$title(), "Sales 2025")
   view$send(view_event("select", "b", title = "Costs", status = "ready", html = "Other."))
   expect_identical(view$title(), "Costs")
+  # A new version can remove the title.
+  view$send(view_event("version", "b", title = ""))
+  expect_identical(view$title(), "Document")
 })
 
 test_that("the document view announces a notice once per document", {
