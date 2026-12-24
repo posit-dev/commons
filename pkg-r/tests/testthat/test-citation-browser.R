@@ -624,6 +624,7 @@ local_artifact_view <- function(env = parent.frame()) {
   ))
 
   sent <- 0
+  frame <- NULL
   list(
     send = function(...) {
       sent <<- sent + 1
@@ -635,10 +636,26 @@ local_artifact_view <- function(env = parent.frame()) {
       app$wait_for_js(sprintf("window.sent === %d", sent))
     },
     notice = function() app$get_js(paste0(notice, ".textContent")),
-    # The document is in a sandboxed frame, so this reads what the frame was sent.
-    shown = function() {
+    # What the document's frame displays, once it is `text` or time runs out.
+    shown = function(text) {
       app$wait_for_js(paste0(view, ".ready"))
-      app$get_js(paste0(view, ".shown.pieces.join('')"))
+      if (is.null(frame)) {
+        browser <- app$get_chromote_session()$parent
+        targets <- browser$Target$getTargets()$targetInfos
+        target <- Filter(function(t) identical(t$type, "iframe"), targets)[[1]]$targetId
+        frame <<- chromote::ChromoteSession$new(parent = browser, targetId = target)
+      }
+      deadline <- Sys.time() + 10
+      repeat {
+        actual <- frame$Runtime$evaluate(
+          "document.getElementById('doc').textContent",
+          returnByValue = TRUE
+        )$result$value
+        if (identical(actual, text) || Sys.time() > deadline) {
+          return(actual)
+        }
+        Sys.sleep(0.1)
+      }
     },
     alerts = function() {
       count <- app$get_js("window.alerts")
@@ -672,13 +689,13 @@ test_that("the document view keeps the right document and reason on view", {
     view_event("open", "a"),
     view_event("pieces", "a", html = c("Rewrite.", "More."))
   )
-  expect_identical(view$shown(), "Rewrite.More.")
+  expect_identical(view$shown("Rewrite.More."), "Rewrite.More.")
   view$send(
     view_event("restore", "a", status = "running", error = "", html = "Saved."),
     view_event("error", "a", reason = "unclosed"),
     view_event("status", "a", status = "ready")
   )
-  expect_identical(view$shown(), "Saved.")
+  expect_identical(view$shown("Saved."), "Saved.")
   expect_identical(view$notice(), unclosed)
   view$send(view_event("select", "a", status = "ready", error = "", html = "Saved."))
   expect_identical(view$notice(), unclosed)
@@ -697,7 +714,7 @@ test_that("the document view keeps the right document and reason on view", {
     view_event("pieces", "b", html = "Other."),
     view_event("restore", "a", status = "ready", error = "", html = "Saved.")
   )
-  expect_identical(view$shown(), "Other.")
+  expect_identical(view$shown("Other."), "Other.")
 })
 
 test_that("the document view announces a notice once per document", {
@@ -725,31 +742,51 @@ test_that("the document view announces a notice once per document", {
   expect_gt(view$alerts(), 0)
 })
 
-test_that("the document view loads on a page served over plain HTTP", {
+test_that("the document view shows a document on a page served over plain HTTP", {
   skip_on_cran()
+  skip_if_not_installed("shinytest2")
   skip_if_not_installed("chromote")
   skip_if_browser_tests_disabled()
 
-  # Chrome treats localhost as secure, so the page removes what a page from
-  # another host lacks.
-  script <- system.file("www", "commons-chat", "commons-artifact.js", package = "commons")
-  page <- withr::local_tempfile(fileext = ".html")
-  writeLines(
-    c(
-      "<!doctype html><script>crypto.randomUUID = undefined;</script>",
-      sprintf("<script src=\"file://%s\"></script>", script)
-    ),
-    page
+  # Some browser APIs exist only on HTTPS and localhost, and an app on an
+  # internal server may have neither, so this browser reaches the app by a
+  # host name.
+  app <- shinytest2::AppDriver$new(
+    browser_test_app("artifact-view"),
+    name = "artifact-view-http",
+    timeout = 30 * 1000,
+    load_timeout = 30 * 1000
   )
-  browser <- chromote::ChromoteSession$new()
+  withr::defer(app$stop())
+  browser <- chromote::Chromote$new(chromote::Chrome$new(args = c(
+    chromote::get_chrome_args(),
+    "--host-resolver-rules=MAP commons.example 127.0.0.1"
+  )))
   withr::defer(browser$close())
-  loaded <- browser$Page$loadEventFired(wait_ = FALSE)
-  browser$Page$navigate(paste0("file://", page), wait_ = FALSE)
-  browser$wait_for(loaded)
+  page <- browser$new_session()
+  evaluate <- function(js) {
+    page$Runtime$evaluate(js, returnByValue = TRUE)$result$value
+  }
+  wait_until <- function(js) {
+    deadline <- Sys.time() + 20
+    while (!isTRUE(evaluate(js)) && Sys.time() < deadline) {
+      Sys.sleep(0.1)
+    }
+  }
 
-  defined <- browser$Runtime$evaluate(
-    "!!customElements.get('commons-artifact-view')",
-    returnByValue = TRUE
-  )
-  expect_true(defined$result$value)
+  page$Page$navigate(sub("127.0.0.1", "commons.example", app$get_url(), fixed = TRUE))
+  wait_until("!!window.Shiny?.setInputValue && !!window.Shiny.shinyapp?.isConnected()")
+  expect_false(evaluate("window.isSecureContext"))
+
+  events <- list(view_event("select", "a", status = "ready", html = "Saved."))
+  evaluate(sprintf(
+    "Shiny.setInputValue('events', %s, { priority: 'event' });",
+    jsonlite::toJSON(
+      as.character(jsonlite::toJSON(events, auto_unbox = TRUE)),
+      auto_unbox = TRUE
+    )
+  ))
+  shown <- "document.querySelector('commons-artifact-view').shown?.pieces.join('')"
+  wait_until(paste0(shown, " === 'Saved.'"))
+  expect_identical(evaluate(shown), "Saved.")
 })
