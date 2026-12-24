@@ -14,7 +14,7 @@ from shiny.session import Session, require_active_session
 from .._agent import Agent
 from .._artifacts._store import ArtifactStore, artifact_select_event
 from .._tracing import commons_span
-from ._history import hide_reminders
+from ._history import save_as_shown
 from ._share import share_icon, share_server
 
 __all__ = ["check_commons_client", "server"]
@@ -62,7 +62,7 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
         session = require_active_session(None)
         _prewarm_on_idle(client, session)
         chat = shinychat.Chat(id, client=client, **kwargs)
-        hide_reminders(chat)
+        save_as_shown(chat, client)
         share_input = share_server(id, client, chat, session)
         store = client._artifacts
         if store is not None:
