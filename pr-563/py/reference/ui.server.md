@@ -15,7 +15,9 @@ ui.server(
 ```
 
 
-Pair this with a page built on [commons.ui.theme()](ui.theme.md#commons.ui.theme), so the chat assets the answers reference are served, and give the page a drawer, such as `shinychat.chat_drawer(width=640, open=False)`: the documents the agent writes open there. In a deployed app, build the agent inside the server function and pass it here, so each session gets its own agent state.
+Pair this with a page built on [commons.ui.theme()](ui.theme.md#commons.ui.theme), so the chat assets the answers reference are served. In a deployed app, build the agent inside the server function and pass it here, so each session gets its own agent state.
+
+Documents the agent writes open in the chat's drawer, which `shinychat.page_chat()` and `shinychat.chat_ui()` include by default. A page with `drawer=False` does not show them, though the agent still writes them. They read best in a wider drawer than the default, such as `drawer=shinychat.chat_drawer(width=640, open=False)`.
 
 A `client` that is not a commons agent raises `TypeError`: a plain chatlas chat has none of the citation or provenance handling the chat surface renders.
 
