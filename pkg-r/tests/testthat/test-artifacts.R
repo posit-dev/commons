@@ -978,7 +978,9 @@ test_that("a restored document can be edited or rewritten before it's opened", {
 })
 
 test_that("a document is headed by its title, never its id", {
-  for (case in shared_fixture("artifact-title")$cases) {
+  cases <- shared_fixture("artifact-title")$cases
+  expect_gt(length(cases), 0)
+  for (case in cases) {
     store <- new_artifact_store(resolve_input = function(method, args) NULL)
     scanner <- citation_scanner(on_artifact = artifact_scan_handler(store))
     heading <- sprintf("<h1>%s</h1>", case$title)

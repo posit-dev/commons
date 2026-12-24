@@ -926,6 +926,10 @@ def test_an_edit_made_while_a_rewrite_streams_takes_the_view() -> None:
     store.close()
 
 
+def test_the_title_fixture_has_cases() -> None:
+    assert TITLES["cases"]
+
+
 @pytest.mark.parametrize("case", TITLES["cases"], ids=lambda case: case["name"])
 def test_a_document_is_headed_by_its_title(case: dict[str, Any]) -> None:
     """The id is a slug the user should not see, in the view or the saved page."""

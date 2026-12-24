@@ -636,26 +636,12 @@ local_artifact_view <- function(env = parent.frame()) {
       app$wait_for_js(sprintf("window.sent === %d", sent))
     },
     notice = function() app$get_js(paste0(notice, ".textContent")),
-    # What the document's frame displays, once it is `text` or time runs out.
     shown = function(text) {
       app$wait_for_js(paste0(view, ".ready"))
       if (is.null(frame)) {
-        browser <- app$get_chromote_session()$parent
-        targets <- browser$Target$getTargets()$targetInfos
-        target <- Filter(function(t) identical(t$type, "iframe"), targets)[[1]]$targetId
-        frame <<- chromote::ChromoteSession$new(parent = browser, targetId = target)
+        frame <<- document_frame(app$get_chromote_session()$parent)
       }
-      deadline <- Sys.time() + 10
-      repeat {
-        actual <- frame$Runtime$evaluate(
-          "document.getElementById('doc').textContent",
-          returnByValue = TRUE
-        )$result$value
-        if (identical(actual, text) || Sys.time() > deadline) {
-          return(actual)
-        }
-        Sys.sleep(0.1)
-      }
+      document_text(frame, text)
     },
     alerts = function() {
       count <- app$get_js("window.alerts")
@@ -663,6 +649,28 @@ local_artifact_view <- function(env = parent.frame()) {
       count
     }
   )
+}
+
+# The document's sandboxed frame runs in a target of its own.
+document_frame <- function(browser) {
+  targets <- browser$Target$getTargets()$targetInfos
+  target <- Filter(function(t) identical(t$type, "iframe"), targets)[[1]]$targetId
+  chromote::ChromoteSession$new(parent = browser, targetId = target)
+}
+
+# What the frame displays, once it is `text` or time runs out.
+document_text <- function(frame, text) {
+  deadline <- Sys.time() + 10
+  repeat {
+    actual <- frame$Runtime$evaluate(
+      "document.getElementById('doc').textContent",
+      returnByValue = TRUE
+    )$result$value
+    if (identical(actual, text) || Sys.time() > deadline) {
+      return(actual)
+    }
+    Sys.sleep(0.1)
+  }
 }
 
 view_event <- function(type, id, ..., html = NULL) {
@@ -786,7 +794,8 @@ test_that("the document view shows a document on a page served over plain HTTP",
       auto_unbox = TRUE
     )
   ))
-  shown <- "document.querySelector('commons-artifact-view').shown?.pieces.join('')"
-  wait_until(paste0(shown, " === 'Saved.'"))
-  expect_identical(evaluate(shown), "Saved.")
+  view_ready <- "document.querySelector('commons-artifact-view').ready === true"
+  wait_until(view_ready)
+  expect_true(evaluate(view_ready))
+  expect_identical(document_text(document_frame(browser), "Saved."), "Saved.")
 })
