@@ -11,7 +11,7 @@ from __future__ import annotations
 import enum
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 from chatlas import ContentToolResult, Turn
 
@@ -25,6 +25,7 @@ __all__ = [
     "collect_appended_tags",
     "derive_provenance_tag",
     "escape_attr",
+    "extra_tag",
     "provenance_aside",
 ]
 
@@ -108,15 +109,20 @@ def collect_appended_tags(turns: Sequence[Turn], from_index: int) -> list[Tag]:
         for content in turn.contents:
             if not isinstance(content, ContentToolResult):
                 continue
-            value = (content.extra or {}).get(TAG_EXTRA_KEY)
-            try:
-                tags.append(Tag(value))
-            # Nothing validates `extra`, and a restored conversation arrives
-            # as JSON: an unreadable tag must not cost the exchange the tags
-            # that are readable.
-            except ValueError:
-                continue
+            tag = extra_tag(content.extra)
+            if tag is not None:
+                tags.append(tag)
     return tags
+
+
+def extra_tag(extra: Any) -> Tag | None:
+    """The tag a tool result's ``extra`` records, or None without a readable one."""
+    # Nothing validates `extra`, and a restored conversation arrives as JSON:
+    # an unreadable tag must not cost the exchange the tags that are readable.
+    try:
+        return Tag((extra or {}).get(TAG_EXTRA_KEY))
+    except ValueError:
+        return None
 
 
 def escape_attr(text: str) -> str:

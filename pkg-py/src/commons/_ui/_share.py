@@ -37,8 +37,6 @@ from htmltools import (
 from shiny import reactive, render, ui
 from shiny.session import Session, session_context
 
-from .._artifacts._document import ArtifactInvalid, parse_artifact_document
-from .._citation_scan import CitationScanner
 from .._connect import ConnectClient, is_connect_runtime
 from .._connect_share import (
     ShareError,
@@ -77,6 +75,7 @@ from .._share import (
 )
 from .._share_code import share_output_find
 from ._assets import commons_chat_dependency, commons_share_dependency
+from ._display import displayed_group
 from ._theme import theme
 
 __all__ = [
@@ -1264,11 +1263,6 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
                 isinstance(content, ContentText) and _is_reminder(content.text)
             ):
                 continue
-            if turn.role == "assistant" and type(content) is ContentText:
-                raw["text"] = _projected_text(client, content.text)
-                # The chat showed nothing for text that was only markup.
-                if not raw["text"].strip():
-                    continue
             if (
                 isinstance(content, ContentToolRequest)
                 and content.tool is None
@@ -1283,7 +1277,7 @@ def shared_messages_json(client: Any) -> tuple[str, list[Any]]:
     entries: list[dict[str, Any]] = []
     deps: list[Any] = []
     for group in _group_chatlas_turns(turns):
-        message = normalize_turn_group(group)
+        message = normalize_turn_group(displayed_group(client, group))
         if message is None:
             continue
         entry, message_deps = initial_message_payload(message)
@@ -1302,29 +1296,6 @@ def _is_reminder(text: str) -> bool:
         stripped.startswith("<system-instruction>")
         and stripped.endswith("</system-instruction>")
     )
-
-
-def _projected_text(client: Any, text: str) -> str:
-    """The model's text as the chat showed it.
-
-    Verified citations become asides, documents become links, and other
-    reserved markup, such as an aside the model wrote itself, is dropped.
-    """
-    store = getattr(client, "_artifacts", None)
-
-    def on_artifact(event: dict[str, Any]) -> str:
-        if event.get("type") != "close" or store is None:
-            return ""
-        # The store refuses an invalid document, so the chat showed no link.
-        try:
-            parse_artifact_document(event["body"])
-        except ArtifactInvalid:
-            return ""
-        return store.link_html(event["id"]) if store.get(event["id"]) else ""
-
-    corpus = getattr(client, "_corpus", None) or []
-    scanner = CitationScanner(corpus, on_artifact=on_artifact)
-    return scanner.feed(text) + scanner.finish()
 
 
 # -- markup -----------------------------------------------------------------
