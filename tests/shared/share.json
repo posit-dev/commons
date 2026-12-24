@@ -216,10 +216,15 @@
     ]
   },
   "audience": {
-    "description": "Whom the share dialog offers when the app lists who can open it: the app's owner, each person and group the list names, and each listed group's members, each once. Order is not pinned. A person Connect cannot find is left out, so one missing person doesn't hide the rest. An app open to everyone gets no list (`null`), and the dialog searches the whole server instead. `directory` is what the Connect fake knows: users by guid with their first name, and groups with their name and members.",
+    "description": "Whom the share dialog offers when the app lists who can open it: the app's owner, each person and group the list names, and each listed group's members, each once. Order is not pinned. Connect answers a read of a group's members one page at a time, and every page is read. A person Connect cannot find is left out, so one missing person doesn't hide the rest. A group whose members Connect won't list is still offered itself. An app open to everyone gets no list (`null`), and the dialog searches the whole server instead. `directory` is what the Connect fake knows: users by guid with their first name, and groups with their name and members, where `null` members means Connect refuses to list them. `member_page_limit` is the most members the fake puts on a page, whatever size a request asks for.",
     "directory": {
-      "users": { "owner": "Olive", "u1": "Ada", "u2": "Grace" },
-      "groups": { "g1": { "name": "Analysts", "members": ["u2", "u1"] } }
+      "users": { "owner": "Olive", "u1": "Ada", "u2": "Grace", "u3": "Mary", "u4": "Edith", "u5": "Joan" },
+      "groups": {
+        "g1": { "name": "Analysts", "members": ["u2", "u1"] },
+        "g2": { "name": "Everyone", "members": ["u1", "u2", "u3", "u4", "u5"] },
+        "g3": { "name": "Hidden", "members": null }
+      },
+      "member_page_limit": 2
     },
     "cases": [
       {
@@ -243,6 +248,27 @@
           "principals": [{ "principal_guid": "u1", "principal_type": "user" }]
         },
         "expected": ["u1"]
+      },
+      {
+        "name": "a group whose members take several pages",
+        "access": {
+          "access_type": "acl",
+          "owner_guid": "owner",
+          "principals": [{ "principal_guid": "g2", "principal_type": "group" }]
+        },
+        "expected": ["g2", "u1", "u2", "u3", "u4", "u5", "owner"]
+      },
+      {
+        "name": "a group whose members Connect won't list",
+        "access": {
+          "access_type": "acl",
+          "owner_guid": "owner",
+          "principals": [
+            { "principal_guid": "g3", "principal_type": "group" },
+            { "principal_guid": "u1", "principal_type": "user" }
+          ]
+        },
+        "expected": ["g3", "u1", "owner"]
       },
       { "name": "an app open to everyone", "access": { "access_type": "logged_in" }, "expected": null }
     ]

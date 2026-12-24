@@ -12,6 +12,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,6 +63,12 @@ SEARCH_LIMIT = 8
 # Seconds to wait for each answer to a viewer's request. Connect answers an
 # upload only once it has unpacked the bundle.
 _VISITOR_TIMEOUT = 60
+
+# The most members Connect puts on a page.
+_MEMBER_PAGE_SIZE = 500
+
+# People and groups looked up at once.
+_PEOPLE_WORKERS = 10
 
 
 class ShareError(RuntimeError):
@@ -425,34 +432,58 @@ def app_people(
     """
     if access.get("access_type") != "acl":
         return None
-    people: list[dict[str, Any]] = []
-    for item in access.get("principals") or []:
+    listed = [
+        (item.get("principal_type"), item["principal_guid"])
+        for item in access.get("principals") or []
+    ]
+    if access.get("owner_guid"):
+        listed.append(("user", access["owner_guid"]))
+
+    def look_up(entry: tuple[str | None, str]) -> list[dict[str, Any]]:
+        kind, guid = entry
         # One unreadable person shouldn't hide the rest.
         try:
-            if item.get("principal_type") == "group":
-                people.extend(_group_people(client, item["principal_guid"]))
-            else:
-                people.append(principal(client, "user", item["principal_guid"]))
+            if kind == "group":
+                return _group_people(client, guid)
+            return [principal(client, "user", guid)]
         except ConnectError:
-            continue
-    if access.get("owner_guid"):
-        try:
-            people.append(principal(client, "user", access["owner_guid"]))
-        except ConnectError:
-            pass
+            return []
+
+    with ThreadPoolExecutor(max_workers=_PEOPLE_WORKERS) as pool:
+        found = list(pool.map(look_up, listed))
     unique: dict[str, dict[str, Any]] = {}
-    for person in people:
-        unique.setdefault(person["guid"], person)
+    for people in found:
+        for person in people:
+            unique.setdefault(person["guid"], person)
     return list(unique.values())
 
 
 def _group_people(client: ConnectClient, guid: str) -> list[dict[str, Any]]:
     group = principal(client, "group", guid)
     try:
-        members = client.request("GET", "groups", guid, "members").json()
+        members = _group_members(client, guid)
     except ConnectError:
-        members = {}
-    return [group, *(user_principal(u) for u in members.get("results") or [])]
+        members = []
+    return [group, *(user_principal(u) for u in members)]
+
+
+def _group_members(client: ConnectClient, guid: str) -> list[dict[str, Any]]:
+    members: list[dict[str, Any]] = []
+    page_number = 1
+    while True:
+        body = client.request(
+            "GET",
+            "groups",
+            guid,
+            "members",
+            params={"page_size": _MEMBER_PAGE_SIZE, "page_number": page_number},
+        ).json()
+        page = body.get("results") or []
+        members.extend(page)
+        # Connect's total counts the members on every page.
+        if not page or len(members) >= (body.get("total") or 0):
+            return members
+        page_number += 1
 
 
 def app_info() -> dict[str, Any]:
