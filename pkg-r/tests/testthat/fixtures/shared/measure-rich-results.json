@@ -12,7 +12,7 @@
     "python": { "tool": "run_python" }
   },
   "cases": {
-    "description": "Each runner registers a measure titled `title` that returns the case's `value`, calls it, and checks the result. `value` is an R expression, or Python code that assigns `value`. In `expect`: `note` is the note the model's text starts with; `contains` is text the model's text includes; `failure` is the `kind` in the failure note; `images` is how many images the model gets; `class` is a CSS class the display's HTML includes; `alt` says the display's image has the alt text; `frame_handle` says `r1` holds a data frame. A plot's handle is left out: R keeps the plot object, which `run_r` can use, while a Python figure could reach `run_python` only as text, so Python keeps no handle for it.",
+    "description": "Each runner registers a measure titled `title` that returns the case's `value`, calls it, and checks the result. `value` is an R expression, or Python code that assigns `value`. In `expect`: `note` is the note the model's text starts with; `contains` is text the model's text includes; `failure` is the `kind` in the failure note; `images` is how many images the model gets; `class` is a CSS class the display's HTML includes; `alt` says the display's image has the alt text; `frame_handle` says `r1` holds a data frame. A plot's handle is left out: R keeps the plot object, which `run_r` can use, while a Python figure could reach `run_python` only as text, so Python keeps no handle for it. `share` is the kind and title of the wrapper that lets a viewer share the plot or table (see `share.json`), or null when the display has none. A plot or table is shared under its own title, with any tags removed, when it has one, and under the measure's title otherwise.",
     "cases": [
       {
         "name": "a plot is shown to both readers",
@@ -21,7 +21,28 @@
           "r": "ggplot2::ggplot(data.frame(x = 1:3, y = c(2, 4, 3)), ggplot2::aes(x, y)) + ggplot2::geom_point()",
           "python": "from matplotlib.figure import Figure\nvalue = Figure()\nvalue.add_subplot().plot([1, 2, 3], [2, 4, 3])"
         },
-        "expect": { "note": "plot", "images": 1, "class": "commons-measure-plot", "alt": true }
+        "expect": {
+          "note": "plot",
+          "images": 1,
+          "class": "commons-measure-plot",
+          "alt": true,
+          "share": { "kind": "figure", "title": "Revenue plot" }
+        }
+      },
+      {
+        "name": "a plot that names itself is shared under its own title",
+        "title": "Revenue plot",
+        "value": {
+          "r": "ggplot2::ggplot(data.frame(x = 1:3, y = c(2, 4, 3)), ggplot2::aes(x, y)) + ggplot2::geom_point() + ggplot2::labs(title = \"Revenue <b>by</b> month\")",
+          "python": "from matplotlib.figure import Figure\nvalue = Figure()\naxes = value.add_subplot()\naxes.plot([1, 2, 3], [2, 4, 3])\naxes.set_title('Revenue <b>by</b> month')"
+        },
+        "expect": {
+          "note": "plot",
+          "images": 1,
+          "class": "commons-measure-plot",
+          "alt": true,
+          "share": { "kind": "figure", "title": "Revenue by month" }
+        }
       },
       {
         "name": "a plot that cannot be drawn says why",
@@ -30,7 +51,12 @@
           "r": "ggplot2::ggplot(data.frame(x = 1:3), ggplot2::aes(x, y)) + ggplot2::geom_point()",
           "python": "from matplotlib.figure import Figure\nvalue = Figure()\nvalue.text(0.5, 0.5, r'$\\frac{$')"
         },
-        "expect": { "failure": "a plot", "images": 0, "class": "commons-measure-plot-error" }
+        "expect": {
+          "failure": "a plot",
+          "images": 0,
+          "class": "commons-measure-plot-error",
+          "share": null
+        }
       },
       {
         "name": "a styled table shows its data to the model",
@@ -44,7 +70,24 @@
           "contains": "Headache",
           "images": 0,
           "class": "commons-measure-gt-table",
-          "frame_handle": true
+          "frame_handle": true,
+          "share": { "kind": "table", "title": "Adverse events" }
+        }
+      },
+      {
+        "name": "a styled table with a heading is shared under it",
+        "title": "Adverse events",
+        "value": {
+          "r": "gt::tab_header(gt::gt(data.frame(term = \"Headache\", count = 7)), title = \"Events by term\")",
+          "python": "import great_tables, pandas\nvalue = great_tables.GT(pandas.DataFrame({'term': ['Headache'], 'count': [7]})).tab_header(title='Events by term')"
+        },
+        "expect": {
+          "note": "table",
+          "contains": "Headache",
+          "images": 0,
+          "class": "commons-measure-gt-table",
+          "frame_handle": true,
+          "share": { "kind": "table", "title": "Events by term" }
         }
       },
       {
@@ -59,7 +102,8 @@
           "contains": "Headache",
           "images": 0,
           "class": "commons-measure-gt-table-error",
-          "frame_handle": true
+          "frame_handle": true,
+          "share": null
         }
       }
     ]
