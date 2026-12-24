@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from shinychat._history_client import TurnDict
+from shinychat._history_client import TurnDict, is_tool_result_turn
 
 from .._agent import Agent
 from .._citation_scan import CitationScanner
@@ -38,13 +38,20 @@ def displayed_group(client: Agent, group: Sequence[TurnDict]) -> list[TurnDict]:
     def on_artifact(event: dict[str, Any]) -> str:
         if event.get("type") != "close" or store is None:
             return ""
-        return store.saved_link_html(event["id"], event["body"])
+        return store.saved_link_html(event["id"], event["title"], event["body"])
 
     turns: list[TurnDict] = []
     texts: list[dict[str, Any]] = []
     tags = []
-    verified = False
+    # One scanner reads the whole message, with the same breaks as the live
+    # stream, because markup can start in one text and end in another.
+    scanner = CitationScanner(client._corpus, on_artifact=on_artifact)
+    text_open = False
     for turn in group:
+        # A hidden turn, which asks the model to continue its answer.
+        if texts and turn.get("role") == "user" and not is_tool_result_turn(turn):
+            texts[-1]["text"] += scanner.finish() + scanner.feed("\n\n")
+            text_open = False
         contents: list[Any] = []
         for content in turn.get("contents") or []:
             kind = content.get("content_type")
@@ -52,20 +59,26 @@ def displayed_group(client: Agent, group: Sequence[TurnDict]) -> list[TurnDict]:
                 tag = extra_tag(content.get("extra"))
                 if tag is not None:
                     tags.append(tag)
+            elif kind == "tool_request" and text_open:
+                texts[-1]["text"] += scanner.feed("\n\n")
+                text_open = False
             elif kind == "text" and turn.get("role") == "assistant":
-                scanner = CitationScanner(client._corpus, on_artifact=on_artifact)
-                shown = scanner.feed(content["text"]) + scanner.finish()
-                verified = verified or scanner.any_verified
-                content = {**content, "text": shown, _MODEL_TEXT: content["text"]}
+                own = content["text"]
+                content = {**content, "text": scanner.feed(own), _MODEL_TEXT: own}
                 texts.append(content)
+                text_open = True
             contents.append(content)
         projected = turn.copy()
         projected["contents"] = contents
         turns.append(projected)
+    if texts:
+        texts[-1]["text"] += scanner.finish()
 
     # An exchange that stopped before the model answered showed no marker.
     if texts and turns[-1].get("role") == "assistant" and not client._trusted_only:
-        texts[-1]["text"] += provenance_aside(derive_provenance_tag(tags, verified))
+        texts[-1]["text"] += provenance_aside(
+            derive_provenance_tag(tags, scanner.any_verified)
+        )
     for content in texts:
         if not content["text"].strip():
             content["text"] = _HIDDEN

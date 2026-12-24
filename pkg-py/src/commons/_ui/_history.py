@@ -86,7 +86,10 @@ def save_as_shown(chat: shinychat.Chat, agent: Agent) -> None:
     controller = chat.history._controller
     if controller is None or chat.client is None:
         return
-    controller.adapter = _VisibleTurns(chat.client, agent)
+    adapter = _VisibleTurns(chat.client, agent)
+    # shinychat restores a page load through the adapter it started with.
+    controller.adapter.set_turns_json = adapter.set_turns_json
+    controller.adapter = adapter
     replay_ui = controller.replay_ui
 
     async def replay_with_current_icons(record: ConversationRecord) -> None:
@@ -106,9 +109,12 @@ def _use_current_icons(record: ConversationRecord) -> None:
     current = f"{dep.name}-{dep.version}/figs/"
     for id in record.path_node_ids():
         node = record.nodes[id]
-        if node.ui:
-            saved = json.dumps(node.ui)
-            node.ui = json.loads(re.sub(r"commons-chat-[0-9.]+/figs/", current, saved))
+        for i, message in enumerate(node.ui or []):
+            if node.ui and message.get("role") == "assistant":
+                saved = re.sub(
+                    r"commons-chat-[0-9.]+/figs/", current, json.dumps(message)
+                )
+                node.ui[i] = json.loads(saved)
 
 
 def _is_reminder(content: Any) -> bool:

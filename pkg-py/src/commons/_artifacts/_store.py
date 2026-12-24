@@ -723,8 +723,8 @@ class ArtifactStore:
         )
         return f"<commons-artifact-link {rendered}>{html.escape(title)}</commons-artifact-link>"
 
-    def saved_link_html(self, id: str, source: str) -> str:
-        """The link to a document whose saved versions include ``source``, else "".
+    def saved_link_html(self, id: str, title: str, source: str) -> str:
+        """The link shown when ``source`` was saved as a version, else "".
 
         A rewrite the store refused is not a version, so it has no link. A
         restored document is not rendered.
@@ -733,12 +733,13 @@ class ArtifactStore:
             artifact = self.artifacts.get(id)
             pending = self.pending.get(id)
             if artifact is not None and artifact.versions:
-                saved, title = [v.source for v in artifact.versions], artifact.title
-            elif pending is not None:
-                saved, title = pending["sources"], pending["title"]
+                saved = [v.source for v in artifact.versions]
             else:
-                return ""
-        return self._link_html(id, title) if source in saved else ""
+                saved = pending["sources"] if pending is not None else []
+        if source not in saved:
+            return ""
+        doc = parse_artifact_document(source)
+        return self._link_html(id, str(doc.frontmatter.get("title") or title))
 
     # ---- outside a stream --------------------------------------------------
 
