@@ -111,7 +111,7 @@ def _artifact_drawer(
         if kind in ("open", "version", "select"):
             on_view = document
             await show(title)
-        elif kind == "restore" and document == on_view:
+        elif kind == "refresh" and document == on_view:
             # The dropped rewrite may have had another title. An update leaves
             # a drawer the user has closed as it is.
             await chat.drawer.update(title=title)

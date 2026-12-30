@@ -69,10 +69,10 @@
         Object.assign(a, { status: "failed", dropped: scanErrors[msg.reason] });
         break;
       case "select":
-      case "restore":
-        // A restore refreshes a document without changing which one is shown.
+      case "refresh":
+        // A refresh redraws a document without changing which one is shown.
         if (msg.type === "select") state.current = a.id;
-        if (msg.type === "restore") a.dropped = null;
+        if (msg.type === "refresh") a.dropped = null;
         Object.assign(a, {
           pieces: [],
           status: msg.status,

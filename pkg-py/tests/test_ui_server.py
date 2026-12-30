@@ -512,10 +512,10 @@ async def test_the_drawers_title_follows_the_version_given_back() -> None:
     assert store.listener is not None
 
     def last_is_restore(sent: list[Any]) -> bool:
-        return bool(sent) and sent[-1][1].get("type") == "restore"
+        return bool(sent) and sent[-1][1].get("type") == "refresh"
 
     store.listener({"type": "open", "id": "notes", "title": "Sales 2026"})
-    store.listener({"type": "restore", "id": "notes", "title": "Sales 2025"})
+    store.listener({"type": "refresh", "id": "notes", "title": "Sales 2025"})
     messages = await _drawer_messages(session, last_is_restore)
 
     # An update, since a show would reopen a drawer the user has closed.
@@ -526,7 +526,7 @@ async def test_the_drawers_title_follows_the_version_given_back() -> None:
     # Another document's title stays when it is the one on view.
     session.messages.clear()
     store.listener({"type": "open", "id": "other", "title": "Other"})
-    store.listener({"type": "restore", "id": "notes", "title": "Sales 2025"})
+    store.listener({"type": "refresh", "id": "notes", "title": "Sales 2025"})
     messages = await _drawer_messages(session, last_is_restore)
     assert [a["title"] for a in _drawer_actions(messages)] == ["Other"]
 

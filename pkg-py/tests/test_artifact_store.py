@@ -601,7 +601,7 @@ def view_text(events: list[dict[str, Any]]) -> str:
     """The document's HTML after a view has applied ``events`` in order."""
     pieces: dict[int, str] = {}
     for event in events:
-        if event["type"] in ("open", "select", "restore"):
+        if event["type"] in ("open", "select", "refresh"):
             pieces = {}
         if "pieces" in event:
             pieces.update({p["index"]: p["html"] for p in event["pieces"]})
@@ -609,9 +609,9 @@ def view_text(events: list[dict[str, Any]]) -> str:
     return "".join(pieces[i] for i in sorted(pieces))
 
 
-def restored_text(events: list[dict[str, Any]]) -> str:
-    (restore,) = [e for e in events if e["type"] == "restore"]
-    return "".join(p["html"] for p in restore["pieces"])
+def refreshed_text(events: list[dict[str, Any]]) -> str:
+    (refresh,) = [e for e in events if e["type"] == "refresh"]
+    return "".join(p["html"] for p in refresh["pieces"])
 
 
 def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> None:
@@ -621,7 +621,7 @@ def test_a_dropped_rewrite_gives_the_view_back_to_the_version_before_it() -> Non
 
     # The view gets the version's pieces whole, not the rewrite's, and is not
     # told to switch documents.
-    shown = restored_text(events)
+    shown = refreshed_text(events)
     assert "Hello." in shown
     assert "Bye." not in shown
     assert store.streaming_run("notes") is None
@@ -650,7 +650,7 @@ def test_a_second_opening_of_a_rewrite_still_gives_the_view_back_to_the_version(
     events.clear()
     scan({"type": "error", "id": "notes", "reason": "unclosed"})
 
-    shown = restored_text(events)
+    shown = refreshed_text(events)
     assert "Hello." in shown
     assert "Bye." not in shown
     assert artifact.run is version_run
@@ -669,8 +669,8 @@ def test_a_rejected_rewrite_gives_the_view_back_and_says_why() -> None:
         }
     )
 
-    assert "Hello." in restored_text(events)
-    assert [e["type"] for e in events][-2:] == ["restore", "rejected"]
+    assert "Hello." in refreshed_text(events)
+    assert [e["type"] for e in events][-2:] == ["refresh", "rejected"]
     # The reason stays on view until a new version replaces it.
     from commons._artifacts._store import artifact_failure
 
@@ -779,7 +779,7 @@ def test_a_version_still_rendering_when_its_rewrite_drops_finishes_on_view() -> 
     committed.rendered.result(timeout=60)
 
     kinds = [e["type"] for e in events]
-    after = events[kinds.index("restore") + 1 :]
+    after = events[kinds.index("refresh") + 1 :]
     assert any("42" in p["html"] for e in after for p in e.get("pieces", []))
     assert [e["status"] for e in after if e["type"] == "status"][-1] == "ready"
     assert view_text(events) == "".join(artifact.html)
@@ -823,8 +823,8 @@ def test_a_disk_failure_reaches_the_view_a_dropped_rewrite_gave_back(
     committed.rendered.result(timeout=60)
 
     kinds = [e["type"] for e in events]
-    assert "restore" in kinds
-    after = events[kinds.index("restore") + 1 :]
+    assert "refresh" in kinds
+    after = events[kinds.index("refresh") + 1 :]
     statuses = [e for e in after if e["type"] == "status"]
     assert statuses
     assert "disk full" in statuses[-1]["error"]
@@ -1019,9 +1019,9 @@ def test_a_restored_document_is_shown_again_when_its_rewrite_is_not_saved(
     kinds = [e["type"] for e in events]
     # The view may show another document by now, which a version would replace.
     assert "version" not in kinds
-    # A restore clears the view's notice, so the reason has to follow it.
+    # A refresh clears the view's notice, so the reason has to follow it.
     reason = max(i for i, k in enumerate(kinds) if k in ("error", "rejected"))
-    assert kinds.index("restore") < reason
+    assert kinds.index("refresh") < reason
     assert store.values()["notes"]["sources"] == [DROPPED["saved"]]
     store.close()
 

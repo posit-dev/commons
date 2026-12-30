@@ -700,7 +700,7 @@ test_that("the document view keeps the right document and reason on view", {
   )
   expect_identical(view$shown("Rewrite.More."), "Rewrite.More.")
   view$send(
-    view_event("restore", "a", status = "running", error = "", html = "Saved."),
+    view_event("refresh", "a", status = "running", error = "", html = "Saved."),
     view_event("error", "a", reason = "unclosed"),
     view_event("status", "a", status = "ready")
   )
@@ -723,7 +723,7 @@ test_that("the document view keeps the right document and reason on view", {
   view$send(
     view_event("open", "b"),
     view_event("pieces", "b", html = "Other."),
-    view_event("restore", "a", status = "ready", error = "", html = "Saved.")
+    view_event("refresh", "a", status = "ready", error = "", html = "Saved.")
   )
   expect_identical(view$shown("Other."), "Other.")
 })
@@ -740,7 +740,7 @@ test_that("the document view says why a rewrite or an edit was refused", {
   # A refused rewrite gives the view back, then says why.
   view$send(
     view_event("open", "a"),
-    view_event("restore", "a", status = "ready", error = "", html = "Saved."),
+    view_event("refresh", "a", status = "ready", error = "", html = "Saved."),
     view_event("rejected", "a", error = "Not allowed.")
   )
   expect_identical(view$notice(), "Not allowed.")
@@ -758,8 +758,8 @@ test_that("the document view says why a rewrite or an edit was refused", {
   )
   expect_identical(view$notice(), paste("Not allowed.", unclosed))
 
-  # A restore starts over from the reasons the server sends with it.
-  view$send(view_event("restore", "a", status = "ready", error = "", html = "Saved."))
+  # A refresh starts over from the reasons the server sends with it.
+  view$send(view_event("refresh", "a", status = "ready", error = "", html = "Saved."))
   expect_identical(view$notice(), "")
 })
 
@@ -776,7 +776,7 @@ test_that("the document's frame is named after the document on view", {
   # An update without a title keeps the one it has.
   view$send(view_event("pieces", "a", html = "Rewrite."))
   expect_identical(view$title(), "Sales 2026")
-  view$send(view_event("restore", "a", title = "Sales 2025", status = "ready", html = "Saved."))
+  view$send(view_event("refresh", "a", title = "Sales 2025", status = "ready", html = "Saved."))
   expect_identical(view$title(), "Sales 2025")
   view$send(view_event("select", "b", title = "Costs", status = "ready", html = "Other."))
   expect_identical(view$title(), "Costs")

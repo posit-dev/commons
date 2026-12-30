@@ -415,7 +415,7 @@ class ArtifactStore:
         view since.
         """
         previous = stream.previous
-        # The restored run can't send a piece between the copy and its send,
+        # The previous run can't send a piece between the copy and its send,
         # which would leave the view on the older copy.
         sending = previous.sending if previous is not None else contextlib.nullcontext()
         with self._lock, sending:
@@ -431,7 +431,7 @@ class ArtifactStore:
                 self._materialize(id, select=False)
             elif artifact.versions:
                 # Not "select": the view may be showing another document.
-                self.notify({**artifact_select_event(artifact), "type": "restore"})
+                self.notify({**artifact_select_event(artifact), "type": "refresh"})
             # The version replaced the view's notice, so the reason follows
             # it. Under the lock, so a version settling meanwhile sends its
             # status after both.
@@ -553,7 +553,7 @@ class ArtifactStore:
                 {"type": "version", "id": id, "title": title, "version": version}
             )
         else:
-            self.notify({**artifact_select_event(artifact), "type": "restore"})
+            self.notify({**artifact_select_event(artifact), "type": "refresh"})
         if retaken:
             # The run sent nothing while the edit was on view.
             with run.sending:
