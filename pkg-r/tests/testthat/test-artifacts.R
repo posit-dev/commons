@@ -835,6 +835,22 @@ test_that("outside Shiny, a document that isn't saved is reported", {
   }
 })
 
+test_that("outside Shiny, a document that can't be written is reported", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  dir.create(store$root)
+  file.create(file.path(store$root, "notes"))
+  turn <- ellmer::AssistantTurn(list(ellmer::ContentText(
+    "<artifact id=\"notes\" title=\"Notes\">\nHello.\n</artifact>"
+  )))
+
+  # No report exists to point to.
+  expect_no_message(
+    expect_warning(save_turn_artifacts(store, list(turn)), "could not be written")
+  )
+  # The model can't fix the disk.
+  expect_length(store$reminders, 0)
+})
+
 # --- restored conversations ------------------------------------------------------
 
 prose_store <- function() {
@@ -1403,7 +1419,7 @@ drawer_view <- function() {
   view
 }
 
-expect_drawer_view <- function(view, store, expected, info) {
+expect_drawer_view <- function(view, store, expected, result, info) {
   doc <- view$documents$notes
   text <- paste(doc$pieces, collapse = "")
   has <- function(parts) {
@@ -1421,8 +1437,13 @@ expect_drawer_view <- function(view, store, expected, info) {
     if (is.null(expected$notice)) {
       expect_null(doc$notice, info = info)
     } else {
-      expect_match(doc$notice %||% "", expected$notice, fixed = TRUE, info = info)
+      for (part in expected$notice) {
+        expect_match(doc$notice %||% "", part, fixed = TRUE, info = info)
+      }
     }
+  }
+  for (part in expected$result) {
+    expect_match(result, part, fixed = TRUE, info = info)
   }
   if (!is.null(expected$saved)) {
     expect_identical(
@@ -1454,6 +1475,9 @@ run_drawer_case <- function(case) {
   view <- drawer_view()
   store$listener <- view$apply
   scan <- artifact_scan_handler(store)
+  result <- NULL
+  # A file where the document's directory should go makes every write fail.
+  blocked <- file.path(store$root, "notes")
   slow_cell <- "```{r}\nSys.sleep(1.5)\n6 * 7\n```"
 
   for (step in case$steps) {
@@ -1480,15 +1504,23 @@ run_drawer_case <- function(case) {
         if (isTRUE(step$refused)) {
           expect_error(edit(), "not saved", info = case$name)
         } else {
-          wait_for_promise(edit())
+          # A rejected promise's reason comes back as a list.
+          edited <- wait_for_promise(edit())
+          result <- if (is.list(edited)) edited$error else edited@value
         }
       },
       link = view$apply(artifact_select_event(
         artifact_get(store, step$link),
         artifact_streaming_run(store, step$link)
       )),
+      unwritable = if (step$unwritable) {
+        dir.create(store$root, showWarnings = FALSE)
+        file.create(blocked)
+      } else {
+        file.remove(blocked)
+      },
       settle = wait_for_promise(artifact_store_rendered(store)),
-      expect = expect_drawer_view(view, store, step$expect, case$name)
+      expect = expect_drawer_view(view, store, step$expect, result, case$name)
     )
   }
 }

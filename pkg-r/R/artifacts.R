@@ -578,6 +578,7 @@ artifact_commit <- function(store, id, title, source, run = NULL, select = TRUE)
   dir <- file.path(store$root, id, paste0("v", version))
   artifact$versions[[version]] <- list(source = source, dir = dir)
   artifact$status <- "running"
+  artifact$write_error <- NULL
   if (select) {
     artifact$notice <- NULL
     artifact_notify(store, list(
@@ -660,13 +661,14 @@ artifact_settle <- function(store, artifact, version, doc, run, result) {
       src = artifact$thumbnail %||% ""
     ))
   }
-  dir <- artifact$versions[[version]]$dir
-  write_artifact_dir(dir, doc)
-  writeLines(
-    artifact_document_html(artifact$title, result$html),
-    file.path(dir, "report.html"),
-    useBytes = TRUE
+  result$write_error <- artifact_write_version(
+    artifact$versions[[version]]$dir,
+    doc,
+    artifact_document_html(artifact$title, result$html)
   )
+  if (latest) {
+    artifact$write_error <- result$write_error
+  }
   if (shown) {
     artifact_notify(store, list(
       type = "status",
@@ -678,11 +680,37 @@ artifact_settle <- function(store, artifact, version, doc, run, result) {
   result
 }
 
+# Writes a version's files. Returns why they could not be written, or NULL.
+artifact_write_version <- function(dir, doc, html) {
+  reason <- NULL
+  tryCatch(
+    withCallingHandlers(
+      {
+        write_artifact_dir(dir, doc)
+        writeLines(html, file.path(dir, "report.html"), useBytes = TRUE)
+        NULL
+      },
+      # A file that won't open names itself and why in a warning. The error
+      # that follows says only that it didn't open.
+      warning = function(cnd) {
+        reason <<- conditionMessage(cnd)
+        rlang::cnd_muffle(cnd)
+      }
+    ),
+    error = function(err) reason %||% conditionMessage(err)
+  )
+}
+
 # What the view's notice says about a document: why it shows nothing, when it
-# failed before any of it rendered, and why a later rewrite or edit was refused.
+# failed before any of it rendered, or why it is not on disk, and why a later
+# rewrite or edit was refused.
 artifact_failure <- function(artifact) {
   reasons <- c(
-    if (length(artifact$errors) && !length(artifact$html)) artifact$errors[[1]],
+    if (length(artifact$errors) && !length(artifact$html)) {
+      artifact$errors[[1]]
+    } else if (!is.null(artifact$write_error)) {
+      paste("This version could not be saved to disk:", artifact$write_error)
+    },
     artifact$notice
   )
   if (length(reasons)) paste(reasons, collapse = " ")
@@ -742,6 +770,14 @@ artifact_edit_result <- function(store, artifact, version, result) {
     ))
   }
   value <- sprintf("Saved version %d of `%s`.", version, artifact$id)
+  if (!is.null(result$write_error)) {
+    value <- paste0(
+      value,
+      " Its files could not be written, so the user can open it here but not",
+      " from disk: ",
+      result$write_error
+    )
+  }
   if (length(result$errors)) {
     value <- paste0(
       value,
@@ -1093,16 +1129,26 @@ save_turn_artifacts <- function(store, turns) {
       artifact_latest_dir(artifact_get(store, item$id)),
       "report.html"
     )
+    written <- is.null(result$write_error)
+    if (!written) {
+      cli::cli_warn(
+        "Document {.val {item$id}} could not be written: {result$write_error}"
+      )
+    }
     if (length(result$errors)) {
       artifact_remind(
         store,
         artifact_errors_reminder(item$id, item$version, result$errors)
       )
       cli::cli_warn(c(
-        "Document {.val {item$id}} ran with errors; see {.file {path}}.",
+        if (written) {
+          "Document {.val {item$id}} ran with errors; see {.file {path}}."
+        } else {
+          "Document {.val {item$id}} ran with errors."
+        },
         rlang::set_names(gsub("([{}])", "\\1\\1", result$errors), "x")
       ))
-    } else {
+    } else if (written) {
       cli::cli_inform("Knitted {.val {item$id}} to {.file {path}}.")
     }
   }

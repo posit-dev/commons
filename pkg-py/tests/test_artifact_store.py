@@ -641,6 +641,9 @@ def test_the_view_follows_a_documents_versions(case: dict[str, Any]) -> None:
     view = DrawerView()
     store.listener = view.apply
     scan = store.scan_handler()
+    # A file where the document's directory should go makes every write fail.
+    blocked = store.root / "notes"
+    results: list[str] = []
 
     def check(expected: dict[str, Any]) -> None:
         doc = view.documents["notes"]
@@ -654,8 +657,11 @@ def test_the_view_follows_a_documents_versions(case: dict[str, Any]) -> None:
                 assert [part for part in value if part not in text] == []
             elif key == "hides":
                 assert [part for part in value if part in text] == []
-            elif key == "notice" and isinstance(value, str):
-                assert value in str(doc["notice"])
+            elif key == "notice" and isinstance(value, list):
+                notice = str(doc["notice"])
+                assert [part for part in value if part not in notice] == []
+            elif key == "result":
+                assert [part for part in value if part not in results[-1]] == []
             elif key == "reminder":
                 assert any(value in reminder for reminder in store.reminders)
             elif key == "saved":
@@ -686,7 +692,13 @@ def test_the_view_follows_a_documents_versions(case: dict[str, Any]) -> None:
                 with pytest.raises(ValueError, match="not saved"):
                     store.edit("notes", *step["edit"])
             else:
-                store.edit("notes", *step["edit"]).result(timeout=60)
+                result = store.edit("notes", *step["edit"]).result(timeout=60)
+                results.append(str(result.value))
+        elif "unwritable" in step:
+            if step["unwritable"]:
+                blocked.write_text("in the way")
+            else:
+                blocked.unlink()
         elif "link" in step:
             artifact = store.get(step["link"])
             assert artifact is not None
@@ -727,39 +739,6 @@ def test_whoever_waits_on_a_version_hears_back_when_settling_fails(
     # A chat turn and an edit both wait on this, so it must settle.
     outcome = committed.rendered.result(timeout=60)
     assert outcome.write_error == "settling broke"
-    store.close()
-
-
-def test_a_refused_rewrite_of_a_version_not_on_disk_shows_both_reasons() -> None:
-    from commons._artifacts._store import artifact_failure
-
-    store = ArtifactStore(lambda m, a: None)
-    events: list[dict[str, Any]] = []
-    store.listener = events.append
-    (store.root / "notes").write_text("in the way")
-    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
-    assert not isinstance(committed, str)
-    committed.rendered.result(timeout=60)
-    scan = store.scan_handler()
-
-    scan({"type": "open", "id": "notes", "title": "Notes"})
-    scan(
-        {
-            "type": "close",
-            "id": "notes",
-            "title": "Notes",
-            "body": "---\nformat: pdf\n---\n\nBye.\n",
-        }
-    )
-
-    artifact = store.get("notes")
-    assert artifact is not None
-    failure = artifact_failure(artifact)
-    assert "could not be saved to disk" in failure
-    assert "format" in failure
-    # The last word the view gets says both.
-    assert events[-1]["type"] == "rejected"
-    assert events[-1]["error"] == failure
     store.close()
 
 
@@ -889,29 +868,4 @@ def test_a_document_is_headed_by_its_title(case: dict[str, Any]) -> None:
     assert heading in view_text(events)
     report = store.root / case["id"] / "v1" / "report.html"
     assert heading in report.read_text(encoding="utf-8")
-    store.close()
-
-
-def test_a_refused_edit_of_a_version_not_on_disk_shows_both_reasons(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The refusal must not hide that the version on view was never saved."""
-
-    def fail(*args: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr("commons._artifacts._store.write_artifact_dir", fail)
-    store = ArtifactStore(lambda m, a: None)
-    events: list[dict[str, Any]] = []
-    store.listener = events.append
-    committed = store.commit("notes", "Notes", "---\ntitle: Notes\n---\n\nHello.\n")
-    assert not isinstance(committed, str)
-    committed.rendered.result(timeout=60)
-
-    with pytest.raises(ValueError, match="format"):
-        store.edit("notes", "title: Notes", "format: pdf")
-
-    assert events[-1]["type"] == "rejected"
-    assert "disk full" in events[-1]["error"]
-    assert "format" in events[-1]["error"]
     store.close()
