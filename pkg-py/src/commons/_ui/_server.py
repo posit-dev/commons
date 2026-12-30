@@ -29,7 +29,7 @@ def server(id: str, client: Agent, **kwargs: Any) -> shinychat.Chat:
     inside the server function and pass it here, so each session gets its
     own agent state.
 
-    Documents the agent writes open in the chat's drawer, which
+    Documents written by the agent open in the chat's drawer, which
     `shinychat.page_chat()` and `shinychat.chat_ui()` include by default. A
     page with `drawer=False` does not show them, though the agent still writes
     them. They read best in a wider drawer than the default, such as
