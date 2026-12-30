@@ -608,13 +608,15 @@ class DrawerView:
         elif kind == "status":
             doc.update(status=event["status"], notice=event.get("error") or None)
         elif kind == "rejected":
-            doc.update(status="failed", notice=event["error"])
+            doc["notice"] = event["error"]
         elif kind == "error":
-            doc.update(status="failed", dropped=event["reason"])
+            doc["dropped"] = event["reason"]
         elif kind in ("select", "refresh"):
             doc.update(pieces={}, status=event["status"], notice=event["error"] or None)
             if kind == "refresh":
                 doc["dropped"] = None
+        if kind in ("rejected", "error") and doc["status"] == "writing":
+            doc["status"] = "failed"
         if "pieces" in event:
             doc["pieces"].update({p["index"]: p["html"] for p in event["pieces"]})
             doc["pieces"] = {

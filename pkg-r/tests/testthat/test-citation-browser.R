@@ -644,6 +644,12 @@ local_artifact_view <- function(env = parent.frame()) {
     },
     notice = function() app$get_js(paste0(notice, ".textContent")),
     title = function() app$get_js(paste0(view, ".querySelector('iframe').title")),
+    status = function() {
+      app$get_js(paste0(view, ".querySelector('.commons-artifact-status').textContent"))
+    },
+    can_share = function() {
+      app$get_js(paste0("!", view, ".querySelector('.commons-artifact-share').hidden"))
+    },
     shown = function(text) {
       app$wait_for_js(paste0(view, ".ready"))
       if (is.null(frame)) {
@@ -761,6 +767,41 @@ test_that("the document view says why a rewrite or an edit was refused", {
   # A refresh starts over from the reasons the server sends with it.
   view$send(view_event("refresh", "a", status = "ready", error = "", html = "Saved."))
   expect_identical(view$notice(), "")
+})
+
+test_that("a saved document can be shared after a rewrite or an edit was not saved", {
+  skip_on_cran()
+  skip_if_not_installed("shinytest2")
+  skip_if_not_installed("chromote")
+  skip_if_browser_tests_disabled()
+
+  view <- local_artifact_view()
+  saved <- view_event("refresh", "a", status = "ready", error = "", html = "Saved.")
+  view$send(view_event("open", "a"), saved, view_event("error", "a", reason = "unclosed"))
+  expect_true(view$can_share())
+  view$send(view_event("open", "a"), saved, view_event("rejected", "a", error = "Not allowed."))
+  expect_true(view$can_share())
+
+  # A version that is still rendering says so, and can be shared once it is done.
+  view$send(
+    view_event("open", "a"),
+    view_event("refresh", "a", status = "running", error = "", html = "Saved."),
+    view_event("error", "a", reason = "unclosed")
+  )
+  expect_identical(view$status(), "Running\u2026")
+  expect_false(view$can_share())
+  view$send(view_event("status", "a", status = "ready"))
+  expect_true(view$can_share())
+
+  # A first document that was not saved has nothing to share.
+  for (reason in list(
+    view_event("error", "b", reason = "unclosed"),
+    view_event("rejected", "b", error = "Not allowed.")
+  )) {
+    view$send(view_event("open", "b"), view_event("pieces", "b", html = "Draft."), reason)
+    expect_identical(view$status(), "")
+    expect_false(view$can_share())
+  }
 })
 
 test_that("the document's frame is named after the document on view", {

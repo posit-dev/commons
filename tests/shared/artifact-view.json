@@ -9,7 +9,7 @@
         { "scan": { "type": "delta", "id": "notes", "text": "---\ntitle: Draft\n---\n\nBye.\n" } },
         { "expect": { "shows": ["Bye."], "hides": ["Hello."], "status": "writing" } },
         { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
-        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "notice": null, "dropped": "unclosed", "reminder": "was never closed" } }
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "status": "ready", "notice": null, "dropped": "unclosed", "reminder": "was never closed" } }
       ]
     },
     {
@@ -21,7 +21,7 @@
         { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
         { "scan": { "type": "delta", "id": "notes", "text": "Second try.\n\n" } },
         { "scan": { "type": "error", "id": "notes", "reason": "too_long" } },
-        { "expect": { "shows": ["Hello."], "hides": ["First try.", "Second try."], "dropped": "too_long" } }
+        { "expect": { "shows": ["Hello."], "hides": ["First try.", "Second try."], "status": "ready", "dropped": "too_long" } }
       ]
     },
     {
@@ -31,7 +31,7 @@
         { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
         { "scan": { "type": "delta", "id": "notes", "text": "---\nformat: pdf\n---\n\nBye.\n" } },
         { "scan": { "type": "close", "id": "notes", "title": "Draft", "body": "---\nformat: pdf\n---\n\nBye.\n" } },
-        { "expect": { "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "notice": "format" } },
+        { "expect": { "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "status": "ready", "notice": "format" } },
         { "link": "notes" },
         { "expect": { "title": "Notes", "shows": ["Hello."], "notice": "format" } },
         { "save": "---\ntitle: Notes\n---\n\nHi.\n" },
@@ -86,7 +86,7 @@
         { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
         { "scan": { "type": "delta", "id": "notes", "text": "Hello.\n\n" } },
         { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
-        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "dropped": "unclosed", "saved": false } }
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "status": "failed", "dropped": "unclosed", "saved": false } }
       ]
     },
     {
@@ -95,7 +95,7 @@
         { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
         { "scan": { "type": "delta", "id": "notes", "text": "Hello.\n\n" } },
         { "scan": { "type": "close", "id": "notes", "title": "Notes", "body": "---\nformat: pdf\n---\n\nHello.\n" } },
-        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "notice": "format", "saved": false } }
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "status": "failed", "notice": "format", "saved": false } }
       ]
     },
     {
@@ -126,7 +126,7 @@
         { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
         { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n\n" } },
         { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
-        { "expect": { "shows": ["Hello."], "hides": ["Bye.", "42"], "dropped": "unclosed" } },
+        { "expect": { "shows": ["Hello."], "hides": ["Bye.", "42"], "status": "running", "dropped": "unclosed" } },
         { "settle": true },
         { "expect": { "shows": ["Hello.", "42"], "status": "ready", "dropped": "unclosed" } }
       ]
@@ -150,7 +150,7 @@
         { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n\n" } },
         { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
         { "settle": true },
-        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Saved."], "hides": ["Bye."], "dropped": "unclosed" } }
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Saved."], "hides": ["Bye."], "status": "ready", "dropped": "unclosed" } }
       ]
     },
     {
@@ -182,7 +182,7 @@
         { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
         { "expect": { "shows": ["Hello."], "notice": null } },
         { "edit": ["title: Notes", "format: pdf"], "refused": true },
-        { "expect": { "sent": ["rejected"], "shows": ["Hello."], "notice": "format" } },
+        { "expect": { "sent": ["rejected"], "shows": ["Hello."], "status": "ready", "notice": "format" } },
         { "link": "notes" },
         { "expect": { "shows": ["Hello."], "status": "ready", "notice": "format" } },
         { "edit": ["Hello", "Hi"] },

@@ -1389,7 +1389,7 @@ drawer_view <- function() {
       open = "writing",
       version = "running",
       rejected = ,
-      error = "failed",
+      error = if (identical(doc$status, "writing")) "failed" else doc$status,
       event$status %||% doc$status
     )
     for (piece in event$pieces) {
