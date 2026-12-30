@@ -1126,7 +1126,7 @@ save_turn_artifacts <- function(store, turns) {
     }
     result <- wait_for_promise(item$rendered)
     path <- file.path(
-      artifact_latest_dir(artifact_get(store, item$id)),
+      artifact_get(store, item$id)$versions[[item$version]]$dir,
       "report.html"
     )
     written <- is.null(result$write_error)

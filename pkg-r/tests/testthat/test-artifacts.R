@@ -835,6 +835,18 @@ test_that("outside Shiny, a document that isn't saved is reported", {
   }
 })
 
+test_that("outside Shiny, each version is reported by its own file", {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  tag <- "<artifact id=\"notes\" title=\"Notes\">\nHello.\n</artifact>"
+  turn <- ellmer::AssistantTurn(list(ellmer::ContentText(paste0(tag, "\n\n", tag))))
+
+  messages <- testthat::capture_messages(save_turn_artifacts(store, list(turn)))
+
+  expect_length(messages, 2)
+  expect_match(gsub("\\s", "", messages[[1]]), "notes/v1/report.html", fixed = TRUE)
+  expect_match(gsub("\\s", "", messages[[2]]), "notes/v2/report.html", fixed = TRUE)
+})
+
 test_that("outside Shiny, a document that can't be written is reported", {
   store <- new_artifact_store(resolve_input = function(method, args) NULL)
   dir.create(store$root)
