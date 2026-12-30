@@ -19,7 +19,7 @@
 
   const artifactFor = (state, id) => {
     if (!state.artifacts.has(id)) {
-      state.artifacts.set(id, { id, pieces: [], status: "writing", error: null, thumbnail: null });
+      state.artifacts.set(id, { id, pieces: [], status: "writing", notice: null, dropped: null, thumbnail: null });
     }
     return state.artifacts.get(id);
   };
@@ -29,9 +29,6 @@
     too_long: "The document was too long, so it wasn't saved.",
     unclosed: "The document was never finished, so it wasn't saved.",
   };
-
-  // The server's notice, and why the last rewrite wasn't saved, once each.
-  const notices = (...parts) => [...new Set(parts.filter(Boolean))].join(" ") || null;
 
   const patch = (a, msg) => {
     for (const piece of msg.pieces || []) a.pieces[piece.index] = piece.html;
@@ -51,34 +48,25 @@
     switch (msg.type) {
       case "open":
         state.current = a.id;
-        Object.assign(a, { pieces: [], status: "writing", error: null, notice: null, dropped: null });
+        Object.assign(a, { pieces: [], status: "writing", notice: null, dropped: null });
         break;
       case "version":
         state.current = a.id;
-        Object.assign(a, { status: "running", error: null, notice: null, dropped: null });
+        Object.assign(a, { status: "running", notice: null, dropped: null });
         break;
       case "pieces":
         patch(a, msg);
         break;
       case "status":
         // A version that finishes after a rewrite dropped keeps the reason.
-        Object.assign(a, {
-          status: msg.status,
-          notice: msg.error || null,
-          error: notices(msg.error, a.dropped),
-        });
+        Object.assign(a, { status: msg.status, notice: msg.error || null });
         break;
       case "rejected":
         // A refused edit saves no version, so an earlier dropped rewrite still counts.
-        Object.assign(a, {
-          status: "failed",
-          notice: msg.error,
-          error: notices(msg.error, a.dropped),
-        });
+        Object.assign(a, { status: "failed", notice: msg.error });
         break;
       case "error":
-        a.dropped = scanErrors[msg.reason];
-        Object.assign(a, { status: "failed", error: notices(a.notice, a.dropped) });
+        Object.assign(a, { status: "failed", dropped: scanErrors[msg.reason] });
         break;
       case "select":
       case "restore":
@@ -89,7 +77,6 @@
           pieces: [],
           status: msg.status,
           notice: msg.error || null,
-          error: notices(msg.error, a.dropped),
           thumbnail: msg.thumbnail || null,
         });
         patch(a, msg);
@@ -265,9 +252,11 @@ parent.postMessage("ready", "*");
         share.hidden =
           a.status !== "ready" || !document.querySelector(".commons-share-config");
       }
+      // `notice` is the server's message about the document; `dropped` says why
+      // the last rewrite wasn't saved. Both can apply at once.
+      const text = [a.notice, a.dropped].filter(Boolean).join(" ");
       // Rewriting the alert makes screen readers announce it again, so
       // rewrite it only when the document or its notice changes.
-      const text = a.error ?? "";
       const key = `${a.id}\n${text}`;
       if (notice.dataset.key !== key) {
         notice.dataset.key = key;
