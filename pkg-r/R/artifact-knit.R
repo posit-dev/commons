@@ -30,6 +30,9 @@ new_artifact_run <- function(store, artifact) {
   run$sent <- character()
   run$cache <- new.env(parent = emptyenv())
   run$cancelled <- FALSE
+  # The run on view before a rewrite's, which gets the view back if the rewrite
+  # makes no version.
+  run$previous <- NULL
   assign(run$id, run, envir = store$runs)
   artifact$run <- run
   run
@@ -367,13 +370,18 @@ artifact_run_status <- function(run, status, error = NULL) {
   ))
 }
 
+# The title that heads a run's document: its frontmatter's, or else its tag's.
+artifact_run_title <- function(run) {
+  run$front$frontmatter$title %||% run$title %||% run$artifact$title
+}
+
 # Sends only the pieces whose HTML changed since the last call.
 artifact_run_emit <- function(run) {
   if (run$cancelled) {
     return(invisible(run))
   }
   frontmatter <- run$front$frontmatter
-  frontmatter$title <- frontmatter$title %||% run$title %||% run$artifact$title
+  frontmatter$title <- artifact_run_title(run)
   html <- c(
     artifact_header_html(frontmatter),
     merge_code_folds(vapply(

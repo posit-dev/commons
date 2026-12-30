@@ -1,0 +1,203 @@
+{
+  "description": "What the drawer shows of a document as versions are saved, edited, rewritten, dropped, and refused. Each case is a list of steps, run in order against a real store whose events are applied to a view as `commons-artifact.js` applies them. Every step has one of these keys. `restored`: the source of the document `notes`, saved by an earlier conversation and not yet rendered in this one. `save`: a source saved whole as the next version of the document `id` (`notes` unless given), under the title `Notes`; `wait` false goes on before it renders. `scan`: an event from the streaming scanner; the view is brought up to date after a `delta`. `edit`: an `edit_artifact` call's `old_string` and `new_string`, which renders before the next step; `refused` true says it saves nothing. `link`: the document whose link the user follows. `settle`: wait until every version has rendered. `expect`: what the view now has, where `on_view` is the document it shows, and the rest describes `notes`: its `title`, its `status`, text its pieces show (`shows`) or don't (`hides`), a part of the server's message about it (`notice`, or null for none), why its last rewrite was not finished (`dropped`, or null), whether it has a `saved` version, and `sent`, the types of every event since the last `expect`. Whenever its status is `ready`, the view also has exactly the pieces of the saved version. `reminder` is part of what the model is told. `{{slow_cell}}` is a cell in the runner's own language that takes a second or more and shows 42; a case that has one needs a sandboxed worker (`runs_code`).",
+  "cases": [
+    {
+      "name": "a dropped rewrite gives the view back to the saved version",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\ntitle: Draft\n---\n\nBye.\n" } },
+        { "expect": { "shows": ["Bye."], "hides": ["Hello."], "status": "writing" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "notice": null, "dropped": "unclosed", "reminder": "was never closed" } }
+      ]
+    },
+    {
+      "name": "a rewrite whose tag opened twice gives the view back to the saved version",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "First try.\n\n" } },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Second try.\n\n" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "too_long" } },
+        { "expect": { "shows": ["Hello."], "hides": ["First try.", "Second try."], "dropped": "too_long" } }
+      ]
+    },
+    {
+      "name": "a refused rewrite gives the view back, and its reason lasts until the next version",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\nformat: pdf\n---\n\nBye.\n" } },
+        { "scan": { "type": "close", "id": "notes", "title": "Draft", "body": "---\nformat: pdf\n---\n\nBye.\n" } },
+        { "expect": { "title": "Notes", "shows": ["Hello."], "hides": ["Bye."], "notice": "format" } },
+        { "link": "notes" },
+        { "expect": { "title": "Notes", "shows": ["Hello."], "notice": "format" } },
+        { "save": "---\ntitle: Notes\n---\n\nHi.\n" },
+        { "expect": { "shows": ["Hi."], "status": "ready", "notice": null } },
+        { "link": "notes" },
+        { "expect": { "shows": ["Hi."], "notice": null } }
+      ]
+    },
+    {
+      "name": "a dropped rewrite leaves an edit that took the view alone",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n" } },
+        { "edit": ["Hello", "Hi"] },
+        { "expect": { "shows": ["Hi."], "hides": ["Bye."], "status": "ready" } },
+        { "link": "notes" },
+        { "expect": { "shows": ["Hi."], "hides": ["Bye."], "status": "ready" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "expect": { "sent": [], "shows": ["Hi."], "status": "ready", "dropped": null, "reminder": "was never closed" } }
+      ]
+    },
+    {
+      "name": "a refused rewrite leaves an edit that took the view alone",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n" } },
+        { "edit": ["Hello", "Hi"] },
+        { "expect": { "shows": ["Hi."], "status": "ready" } },
+        { "scan": { "type": "close", "id": "notes", "title": "Notes", "body": "---\nformat: pdf\n---\n\nBye.\n" } },
+        { "expect": { "sent": [], "shows": ["Hi."], "status": "ready", "notice": null, "reminder": "format" } }
+      ]
+    },
+    {
+      "name": "a rewrite that finishes after an edit took the view is shown whole",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\ntitle: Notes\n---\n\nBye.\n" } },
+        { "edit": ["Hello", "Hi"] },
+        { "scan": { "type": "delta", "id": "notes", "text": "\nSecond.\n\nThird.\n" } },
+        { "expect": { "shows": ["Hi."], "hides": ["Second."] } },
+        { "scan": { "type": "close", "id": "notes", "title": "Notes", "body": "---\ntitle: Notes\n---\n\nBye.\n\nSecond.\n\nThird.\n" } },
+        { "settle": true },
+        { "expect": { "shows": ["Bye.", "Second.", "Third."], "hides": ["Hi."], "status": "ready" } }
+      ]
+    },
+    {
+      "name": "a dropped first document stays on view",
+      "steps": [
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Hello.\n\n" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "dropped": "unclosed", "saved": false } }
+      ]
+    },
+    {
+      "name": "a refused first document stays on view",
+      "steps": [
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Hello.\n\n" } },
+        { "scan": { "type": "close", "id": "notes", "title": "Notes", "body": "---\nformat: pdf\n---\n\nHello.\n" } },
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Hello."], "notice": "format", "saved": false } }
+      ]
+    },
+    {
+      "name": "a link opens the rewrite that is streaming",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\ntitle: Draft\n---\n\nBye.\n" } },
+        { "link": "notes" },
+        { "expect": { "on_view": "notes", "title": "Draft", "shows": ["Bye."], "hides": ["Hello."], "status": "writing", "notice": null } }
+      ]
+    },
+    {
+      "name": "a link opens a rewrite whose frontmatter is refused with the reason",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "---\nformat: pdf\n---\n\nBye.\n" } },
+        { "link": "notes" },
+        { "expect": { "title": "Draft", "hides": ["Hello."], "status": "failed", "notice": "format" } }
+      ]
+    },
+    {
+      "name": "a version still rendering when its rewrite drops finishes on view",
+      "runs_code": true,
+      "steps": [
+        { "save": "Hello.\n\n{{slow_cell}}\n", "wait": false },
+        { "scan": { "type": "open", "id": "notes", "title": "Notes" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n\n" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "expect": { "shows": ["Hello."], "hides": ["Bye.", "42"], "dropped": "unclosed" } },
+        { "settle": true },
+        { "expect": { "shows": ["Hello.", "42"], "status": "ready", "dropped": "unclosed" } }
+      ]
+    },
+    {
+      "name": "a link to a version still rendering shows what has rendered so far",
+      "runs_code": true,
+      "steps": [
+        { "save": "Hello.\n\n{{slow_cell}}\n", "wait": false },
+        { "link": "notes" },
+        { "expect": { "shows": ["Hello."], "hides": ["42"], "status": "running" } },
+        { "settle": true },
+        { "expect": { "shows": ["Hello.", "42"], "status": "ready" } }
+      ]
+    },
+    {
+      "name": "a document from an earlier conversation is shown again when its rewrite drops",
+      "steps": [
+        { "restored": "Saved.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n\n" } },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "settle": true },
+        { "expect": { "on_view": "notes", "title": "Notes", "shows": ["Saved."], "hides": ["Bye."], "dropped": "unclosed" } }
+      ]
+    },
+    {
+      "name": "a document from an earlier conversation renders again without taking the view from another document",
+      "steps": [
+        { "restored": "Saved.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "scan": { "type": "delta", "id": "notes", "text": "Bye.\n\n" } },
+        { "save": "Another document.\n", "id": "other" },
+        { "scan": { "type": "close", "id": "notes", "title": "Draft", "body": "---\nformat: pdf\n---\n\nBye.\n" } },
+        { "settle": true },
+        { "expect": { "on_view": "other", "title": "Notes", "shows": ["Saved."], "hides": ["Bye."], "notice": "format" } }
+      ]
+    },
+    {
+      "name": "a document from an earlier conversation keeps why an edit was refused when its rewrite drops",
+      "steps": [
+        { "restored": "---\ntitle: Notes\n---\n\nSaved.\n" },
+        { "scan": { "type": "open", "id": "notes", "title": "Draft" } },
+        { "edit": ["title: Notes", "format: pdf"], "refused": true },
+        { "scan": { "type": "error", "id": "notes", "reason": "unclosed" } },
+        { "settle": true },
+        { "expect": { "shows": ["Saved."], "notice": "format", "dropped": "unclosed" } }
+      ]
+    },
+    {
+      "name": "the view says why an edit was refused",
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\nHello.\n" },
+        { "expect": { "shows": ["Hello."], "notice": null } },
+        { "edit": ["title: Notes", "format: pdf"], "refused": true },
+        { "expect": { "sent": ["rejected"], "shows": ["Hello."], "notice": "format" } },
+        { "link": "notes" },
+        { "expect": { "shows": ["Hello."], "status": "ready", "notice": "format" } },
+        { "edit": ["Hello", "Hi"] },
+        { "expect": { "shows": ["Hi."], "status": "ready", "notice": null } }
+      ]
+    },
+    {
+      "name": "a refused edit's reason outlasts the version still rendering",
+      "runs_code": true,
+      "steps": [
+        { "save": "---\ntitle: Notes\n---\n\n{{slow_cell}}\n", "wait": false },
+        { "edit": ["title: Notes", "format: pdf"], "refused": true },
+        { "settle": true },
+        { "expect": { "shows": ["42"], "status": "ready", "notice": "format" } }
+      ]
+    }
+  ]
+}

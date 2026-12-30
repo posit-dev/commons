@@ -1354,3 +1354,249 @@ test_that("reopening a document that failed before rendering shows why", {
   artifact$html <- "<p>Shown.</p>"
   expect_identical(artifact_select_event(artifact)$error, "")
 })
+
+# --- the drawer ------------------------------------------------------------------
+
+# What the page shows after the store's events, applied as
+# `commons-artifact.js` does.
+drawer_view <- function() {
+  view <- new.env(parent = emptyenv())
+  view$on_view <- NULL
+  view$documents <- list()
+  view$sent <- character()
+  view$apply <- function(event) {
+    type <- event$type
+    view$sent <- c(view$sent, type)
+    doc <- view$documents[[event$id]] %||% list(pieces = character())
+    doc$title <- event$title %||% doc$title
+    if (type %in% c("open", "version", "select")) {
+      view$on_view <- event$id
+    }
+    if (type %in% c("open", "version", "refresh")) {
+      doc$dropped <- NULL
+    }
+    if (type %in% c("open", "version", "status", "select", "refresh", "rejected")) {
+      doc$notice <- if (nzchar(event$error %||% "")) event$error
+    }
+    if (type %in% c("open", "select", "refresh")) {
+      doc$pieces <- character()
+    }
+    if (type == "error") {
+      doc$dropped <- event$reason
+    }
+    doc$status <- switch(
+      type,
+      open = "writing",
+      version = "running",
+      rejected = ,
+      error = "failed",
+      event$status %||% doc$status
+    )
+    for (piece in event$pieces) {
+      doc$pieces[[piece$index + 1L]] <- piece$html
+    }
+    if (!is.null(event$count)) {
+      length(doc$pieces) <- event$count
+    }
+    view$documents[[event$id]] <- doc
+  }
+  view
+}
+
+expect_drawer_view <- function(view, store, expected, info) {
+  doc <- view$documents$notes
+  text <- paste(doc$pieces, collapse = "")
+  has <- function(parts) {
+    vapply(parts, grepl, logical(1), x = text, fixed = TRUE)
+  }
+  expect_true(all(has(unlist(expected$shows))), info = info)
+  expect_false(any(has(unlist(expected$hides))), info = info)
+  for (key in intersect(c("title", "status", "dropped"), names(expected))) {
+    expect_identical(doc[[key]], expected[[key]], info = paste(info, key))
+  }
+  if (!is.null(expected$on_view)) {
+    expect_identical(view$on_view, expected$on_view, info = info)
+  }
+  if ("notice" %in% names(expected)) {
+    if (is.null(expected$notice)) {
+      expect_null(doc$notice, info = info)
+    } else {
+      expect_match(doc$notice %||% "", expected$notice, fixed = TRUE, info = info)
+    }
+  }
+  if (!is.null(expected$saved)) {
+    expect_identical(
+      !is.null(artifact_get(store, "notes")),
+      expected$saved,
+      info = info
+    )
+  }
+  if (identical(doc$status, "ready")) {
+    html <- paste(store$artifacts$notes$html, collapse = "")
+    expect_identical(text, html, info = info)
+  }
+  if ("sent" %in% names(expected)) {
+    expect_identical(view$sent, as.character(unlist(expected$sent)), info = info)
+  }
+  if (!is.null(expected$reminder)) {
+    expect_match(
+      paste(store$reminders, collapse = "\n"),
+      expected$reminder,
+      fixed = TRUE,
+      info = info
+    )
+  }
+  view$sent <- character()
+}
+
+run_drawer_case <- function(case) {
+  store <- new_artifact_store(resolve_input = function(method, args) NULL)
+  view <- drawer_view()
+  store$listener <- view$apply
+  scan <- artifact_scan_handler(store)
+  slow_cell <- "```{r}\nSys.sleep(1.5)\n6 * 7\n```"
+
+  for (step in case$steps) {
+    switch(
+      names(step)[[1]],
+      restored = artifact_store_restore(
+        store,
+        list(notes = list(title = "Notes", sources = list(step$restored)))
+      ),
+      save = {
+        source <- sub("{{slow_cell}}", slow_cell, step$save, fixed = TRUE)
+        saved <- artifact_commit(store, step$id %||% "notes", "Notes", source)
+        if (step$wait %||% TRUE) wait_for_promise(saved$rendered)
+      },
+      scan = {
+        scan(step$scan)
+        run <- store$streams[[step$scan$id]]
+        if (step$scan$type == "delta") artifact_run_update(run, run$source)
+      },
+      edit = {
+        edit <- function() {
+          artifact_edit(store, "notes", step$edit[[1]], step$edit[[2]])
+        }
+        if (isTRUE(step$refused)) {
+          expect_error(edit(), "not saved", info = case$name)
+        } else {
+          wait_for_promise(edit())
+        }
+      },
+      link = view$apply(artifact_select_event(
+        artifact_get(store, step$link),
+        artifact_streaming_run(store, step$link)
+      )),
+      settle = wait_for_promise(artifact_store_rendered(store)),
+      expect = expect_drawer_view(view, store, step$expect, case$name)
+    )
+  }
+}
+
+test_that("the drawer follows a document's versions as the shared cases say", {
+  cases <- Filter(
+    function(case) !isTRUE(case$runs_code),
+    shared_fixture("artifact-view")$cases
+  )
+  expect_gt(length(cases), 0)
+  for (case in cases) run_drawer_case(case)
+})
+
+test_that("the drawer follows a document whose code is still running", {
+  skip_if_no_sandbox()
+  cases <- Filter(
+    function(case) isTRUE(case$runs_code),
+    shared_fixture("artifact-view")$cases
+  )
+  expect_gt(length(cases), 0)
+  for (case in cases) run_drawer_case(case)
+})
+
+test_that("a refused rewrite of a version that did not render shows both reasons", {
+  artifact <- new.env(parent = emptyenv())
+  artifact$html <- character()
+  artifact$errors <- "The worker didn't start."
+  artifact$notice <- "The rewrite was refused."
+
+  expect_identical(
+    artifact_failure(artifact),
+    "The worker didn't start. The rewrite was refused."
+  )
+})
+
+# The messages a page gets from an agent's drawer while `run(store, session)`
+# makes its documents change.
+drawer_messages <- function(run) {
+  messages <- list()
+  session <- shiny::MockShinySession$new()
+  unlockBinding("sendCustomMessage", session)
+  session$sendCustomMessage <- function(type, message) {
+    messages[[length(messages) + 1L]] <<- message
+  }
+  agent <- test_agent()
+  shiny::testServer(
+    function(input, output, session) artifact_drawer_server("chat", agent),
+    run(agent$artifact_store(), session),
+    session = session
+  )
+  messages
+}
+
+drawer_actions <- function(messages) {
+  drop_nulls(lapply(messages, `[[`, "action"))
+}
+
+test_that("the drawer's title goes back to the saved version's without opening it", {
+  rewrite <- function(store) {
+    scan <- artifact_scan_handler(store)
+    scan(list(type = "open", id = "notes", title = "Draft"))
+    scan(list(type = "delta", id = "notes", text = "Bye.\n\n"))
+    scan
+  }
+  drop <- list(type = "error", id = "notes", reason = "unclosed")
+  save <- function(store, id, title) {
+    wait_for_promise(artifact_commit(store, id, title, "Hello.\n")$rendered)
+  }
+
+  actions <- drawer_actions(drawer_messages(function(store, session) {
+    save(store, "notes", "Notes")
+    rewrite(store)(drop)
+  }))
+  # An update leaves a drawer the user has closed as it is.
+  expect_identical(
+    vapply(actions, `[[`, character(1), "type"),
+    c("drawer_show", "drawer_show", "drawer_update")
+  )
+  expect_identical(actions[[3]]$title, "Notes")
+
+  # Another document's title stays when it is the one on view.
+  actions <- drawer_actions(drawer_messages(function(store, session) {
+    save(store, "notes", "Notes")
+    scan <- rewrite(store)
+    save(store, "other", "Other")
+    scan(drop)
+  }))
+  expect_identical(
+    vapply(actions, `[[`, character(1), "title"),
+    c("Notes", "Draft", "Other")
+  )
+})
+
+test_that("a document's link opens the rewrite that is streaming", {
+  messages <- drawer_messages(function(store, session) {
+    wait_for_promise(artifact_commit(store, "notes", "Notes", "Hello.\n")$rendered)
+    scan <- artifact_scan_handler(store)
+    scan(list(type = "open", id = "notes", title = "Draft"))
+    scan(list(type = "delta", id = "notes", text = "Bye.\n\n"))
+    session$setInputs(chat_artifact_open = list(artifact = "notes"))
+  })
+
+  # The drawer opens before the view inside it is filled.
+  last <- utils::tail(messages, 2)
+  expect_identical(last[[1]]$action$type, "drawer_show")
+  expect_identical(last[[1]]$action$title, "Draft")
+  expect_identical(last[[2]]$type, "select")
+  html <- paste(vapply(last[[2]]$pieces, `[[`, character(1), "html"), collapse = "")
+  expect_match(html, "Bye.", fixed = TRUE)
+  expect_no_match(html, "Hello.", fixed = TRUE)
+})
