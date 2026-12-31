@@ -398,7 +398,8 @@ def test_a_sql_card_keeps_its_query_and_cells_literal() -> None:
 
     card = query_display_markdown(sql, rows)
 
-    assert card.startswith(f"````sql\n{sql}\n````\n\n<table>")
+    assert card.startswith(f'````sql\n{sql}\n````\n\n<div class="commons-shareable"')
+    assert "<table>" in card
     assert "&lt;b&gt;bold&lt;/b&gt;" in card
     assert "<b>" not in card
     # A line break would let a blank line end the HTML block.
