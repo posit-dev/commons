@@ -187,8 +187,11 @@ def artifact_error_inline(message: str) -> str:
     )
 
 
-def artifact_document_html(title: str, pieces: Sequence[str]) -> str:
-    """A standalone page for the pieces, under the same policy as the drawer's frame."""
+def artifact_document_html(title: str, pieces: Sequence[str], styles: str = "") -> str:
+    """A standalone page for the pieces, under the same policy as the drawer's frame.
+
+    ``styles`` is ``<style>`` elements for the page's head, written as they are.
+    """
     css = (
         resources.files("commons")
         .joinpath("www", "commons-chat", "commons-document.css")
@@ -196,13 +199,16 @@ def artifact_document_html(title: str, pieces: Sequence[str]) -> str:
     )
     return (
         '<!doctype html>\n<html><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta http-equiv="Content-Security-Policy" content="default-src '
         "'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; "
         "base-uri 'none'\"><title>"
         + html.escape(title)
         + "</title><style>\n"
         + css
-        + "\n</style></head><body><main>\n"
+        + "\n</style>"
+        + styles
+        + "</head><body><main>\n"
         + _safe_html("\n".join(pieces))
         + "\n</main></body></html>\n"
     )

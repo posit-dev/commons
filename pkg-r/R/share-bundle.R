@@ -84,23 +84,29 @@ write_document_page <- function(artifact, path, app = list()) {
 # A shared plot or table: the output, the code that reproduces it, folded,
 # and where it came from.
 write_output_bundle <- function(output, dir, app = list()) {
+  # A browser ends the element at the first `</style` before a space, `/`, or
+  # `>`, so the CSS captured here can't close the element it is written into.
+  style <- "(?is)<style(?:\\s+type=[\"']text/css[\"'])?\\s*>(.*?)</style(?=[\\s/>])[^>]*>"
+  styles <- regmatches(output$html, gregexpr(style, output$html, perl = TRUE))[[1]]
   write_static_page(
     output$title,
     c(
       paste0("<header><h1>", html_escape(output$title), "</h1></header>"),
-      output$html,
+      gsub(style, "", output$html, perl = TRUE),
       share_code_html(output$kind, output$code, app$url),
       share_footer_html(app)
     ),
-    file.path(dir, "index.html")
+    file.path(dir, "index.html"),
+    # A styled table's stylesheet, which the page's body would show as text.
+    styles = sub(style, "<style>\\1</style>", styles, perl = TRUE)
   )
   write_static_manifest(dir)
 }
 
-write_static_page <- function(title, pieces, path) {
+write_static_page <- function(title, pieces, path, styles = character()) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   # Bytes rather than `writeLines()`, which writes `\r\n` on Windows
-  writeBin(charToRaw(enc2utf8(artifact_document_html(title, pieces))), path)
+  writeBin(charToRaw(enc2utf8(artifact_document_html(title, pieces, styles))), path)
 }
 
 share_code_html <- function(kind, code, app_url = NULL) {

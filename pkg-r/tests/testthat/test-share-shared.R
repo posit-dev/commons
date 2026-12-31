@@ -94,6 +94,37 @@ test_that("the share footer follows the shared fixture", {
   }
 })
 
+test_that("the code fold follows the shared fixture", {
+  spec <- shared_fixture("share")$code
+  expect_gt(length(spec$cases), 0)
+
+  for (case in spec$cases) {
+    fold <- paste(share_code_html(case$kind, case$code, case$app_url), collapse = "")
+    expected <- gsub("{language}", "r", case$expected, fixed = TRUE)
+    expect_identical(fold, expected, label = case$name)
+  }
+})
+
+test_that("a shared output's page follows the shared fixture", {
+  spec <- shared_fixture("share")$output
+  expect_gt(length(spec$cases), 0)
+  dir <- withr::local_tempdir()
+
+  for (case in spec$cases) {
+    write_output_bundle(list(kind = "table", title = "Orders", html = case$markup), dir)
+    page <- strsplit(read_utf8(file.path(dir, "index.html")), "</head>", fixed = TRUE)[[1]]
+    for (text in case$head) {
+      expect_match(paste0(page[1], "</head>"), text, fixed = TRUE, label = case$name)
+    }
+    for (text in case$body) {
+      expect_match(page[2], text, fixed = TRUE, label = case$name)
+    }
+    for (text in case$body_excludes) {
+      expect_no_match(page[2], text, fixed = TRUE, label = case$name)
+    }
+  }
+})
+
 test_that("a static bundle's manifest follows the shared fixture", {
   spec <- shared_fixture("share")$manifest
   expect_gt(length(spec$files), 0)

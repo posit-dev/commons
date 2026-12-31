@@ -65,6 +65,15 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
+/* A wide table scrolls by itself, not with the page. A gt table has its own
+ * scrolling wrapper. */
+table:not(.gt_table) {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 th,
 td {
   padding: 0.3em 0.75em;
