@@ -141,7 +141,8 @@ fake_connect_respond <- function(connect, req) {
         permission <- list(
           id = next_id("p"),
           principal_guid = body$principal_guid,
-          principal_type = body$principal_type
+          principal_type = body$principal_type,
+          role = body$role
         )
         connect$permissions[[guid]] <- c(connect$permissions[[guid]], list(permission))
         json_response(req, permission)
