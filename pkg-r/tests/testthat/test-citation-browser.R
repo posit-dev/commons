@@ -260,7 +260,7 @@ test_that("Shiny Chat distinguishes trusted, cited, and untrusted asides", {
   trusted <- app$get_js(
     paste0("document.querySelector('", trusted_dialog, "').innerText;")
   )
-  expect_no_match(trusted, "Trusted", fixed = TRUE)
+  expect_match(trusted, "^Trusted\n")
   expect_no_match(trusted, "How answer trust is determined", fixed = TRUE)
   expect_match(
     trusted,
@@ -422,10 +422,13 @@ test_that("a streamed document opens in the drawer and reopens from its chip", {
   expect_true(app$get_js(
     "window.commonsPieces.some((html) => html.includes('commons-code'))"
   ))
-  expect_identical(
-    app$get_js("document.querySelector('commons-artifact-link').textContent"),
-    "Orders by region"
+  # The title streams in after the document's first pieces.
+  link_text <- "document.querySelector('commons-artifact-link').textContent"
+  app$wait_for_js(
+    paste0(link_text, " === 'Orders by region'"),
+    timeout = 30 * 1000
   )
+  expect_identical(app$get_js(link_text), "Orders by region")
   chip_image <- paste0(
     "document.querySelector('commons-artifact-link')",
     ".shadowRoot.querySelector('.shot img')"
@@ -442,16 +445,16 @@ test_that("a streamed document opens in the drawer and reopens from its chip", {
   # A link opens in a new tab rather than replacing the document in its frame,
   # which runs in a target of its own.
   app$run_js("window.opened = []; window.open = (url) => window.opened.push(url);")
-  browser <- app$get_chromote_session()$parent
-  targets <- browser$Target$getTargets()$targetInfos
-  target <- Filter(function(t) identical(t$type, "iframe"), targets)[[1]]$targetId
-  frame_session <- chromote::ChromoteSession$new(parent = browser, targetId = target)
+  frame_session <- document_frame(app$get_chromote_session()$parent)
   in_frame <- function(js) {
     frame_session$Runtime$evaluate(js, returnByValue = TRUE)$result$value
   }
   link <- "document.querySelector('a[href=\"https://example.com/orders\"]')"
   deadline <- Sys.time() + 30
-  while (!isTRUE(in_frame(paste0("!!", link))) && Sys.time() < deadline) {
+  while (!isTRUE(in_frame(paste0("!!", link)))) {
+    if (Sys.time() > deadline) {
+      stop("The document's link did not appear in its frame within 30 seconds.")
+    }
     Sys.sleep(0.1)
   }
   in_frame(paste0(link, ".click()"))
@@ -649,22 +652,6 @@ local_artifact_view <- function(env = parent.frame()) {
       app$run_js("window.alerts = 0;")
       count
     }
-  )
-}
-
-# The document's sandboxed frame runs in a target of its own. The browser's
-# other pages, such as Chrome's New Tab page, can have frames too.
-document_frame <- function(browser) {
-  targets <- browser$Target$getTargets()$targetInfos
-  frames <- Filter(function(t) identical(t$type, "iframe"), targets)
-  urls <- vapply(frames, `[[`, character(1), "url")
-  document <- which(urls == "about:srcdoc")
-  if (length(document) != 1) {
-    stop("Expected one document frame among: ", toString(urls))
-  }
-  chromote::ChromoteSession$new(
-    parent = browser,
-    targetId = frames[[document]]$targetId
   )
 }
 
