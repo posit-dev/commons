@@ -364,7 +364,14 @@ app = commons.ui.app(agent)
 import shinychat
 from shiny import App
 
-app_ui = shinychat.page_chat("Biodiversity", id="chat", theme=commons.ui.theme())
+# Documents written by the agent open in the chat's drawer. You can explicitly
+# control the drawer's width and whether it starts open, if desired:
+app_ui = shinychat.page_chat(
+    "Biodiversity",
+    id="chat",
+    theme=commons.ui.theme(),
+    drawer=shinychat.chat_drawer(width=640, open=False),
+)
 
 
 def app_server(input, output, session):
