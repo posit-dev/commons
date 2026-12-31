@@ -23,6 +23,7 @@ pytest.importorskip("shinychat", reason="commons[shiny] is not installed")
 
 from shiny import reactive
 
+from commons._connect import ConnectClient
 from commons._connect_share import SHARE_ERROR_MESSAGES
 from commons._ui._share import (
     SHINYCHAT_TOOLBAR_SELECTOR,
@@ -391,6 +392,136 @@ async def test_an_access_change_that_fails_late_leaves_the_next_dialog_alone(
     await session.close()
 
 
+@pytest.mark.parametrize("ending", ["done", "abandoned", "session"])
+async def test_the_viewers_connect_client_closes_when_the_share_ends(
+    monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    connect, s, session = await open_session(monkeypatch)
+    visitors = _record_visitors(monkeypatch)
+    await open_output_share(session, s)
+    # The dialog's later calls need the client.
+    assert [visitor._http.is_closed for visitor in visitors] == [False]
+
+    if ending == "done":
+        await session.set_inputs(chat_share_copy=1, chat_share_done=1)
+    elif ending == "abandoned":
+        await session.set_inputs(chat_share_done=1)
+        assert "copy1" not in connect.content
+    else:
+        await session.close()
+
+    assert [visitor._http.is_closed for visitor in visitors] == [True]
+    if ending != "session":
+        await session.close()
+
+
+async def test_the_viewers_connect_client_outlasts_a_dialog_closed_mid_publish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kept copy finishes publishing after its dialog closes, then lets go."""
+    connect, s, session = await open_session(monkeypatch)
+    visitors = _record_visitors(monkeypatch)
+    connect.unknown_polls = 1_000_000
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    await _until(lambda: "POST content/copy1/deploy" in connect.requests)
+    _send(session, chat_share_copy=1)
+    _send(session, chat_share_done=1)
+    await _until(lambda: session.conn._queue.empty())
+    await _tick()
+    assert [visitor._http.is_closed for visitor in visitors] == [False]
+    connect.unknown_polls = 0
+    await session.settle()
+
+    receipt = s.receipt()
+    assert receipt is not None
+    assert "fingerprint" in receipt
+    assert [visitor._http.is_closed for visitor in visitors] == [True]
+    await session.close()
+
+
+@pytest.mark.parametrize("second", ["busy", "streaming", "gone"])
+async def test_a_share_whose_dialog_was_replaced_still_ends(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, second: str
+) -> None:
+    """A message about a second share replaces the dialog of the first.
+
+    Nothing can close that dialog any more, so its share ends with its
+    publish, and a failure is reported as a notification.
+    """
+    connect, s, session = await open_session(monkeypatch)
+    visitors = _record_visitors(monkeypatch)
+    connect.unknown_polls = 1_000_000
+
+    _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
+    await _until(lambda: "POST content/copy1/deploy" in connect.requests)
+    if second == "streaming":
+        s.chat.latest_message_stream.state = "running"
+    id = s.output_id if second == "busy" else "0123456789abcdef"
+    _send(session, chat_share_output={"id": id, "nonce": 2})
+    await _until(lambda: len(session.modals) == 2)
+    connect.task_code = 1
+    connect.unknown_polls = 0
+    with caplog.at_level(logging.WARNING):
+        await session.settle()
+
+    assert [visitor._http.is_closed for visitor in visitors] == [True]
+    assert any(SHARE_ERROR_MESSAGES["deploy"] in html for html in _notified(session))
+    await session.close()
+
+
+async def test_the_viewers_connect_client_outlasts_calls_nothing_waits_for(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A search replaced by the next keystroke, and a person still being read
+    after another's read failed, use the client until they finish.
+    """
+    from commons._ui import _share
+
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
+    await open_output_share(session, s)
+    await session.set_inputs(chat_share_copy=1, chat_share_done=1)
+    connect.permissions["copy1"] = [
+        {"id": f"p-{guid}", "principal_guid": guid, "principal_type": "user"}
+        for guid in ("gone", "olive")
+    ]
+    visitors = _record_visitors(monkeypatch)
+    release = threading.Event()
+    waiting: list[str] = []
+    principal, search_principals = _share.principal, _share.search_principals
+
+    def slow_principal(client: Any, kind: str, guid: str) -> Any:
+        if guid == "gone":
+            raise RuntimeError("unreadable")
+        waiting.append("person")
+        assert release.wait(timeout=30)
+        return principal(client, kind, guid)
+
+    def slow_search(client: Any, query: str) -> Any:
+        waiting.append("search")
+        assert release.wait(timeout=30)
+        return search_principals(client, query)
+
+    monkeypatch.setattr(_share, "principal", slow_principal)
+    monkeypatch.setattr(_share, "search_principals", slow_search)
+    with caplog.at_level(logging.WARNING):
+        _send(session, chat_share_output={"id": s.output_id, "nonce": 2})
+        await _until(lambda: "person" in waiting and visitors != [])
+        _send(session, chat_share_search="olive")
+        await _until(lambda: "search" in waiting)
+        _send(session, chat_share_search="o")
+        _send(session, chat_share_done=2)
+        await _until(lambda: session.conn._queue.empty())
+        for _ in range(30):
+            await _tick()
+        assert [visitor._http.is_closed for visitor in visitors] == [False]
+        release.set()
+        await session.settle()
+
+    assert [visitor._http.is_closed for visitor in visitors] == [True]
+    await session.close()
+
+
 async def test_a_person_removed_from_the_copy_loses_their_grant(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -706,12 +837,7 @@ async def test_a_deploy_that_fails_after_the_dialog_closes_notifies_the_viewer(
     with caplog.at_level(logging.WARNING):
         await session.settle()
 
-    shown = [
-        n["message"]["html"]
-        for n in session.messages("notification")
-        if n.get("type") == "show"
-    ]
-    assert any(SHARE_ERROR_MESSAGES["deploy"] in html for html in shown)
+    assert any(SHARE_ERROR_MESSAGES["deploy"] in html for html in _notified(session))
     await session.close()
 
 
@@ -741,6 +867,31 @@ def _delay_share_open(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
 
     monkeypatch.setattr(_share, "share_open", delayed)
     return release
+
+
+def _notified(session: ShareSession) -> list[str]:
+    """The HTML of each notification shown, in order."""
+    return [
+        n["message"]["html"]
+        for n in session.messages("notification")
+        if n.get("type") == "show"
+    ]
+
+
+def _record_visitors(monkeypatch: pytest.MonkeyPatch) -> list[ConnectClient]:
+    """The client each share opens to act as the viewer, in order."""
+    from commons._ui import _share
+
+    visitors: list[ConnectClient] = []
+    share_open = _share.share_open
+
+    def recorded(*args: Any) -> Any:
+        opened = share_open(*args)
+        visitors.append(opened.visitor)
+        return opened
+
+    monkeypatch.setattr(_share, "share_open", recorded)
+    return visitors
 
 
 async def _tick() -> None:

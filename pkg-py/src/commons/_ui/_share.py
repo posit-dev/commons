@@ -211,6 +211,8 @@ class _Share:
     # Access changes run one at a time, so one made quickly after another
     # sees the grants the first made.
     access_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The tasks that can still call Connect as the viewer.
+    tasks: set[asyncio.Task[Any]] = field(default_factory=set)
 
 
 class ShareReceipts:
@@ -338,15 +340,44 @@ class _ShareDialog:
         }
         self._outputs()
         self._observers()
+        session.on_ended(self.leave)
         self.spawn(self.setup())
 
     # -- plumbing --------------------------------------------------------
 
-    def spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+    def spawn(
+        self, coro: Coroutine[Any, Any, Any], share: _Share | None = None
+    ) -> asyncio.Task[Any]:
+        """Run ``coro``, keeping ``share``'s client open until it is done."""
         task = self.loop.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        if share is not None:
+
+            def done(task: asyncio.Task[Any]) -> None:
+                share.tasks.discard(task)
+                self.settle(share)
+
+            share.tasks.add(task)
+            task.add_done_callback(done)
         return task
+
+    def settle(self, share: _Share) -> None:
+        """Close a share's client once neither the dialog nor a task needs it."""
+        if self.current is share or share.tasks or share.visitor is None:
+            return
+        share.visitor.close()
+
+    def leave(self) -> None:
+        """Take the open dialog's share out of it."""
+        share, self.current = self.current, None
+        if share is not None:
+            self.settle(share)
+
+    def explain(self, heading: str, message: str) -> None:
+        """Show a message, which replaces any open dialog."""
+        self.leave()
+        share_modal(heading, message, self.session)
 
     @contextlib.asynccontextmanager
     async def locked(self) -> AsyncIterator[None]:
@@ -371,13 +402,11 @@ class _ShareDialog:
         if not isinstance(err, ShareError):
             logger.warning("%s on Posit Connect failed.", what, exc_info=err)
         message = share_error_message(err)
-        if share.closed:
+        if self.current is not share:
             ui.notification_show(message, type="error", session=self.session)
-        elif share.content is None and self.current is share:
+        elif share.content is None:
             # Without a link, nothing else in the dialog can work.
-            share.closed = True
-            self.current = None
-            share_modal(share.target.heading, message, self.session)
+            self.explain(share.target.heading, message)
         else:
             self.show(share, status={"text": message, "error": True})
 
@@ -478,9 +507,7 @@ class _ShareDialog:
                 share_fallback_title(self.app.get("title"), target.noun or target.kind)
             )
         if self.busy is not None:
-            share_modal(
-                target.heading, "A copy is still being published.", self.session
-            )
+            self.explain(target.heading, "A copy is still being published.")
             return
         target.conversation = self.receipts.conversation_id()
         receipt = self.receipts.get(target.key)
@@ -492,6 +519,7 @@ class _ShareDialog:
             access=access,
             applied=access,
         )
+        self.leave()
         self.current = share
         self.busy = share
         self.show(
@@ -512,7 +540,7 @@ class _ShareDialog:
             ),
             session=self.session,
         )
-        self.spawn(self.publish(share))
+        self.spawn(self.publish(share), share)
 
     async def publish(self, share: _Share) -> None:
         """Open the share's copy, making one if there isn't one yet.
@@ -575,9 +603,9 @@ class _ShareDialog:
             loading=not opened.created,
             access=share.access,
         )
-        share.audience = self.spawn(self.app_audience(share))
+        share.audience = self.spawn(self.app_audience(share), share)
         if not opened.created:
-            self.spawn(self.load_people(share))
+            self.spawn(self.load_people(share), share)
         if share.pending_access is not None:
             self.set_access(share, share.pending_access)
         if opened.created:
@@ -635,7 +663,7 @@ class _ShareDialog:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(delete_content, visitor, content["guid"])
 
-        self.spawn(delete())
+        self.spawn(delete(), share)
 
     async def app_audience(self, share: _Share) -> list[dict[str, Any]] | None:
         """Everyone who can open the app, or None when everyone can.
@@ -684,7 +712,7 @@ class _ShareDialog:
             items = await asyncio.to_thread(permissions, visitor, content["guid"])
             explicit = [p for p in items if p["principal_guid"] not in skip]
             people = await asyncio.gather(
-                *(asyncio.to_thread(person, p) for p in explicit)
+                *(self.spawn(asyncio.to_thread(person, p), share) for p in explicit)
             )
             async with self.locked():
                 share.people = list(people)
@@ -702,7 +730,7 @@ class _ShareDialog:
             return
         share.pending_access = None
         share.access = access
-        self.spawn(self.apply_access_in_turn(share, access))
+        self.spawn(self.apply_access_in_turn(share, access), share)
 
     async def apply_access_in_turn(self, share: _Share, access: str) -> None:
         async with share.access_lock:
@@ -767,8 +795,14 @@ class _ShareDialog:
             # A new keystroke cancels this search, which mustn't cancel the
             # audience every search reads.
             audience = await asyncio.shield(share.audience)
+            if self.current is not share:
+                return
             if audience is None:
-                people = await asyncio.to_thread(search_principals, visitor, query)
+                # Its thread runs on when a keystroke cancels this search.
+                found = self.spawn(
+                    asyncio.to_thread(search_principals, visitor, query), share
+                )
+                people = await asyncio.shield(found)
                 scoped = False
             else:
                 people = share_filter_people(audience, query)
@@ -820,7 +854,7 @@ class _ShareDialog:
                 async with self.locked():
                     self.fail(share, err, "Adding a person")
 
-        self.spawn(granted())
+        self.spawn(granted(), share)
 
     def remove(self, guid: str) -> None:
         share = self.current
@@ -844,7 +878,7 @@ class _ShareDialog:
                 async with self.locked():
                     self.fail(share, err, "Removing a person")
 
-        self.spawn(revoked())
+        self.spawn(revoked(), share)
 
     # -- inputs ----------------------------------------------------------
 
@@ -867,12 +901,11 @@ class _ShareDialog:
         target = share_output_target(self.client, output_id)
         # A tool's result joins the turns only once the answer finishes.
         if target is None and self.streaming():
-            share_modal("Share", "Wait for the answer to finish.", self.session)
+            self.explain("Share", "Wait for the answer to finish.")
         elif target is None:
-            share_modal(
+            self.explain(
                 "Share",
                 "This is no longer in the conversation, so it can't be shared.",
-                self.session,
             )
         else:
             self.offer(target)
@@ -890,7 +923,7 @@ class _ShareDialog:
         def update(value: Any) -> None:
             share = self.current
             if share is not None and share.content is not None and self.busy is None:
-                self.spawn(self.deploy(share))
+                self.spawn(self.deploy(share), share)
 
         def search(value: Any) -> None:
             if self.search_task is not None:
@@ -923,9 +956,10 @@ class _ShareDialog:
             if share is None:
                 return
             share.closed = True
-            self.current = None
+            # Deleting the copy needs the client, so it starts before leaving.
             if share.created and not share.touched and share.content is not None:
                 self.abandon(share)
+            self.leave()
 
         self._on(ids.update, update)
         self._on(ids.search, search, ignore_none=False)
