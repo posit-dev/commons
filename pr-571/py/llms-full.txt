@@ -670,7 +670,7 @@ the answers reference are served. In a deployed app, build the agent
 inside the server function and pass it here, so each session gets its
 own agent state.
 
-Documents the agent writes open in the chat's drawer, which
+Documents written by the agent open in the chat's drawer, which
 `shinychat.page_chat()` and `shinychat.chat_ui()` include by default. A
 page with `drawer=False` does not show them, though the agent still writes
 them. They read best in a wider drawer than the default, such as
@@ -1076,7 +1076,7 @@ app = commons.ui.app(agent)
 import shinychat
 from shiny import App
 
-# Documents the agent writes open in the chat's drawer. You can explicitly
+# Documents written by the agent open in the chat's drawer. You can explicitly
 # control the drawer's width and whether it starts open, if desired:
 app_ui = shinychat.page_chat(
     "Biodiversity",
@@ -1251,7 +1251,7 @@ While both Python and R packages are first-class implementations of `commons`, t
 
 | R-only feature | What a Python agent does instead |
 |---|---|
-| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup the model wrote |
+| A restored conversation shows citations as asides and documents as links | Shows the citation and document markup written by the model |
 | Sharing a conversation to Posit Connect | No equivalent yet ([#517](https://github.com/posit-dev/commons/issues/517)); documents, plots, and tables can be shared |
 
 This page will shrink (and eventually disappear) as the Python package matures.
