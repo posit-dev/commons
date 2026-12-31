@@ -182,7 +182,8 @@ class ShareTarget:
     key: str
     heading: str
     title: str | None
-    id: str | None = None
+    # The document itself: another conversation can have one with its id.
+    artifact: Any = None
     html: str | None = None
     code: str | None = None
     noun: str | None = None
@@ -973,7 +974,7 @@ def share_insert_ui(session: Session, ids: ShareIds) -> None:
 def share_document_target(artifact: Any) -> ShareTarget:
     return ShareTarget(
         kind="document",
-        id=artifact.id,
+        artifact=artifact,
         key=f"document:{artifact.id}",
         heading="Share this document",
         title=share_title(artifact.title),
@@ -1021,11 +1022,7 @@ def share_filter_people(
 def share_fingerprint(client: Any, target: ShareTarget) -> str:
     """What a copy shows, to tell whether it changed since it was published."""
     if target.kind == "document":
-        store = getattr(client, "_artifacts", None)
-        artifact = store.get(target.id) if store is not None else None
-        shown: Any = (
-            [artifact.title, artifact.html] if artifact is not None else [None, None]
-        )
+        shown: Any = [target.artifact.title, target.artifact.html]
     else:
         shown = [target.title, target.html, target.code]
     text = json.dumps(shown, sort_keys=True, ensure_ascii=False)
@@ -1045,10 +1042,7 @@ def share_archive(client: Any, target: ShareTarget, app: Mapping[str, Any]) -> b
     with tempfile.TemporaryDirectory(prefix="commons-share-") as name:
         directory = Path(name)
         if target.kind == "document":
-            store = getattr(client, "_artifacts", None)
-            artifact = store.get(target.id) if store is not None else None
-            if artifact is None:
-                raise ValueError(f"The document {target.id} is gone.")
+            artifact = target.artifact
             write_document_bundle(directory, artifact.title, artifact.html, app)
         else:
             write_output_bundle(

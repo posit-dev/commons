@@ -751,6 +751,34 @@ async def test_a_document_is_shared_and_offers_an_update_once_it_changes(
     await session.close()
 
 
+async def test_a_document_share_publishes_the_document_it_was_opened_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Switching conversations while the copy opens doesn't change what it shows.
+
+    Document ids repeat between conversations, so reading the document by id
+    then would show the other conversation's to the people this copy is for.
+    """
+    connect, s, session = await open_session(monkeypatch)
+    write_notes(s, "EMEA leads.")
+    release = _delay_share_open(monkeypatch)
+
+    _send(session, chat_artifact_share={"artifact": "notes", "nonce": 1})
+    await _until(lambda: session.modals != [])
+    store = s.agent._artifacts
+    assert store is not None
+    store.reset()
+    s.chat.history.conversation.set("another")
+    write_notes(s, "Layoffs planned.")
+    release.set()
+    await session.settle()
+
+    page = _unpacked(connect.bundles[-1])
+    assert b"EMEA leads." in page
+    assert b"Layoffs planned." not in page
+    await session.close()
+
+
 async def test_a_document_still_being_written_isnt_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
