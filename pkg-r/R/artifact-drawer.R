@@ -20,6 +20,8 @@ artifact_drawer_server <- function(
 
   drawer <- new.env(parent = emptyenv())
   drawer$mounted <- FALSE
+  # The id of the document on view, whose title the drawer has.
+  drawer$on_view <- NULL
 
   send <- function(event) {
     session$sendCustomMessage(
@@ -41,12 +43,21 @@ artifact_drawer_server <- function(
     }
   }
 
-  store$listener <- function(event) {
+  deliver <- function(event) {
     switch(
       event$type,
       open = ,
-      version = show(event$title),
+      version = ,
+      select = {
+        drawer$on_view <- event$id
+        show(event$title)
+      },
+      # An update leaves a drawer the user has closed as it is.
+      refresh = if (identical(event$id, drawer$on_view)) {
+        shinychat::chat_drawer_update(id, title = event$title, session = session)
+      },
       reset = {
+        drawer$on_view <- NULL
         if (drawer$mounted) {
           shinychat::chat_drawer_hide(id, session = session)
         }
@@ -54,14 +65,17 @@ artifact_drawer_server <- function(
     )
     send(event)
   }
+  store$listener <- deliver
 
   shiny::observeEvent(session$input[[open_input]], {
     artifact <- artifact_get(store, session$input[[open_input]]$artifact)
     if (is.null(artifact)) {
       return()
     }
-    show(artifact$title)
-    send(artifact_select_event(artifact))
+    deliver(artifact_select_event(
+      artifact,
+      artifact_streaming_run(store, artifact$id)
+    ))
   })
   invisible(NULL)
 }
@@ -91,18 +105,44 @@ artifact_view_ui <- function(view, share_input = NULL) {
   )
 }
 
-# Empty strings rather than NULLs, which would arrive as truthy empty objects.
-artifact_select_event <- function(artifact) {
+# Everything the view needs to show a document from scratch. `streaming` is the
+# run of a rewrite on view, if there is one. Empty strings rather than NULLs,
+# which would arrive as truthy empty objects.
+artifact_select_event <- function(artifact, streaming = NULL) {
+  title <- artifact$title
+  status <- artifact$status
+  error <- artifact_failure(artifact)
+  html <- artifact$html
+  if (!is.null(streaming)) {
+    title <- artifact_run_title(streaming)
+    error <- streaming$front_error
+    status <- if (is.null(error)) "writing" else "failed"
+    html <- streaming$sent
+  } else if (
+    !identical(status, "ready") &&
+      !is.null(artifact$run) &&
+      !artifact$run$cancelled
+  ) {
+    # A run sends only the pieces that change, so the view needs the others.
+    html <- artifact$run$sent
+  }
+  c(
+    list(type = "select", id = artifact$id, title = title),
+    artifact_view_pieces(html),
+    list(
+      status = status,
+      error = error %||% "",
+      thumbnail = artifact$thumbnail %||% ""
+    )
+  )
+}
+
+# Every piece of a document, as the view's events send them.
+artifact_view_pieces <- function(html) {
   list(
-    type = "select",
-    id = artifact$id,
-    title = artifact$title,
-    pieces = lapply(seq_along(artifact$html), function(i) {
-      list(index = i - 1L, html = artifact$html[[i]])
+    pieces = lapply(seq_along(html), function(i) {
+      list(index = i - 1L, html = html[[i]])
     }),
-    count = length(artifact$html),
-    status = artifact$status,
-    error = artifact_failure(artifact) %||% "",
-    thumbnail = artifact$thumbnail %||% ""
+    count = length(html)
   )
 }

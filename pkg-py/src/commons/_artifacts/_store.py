@@ -516,8 +516,9 @@ class ArtifactStore:
         A streamed version's run has been going since its frontmatter
         arrived; an edited one gets a new run, which reuses the last
         version's outputs when none of its code changed. With ``select``
-        false, the view keeps the document it shows. Returns the reason a
-        version was refused, when it was.
+        false, which renders a restored version again, the view keeps the
+        document it shows, and the document keeps why an edit to it was
+        refused. Returns the reason a version was refused, when it was.
         """
         try:
             doc = parse_artifact_document(source)
@@ -538,7 +539,8 @@ class ArtifactStore:
             artifact.versions.append(Version(source, path))
             artifact.status = "running"
             artifact.write_error = ""
-            artifact.notice = ""
+            if select:
+                artifact.notice = ""
             retaken = False
             if run is None:
                 run = self._rerun(artifact, doc.body)

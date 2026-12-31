@@ -156,6 +156,13 @@ artifact_get <- function(store, id) {
   if (is.null(artifact) || length(artifact$versions) == 0) NULL else artifact
 }
 
+# The run of a rewrite of `id` that is streaming and on view. An edit made
+# meanwhile takes the view from it.
+artifact_streaming_run <- function(store, id) {
+  run <- store$streams[[id]]
+  if (!is.null(run) && artifact_run_shown(run)) run
+}
+
 # Resolves once every document has rendered its latest version, rendering
 # restored ones that were never opened.
 artifact_store_rendered <- function(store) {
@@ -171,12 +178,12 @@ artifact_store_rendered <- function(store) {
   promises::promise_all(.list = drop_nulls(rendered))
 }
 
-artifact_materialize <- function(store, id) {
+artifact_materialize <- function(store, id, select = TRUE) {
   artifact <- artifact_ensure(store, id)
   n <- length(artifact$versions)
   latest <- artifact$versions[[n]]$source
   artifact$versions <- artifact$versions[-n]
-  artifact_commit(store, id, artifact$title, latest)
+  artifact_commit(store, id, artifact$title, latest, select = select)
   invisible(artifact)
 }
 
@@ -357,8 +364,55 @@ artifact_ensure <- function(store, id) {
   artifact
 }
 
-# Returns a restored document to `pending` when its rewrite was dropped. The
-# rewrite's tag took it out, and the restored version has still to render.
+# Shows the version a rewrite replaced when the rewrite makes no version, then
+# says why: `refusal` is the reason its document was refused, and `dropped` the
+# scanner's event for one that never finished. A first document keeps its
+# pieces on view, since they are all there is of it. Nothing is sent when an
+# edit has taken the view since the rewrite started.
+artifact_give_back_view <- function(store, run, refusal = NULL, dropped = NULL) {
+  artifact <- run$artifact
+  if (!identical(artifact$run, run)) {
+    return(invisible())
+  }
+  artifact$run <- run$previous
+  if (length(artifact$versions)) {
+    if (!is.na(artifact_latest_dir(artifact))) {
+      artifact_notify_refresh(store, artifact)
+    } else if (!is.null(store$listener)) {
+      artifact_materialize(store, artifact$id, select = FALSE)
+    }
+  }
+  # A refresh replaces the view's notice, so the reason follows it.
+  if (!is.null(refusal)) {
+    artifact_refuse(store, artifact$id, refusal)
+  }
+  if (!is.null(dropped)) {
+    artifact_notify(store, dropped)
+  }
+  invisible()
+}
+
+# Redraws a document in the view without changing which one is shown.
+artifact_notify_refresh <- function(store, artifact) {
+  event <- artifact_select_event(artifact)
+  event$type <- "refresh"
+  artifact_notify(store, event)
+}
+
+# Says why a rewrite or an edit was refused. The document keeps the reason
+# until its next version.
+artifact_refuse <- function(store, id, reason) {
+  artifact <- store$artifacts[[id]]
+  if (!is.null(artifact)) {
+    artifact$notice <- reason
+    reason <- artifact_failure(artifact)
+  }
+  artifact_notify(store, list(type = "rejected", id = id, error = reason))
+}
+
+# Returns a restored document to `pending` when its rewrite was dropped with no
+# view to show it in. The rewrite's tag took it out, and the restored version
+# has still to render.
 artifact_shelve <- function(store, id) {
   artifact <- store$artifacts[[id]]
   if (length(artifact$versions) == 0 || !is.na(artifact_latest_dir(artifact))) {
@@ -384,12 +438,16 @@ artifact_scan_handler <- function(store) {
       event$type,
       open = {
         artifact <- artifact_ensure(store, event$id)
+        reopened <- artifact_streaming_run(store, event$id)
+        previous <- if (is.null(reopened)) artifact$run else reopened$previous
         if (!is.null(store$streams[[event$id]])) {
           artifact_run_cancel(store$streams[[event$id]])
         }
-        assign(event$id, new_artifact_run(store, artifact), envir = store$streams)
-        store$streams[[event$id]]$source <- ""
-        store$streams[[event$id]]$title <- event$title
+        run <- new_artifact_run(store, artifact)
+        run$previous <- previous
+        run$source <- ""
+        run$title <- event$title
+        assign(event$id, run, envir = store$streams)
         artifact_notify(store, event)
       },
       delta = {
@@ -409,6 +467,7 @@ artifact_scan_handler <- function(store) {
           run = run
         )
         if (!is.null(committed$error)) {
+          artifact_give_back_view(store, run, refusal = committed$error)
           artifact_shelve(store, event$id)
           artifact_remind(
             store,
@@ -416,6 +475,8 @@ artifact_scan_handler <- function(store) {
           )
           return("")
         }
+        # A kept link would keep every earlier version's outputs in memory.
+        run$previous <- NULL
         settled <- promises::then(committed$rendered, function(result) {
           if (run$cancelled || !identical(store$artifacts[[event$id]], run$artifact)) {
             return(NULL)
@@ -436,12 +497,15 @@ artifact_scan_handler <- function(store) {
         artifact_link_html(store, event$id)
       },
       error = {
-        if (!is.null(event$id) && !is.null(store$streams[[event$id]])) {
-          artifact_run_cancel(store$streams[[event$id]])
+        run <- if (!is.null(event$id)) store$streams[[event$id]]
+        if (is.null(run)) {
+          artifact_notify(store, event)
+        } else {
+          artifact_run_cancel(run)
           rm(list = event$id, envir = store$streams)
+          artifact_give_back_view(store, run, dropped = event)
           artifact_shelve(store, event$id)
         }
-        artifact_notify(store, event)
         artifact_remind(store, artifact_scan_reminder(event))
       }
     )
@@ -489,21 +553,21 @@ artifact_errors_reminder <- function(id, version, errors) {
 
 # Validates and saves a version, then finishes running it: a streamed
 # version's run has been going since its frontmatter arrived, and an edited
-# one gets a new run that reuses outputs when its code is unchanged.
-artifact_commit <- function(store, id, title, source, run = NULL) {
+# one gets a new run that reuses outputs when its code is unchanged. With
+# `select = FALSE`, which renders a restored version again, the view keeps the
+# document it shows, and the document keeps why an edit to it was refused.
+artifact_commit <- function(store, id, title, source, run = NULL, select = TRUE) {
   doc <- tryCatch(
     parse_artifact_document(source),
     commons_artifact_invalid = function(cnd) cnd
   )
   if (inherits(doc, "condition")) {
-    if (!is.null(run)) {
+    # A refused rewrite's reason follows the version it gives the view back to.
+    if (is.null(run)) {
+      artifact_refuse(store, id, conditionMessage(doc))
+    } else {
       artifact_run_cancel(run)
     }
-    artifact_notify(store, list(
-      type = "rejected",
-      id = id,
-      error = conditionMessage(doc)
-    ))
     return(list(error = conditionMessage(doc)))
   }
 
@@ -514,12 +578,27 @@ artifact_commit <- function(store, id, title, source, run = NULL) {
   dir <- file.path(store$root, id, paste0("v", version))
   artifact$versions[[version]] <- list(source = source, dir = dir)
   artifact$status <- "running"
-  artifact_notify(store, list(
-    type = "version",
-    id = id,
-    title = artifact$title,
-    version = version
-  ))
+  artifact$write_error <- NULL
+  if (select) {
+    artifact$notice <- NULL
+    artifact_notify(store, list(
+      type = "version",
+      id = id,
+      title = artifact$title,
+      version = version
+    ))
+  } else {
+    artifact_notify_refresh(store, artifact)
+  }
+  # An edit made while the document streamed took the view, and the run sent
+  # nothing since.
+  if (!is.null(run) && !identical(artifact$run, run)) {
+    artifact$run <- run
+    artifact_notify(store, c(
+      list(type = "pieces", id = id),
+      artifact_view_pieces(run$sent)
+    ))
+  }
 
   rendered <- tryCatch(
     {
@@ -582,13 +661,14 @@ artifact_settle <- function(store, artifact, version, doc, run, result) {
       src = artifact$thumbnail %||% ""
     ))
   }
-  dir <- artifact$versions[[version]]$dir
-  write_artifact_dir(dir, doc)
-  writeLines(
-    artifact_document_html(artifact$title, result$html),
-    file.path(dir, "report.html"),
-    useBytes = TRUE
+  result$write_error <- artifact_write_version(
+    artifact$versions[[version]]$dir,
+    doc,
+    artifact_document_html(artifact$title, result$html)
   )
+  if (latest) {
+    artifact$write_error <- result$write_error
+  }
   if (shown) {
     artifact_notify(store, list(
       type = "status",
@@ -600,11 +680,40 @@ artifact_settle <- function(store, artifact, version, doc, run, result) {
   result
 }
 
-# Why a document shows nothing, when it failed before any of it rendered.
+# Writes a version's files. Returns why they could not be written, or NULL.
+artifact_write_version <- function(dir, doc, html) {
+  reason <- NULL
+  tryCatch(
+    withCallingHandlers(
+      {
+        write_artifact_dir(dir, doc)
+        writeLines(html, file.path(dir, "report.html"), useBytes = TRUE)
+        NULL
+      },
+      # A file that won't open names itself and why in a warning. The error
+      # that follows says only that it didn't open.
+      warning = function(cnd) {
+        reason <<- conditionMessage(cnd)
+        rlang::cnd_muffle(cnd)
+      }
+    ),
+    error = function(err) reason %||% conditionMessage(err)
+  )
+}
+
+# What the view's notice says about a document: why it shows nothing, when it
+# failed before any of it rendered, or why it is not on disk, and why a later
+# rewrite or edit was refused.
 artifact_failure <- function(artifact) {
-  if (length(artifact$errors) && !length(artifact$html)) {
-    artifact$errors[[1]]
-  }
+  reasons <- c(
+    if (length(artifact$errors) && !length(artifact$html)) {
+      artifact$errors[[1]]
+    } else if (!is.null(artifact$write_error)) {
+      paste("This version could not be saved to disk:", artifact$write_error)
+    },
+    artifact$notice
+  )
+  if (length(reasons)) paste(reasons, collapse = " ")
 }
 
 artifact_edit <- function(
@@ -661,6 +770,14 @@ artifact_edit_result <- function(store, artifact, version, result) {
     ))
   }
   value <- sprintf("Saved version %d of `%s`.", version, artifact$id)
+  if (!is.null(result$write_error)) {
+    value <- paste0(
+      value,
+      " Its files could not be written, so the user can open it here but not",
+      " from disk: ",
+      result$write_error
+    )
+  }
   if (length(result$errors)) {
     value <- paste0(
       value,
@@ -1009,19 +1126,29 @@ save_turn_artifacts <- function(store, turns) {
     }
     result <- wait_for_promise(item$rendered)
     path <- file.path(
-      artifact_latest_dir(artifact_get(store, item$id)),
+      artifact_get(store, item$id)$versions[[item$version]]$dir,
       "report.html"
     )
+    written <- is.null(result$write_error)
+    if (!written) {
+      cli::cli_warn(
+        "Document {.val {item$id}} could not be written: {result$write_error}"
+      )
+    }
     if (length(result$errors)) {
       artifact_remind(
         store,
         artifact_errors_reminder(item$id, item$version, result$errors)
       )
       cli::cli_warn(c(
-        "Document {.val {item$id}} ran with errors; see {.file {path}}.",
+        if (written) {
+          "Document {.val {item$id}} ran with errors; see {.file {path}}."
+        } else {
+          "Document {.val {item$id}} ran with errors."
+        },
         rlang::set_names(gsub("([{}])", "\\1\\1", result$errors), "x")
       ))
-    } else {
+    } else if (written) {
       cli::cli_inform("Knitted {.val {item$id}} to {.file {path}}.")
     }
   }

@@ -35,6 +35,12 @@
     a.pieces.length = msg.count;
   };
 
+  // A version already saved or rendering keeps its status when a rewrite or an
+  // edit of it is not saved.
+  const notSaved = (a) => {
+    if (a.status === "writing") a.status = "failed";
+  };
+
   const apply = (msg) => {
     const state = stateFor(msg.view);
     if (msg.type === "reset") {
@@ -63,10 +69,12 @@
         break;
       case "rejected":
         // A refused edit saves no version, so an earlier dropped rewrite still counts.
-        Object.assign(a, { status: "failed", notice: msg.error });
+        a.notice = msg.error;
+        notSaved(a);
         break;
       case "error":
-        Object.assign(a, { status: "failed", dropped: scanErrors[msg.reason] });
+        a.dropped = scanErrors[msg.reason];
+        notSaved(a);
         break;
       case "select":
       case "refresh":
