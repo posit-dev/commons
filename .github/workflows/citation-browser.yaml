@@ -45,4 +45,9 @@ jobs:
       - name: Locate Chrome
         run: Rscript -e 'stopifnot(nzchar(chromote::find_chrome()))'
       - name: Run citation browser tests
-        run: Rscript -e 'devtools::test(filter = "citation-browser", stop_on_failure = TRUE)'
+        shell: Rscript {0}
+        run: |
+          results <- devtools::test(filter = "citation-browser", stop_on_failure = TRUE)
+          if (any(as.data.frame(results)$skipped)) {
+            stop("Every browser test must run in this job, but some were skipped.")
+          }
