@@ -351,6 +351,46 @@ async def test_a_failed_access_change_is_rolled_back(
     await session.close()
 
 
+async def test_an_access_change_that_fails_late_leaves_the_next_dialog_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed change isn't undone in a dialog opened for another copy since.
+
+    The browser sends a changed selector back as the viewer's choice, so
+    undoing it there would open that copy to everyone who can use the app.
+    """
+    from commons._ui import _share
+
+    connect, s, session = await open_session(monkeypatch, app_access="logged_in")
+    write_notes(s, "EMEA leads.")
+    await open_output_share(session, s)
+    await session.set_inputs(chat_share_access="app")
+    assert connect.content["copy1"]["access_type"] == "logged_in"
+
+    release = threading.Event()
+    set_access = _share.set_access
+
+    def delayed(*args: Any) -> Any:
+        assert release.wait(timeout=30)
+        return set_access(*args)
+
+    monkeypatch.setattr(_share, "set_access", delayed)
+    connect.fail["PATCH content/copy1"] = 500
+    _send(session, chat_share_access="restricted")
+    _send(session, chat_share_done=1)
+    earlier = len(session.input_messages("chat_share_access"))
+    _send(session, chat_artifact_share={"artifact": "notes", "nonce": 1})
+    await _until(lambda: "copy2" in connect.content)
+    release.set()
+    await session.settle()
+
+    messages = session.input_messages("chat_share_access")[earlier:]
+    selected = [message["value"] for message in messages]
+    assert ["restricted"] in selected
+    assert ["app"] not in selected
+    await session.close()
+
+
 async def test_a_person_removed_from_the_copy_loses_their_grant(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

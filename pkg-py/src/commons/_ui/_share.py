@@ -736,9 +736,14 @@ class _ShareDialog:
                 if share.access == access:
                     share.access = share.applied
                     self.show(share, access=share.applied)
-                    ui.update_select(
-                        self.ids.access, selected=share.applied, session=self.session
-                    )
+                    # The browser sends the selector's new value back as the
+                    # viewer's choice for whichever share is open.
+                    if self.current is share:
+                        ui.update_select(
+                            self.ids.access,
+                            selected=share.applied,
+                            session=self.session,
+                        )
                 self.fail(share, err, "Changing who can see the copy")
 
     # -- people ----------------------------------------------------------
