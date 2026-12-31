@@ -422,11 +422,15 @@ test_that("a streamed document opens in the drawer and reopens from its chip", {
   expect_true(app$get_js(
     "window.commonsPieces.some((html) => html.includes('commons-code'))"
   ))
-  # The title streams in after the document's first pieces.
+  # The title streams in after the document's first pieces. If it never
+  # completes, the assertion reports what it is.
   link_text <- "document.querySelector('commons-artifact-link').textContent"
-  app$wait_for_js(
-    paste0(link_text, " === 'Orders by region'"),
-    timeout = 30 * 1000
+  try(
+    app$wait_for_js(
+      paste0(link_text, " === 'Orders by region'"),
+      timeout = 30 * 1000
+    ),
+    silent = TRUE
   )
   expect_identical(app$get_js(link_text), "Orders by region")
   chip_image <- paste0(
