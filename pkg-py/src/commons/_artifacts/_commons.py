@@ -27,6 +27,7 @@ from typing import Any
 
 from .._execution._protocol import STREAM_LIMIT, _deduplicated_columns, encode_value
 from .._measure_results import _is_instance
+from .._tools import _parse_json_arguments
 from ._html import _is_table
 
 __all__ = [
@@ -155,6 +156,10 @@ def resolve_artifact_input(commons: Any, method: Any, arguments: Any) -> Any:
         raise ValueError(f"Documents can call {names} only.")
     if not isinstance(arguments, dict) or not _is_plain_value(arguments):
         raise ValueError("Arguments must be strings, numbers, or lists of them.")
+    if "arguments" in arguments:
+        # The matching tools take these as JSON text, so a document may too.
+        parsed = _parse_json_arguments(arguments["arguments"])
+        arguments = {**arguments, "arguments": parsed}
     # Runs on a worker thread, and the data sources' connections are not safe
     # to share across threads, so documents' calls on one commons take turns.
     with _resolve_lock(commons):

@@ -1,0 +1,17 @@
+{
+  "description": "Which title heads a document. `reply` is a document's tag and body without its close tag, so the heading is checked while the document streams and again once it is saved. A title in the frontmatter wins over the tag's, and the id never heads a document.",
+  "cases": [
+    {
+      "name": "the tag's title",
+      "id": "sales",
+      "reply": "<artifact id=\"sales\" title=\"Sales by region\">\nBody.\n\n",
+      "title": "Sales by region"
+    },
+    {
+      "name": "a title in the frontmatter",
+      "id": "sales",
+      "reply": "<artifact id=\"sales\" title=\"Sales by region\">\n---\ntitle: Regional sales\n---\n\nBody.\n\n",
+      "title": "Regional sales"
+    }
+  ]
+}

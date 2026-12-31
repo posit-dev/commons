@@ -41,7 +41,10 @@ def app(client: Agent, *, toolbar: bool = True, **kwargs: Any) -> shiny.App:
         "commons",
         id="chat",
         theme=theme(),
-        toolbar_global=shiny_ui.toolbar(shiny_ui.input_dark_mode()) if toolbar else None,
+        drawer=shinychat.chat_drawer(width=640, open=False),
+        toolbar_global=shiny_ui.toolbar(shiny_ui.input_dark_mode())
+        if toolbar
+        else None,
     )
 
     def chat_server(

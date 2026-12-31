@@ -14,11 +14,12 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 import pandas as pd
 import pyarrow as pa
 import pytest
+from pydantic import Field
 
 from commons import Commons, data_source
 from commons._artifacts._commons import KNIT_INIT, ask_host, resolve_artifact_input
@@ -27,6 +28,8 @@ from commons._artifacts._knit import ArtifactRun, KnitOutcome
 from commons._execution._driver import Worker
 from commons._execution._protocol import Result, decode_value, encode_value
 from commons._execution._sandbox import protection_mode
+
+from ._shared import load_shared_fixture
 
 try:
     _PROTECTION = protection_mode()
@@ -37,6 +40,8 @@ needs_worker = pytest.mark.skipif(
     _PROTECTION is None or os.name != "posix",
     reason="this host cannot sandbox the worker",
 )
+
+ARGUMENTS: dict[str, Any] = load_shared_fixture("artifact-arguments")
 
 DICTIONARY = """
 name: retail sales
@@ -121,6 +126,44 @@ def test_cells_and_inline_expressions_knit_with_data_from_commons(
     assert '<details class="commons-code"><summary>Code</summary>' in page
     assert "<td>Americas</td>" in page
     assert "EMEA brought in 800." in page
+
+
+@needs_worker
+def test_a_runs_outcome_is_announced_with_its_lock_free() -> None:
+    """Whoever waits on a run may take a lock of its own that is held while it
+    reads the run, so announcing the outcome under the run's lock deadlocks."""
+    run = ArtifactRun(
+        "report",
+        "Report",
+        resolve=lambda m, a: None,
+        notify=Recorder(),
+        worker=quick_worker,
+    )
+    free: list[bool] = []
+
+    def check(_: Any) -> None:
+        def take() -> None:
+            taken = run.sending.acquire(timeout=5)
+            if taken:
+                run.sending.release()
+            free.append(taken)
+
+        other = threading.Thread(target=take)
+        other.start()
+        other.join()
+
+    try:
+        # The cell sleeps so the callback is attached well before it ends.
+        outcome = run.finish("```{python}\nimport time\ntime.sleep(0.5)\n```\n")
+        outcome.add_done_callback(check)
+        outcome.result(timeout=60)
+        for _ in range(100):
+            if free:
+                break
+            threading.Event().wait(0.1)
+    finally:
+        run.close()
+    assert free == [True]
 
 
 @needs_worker
@@ -383,6 +426,68 @@ def test_a_document_can_call_only_the_trusted_calculations_and_sql(
         sales_commons, "run_sql", {"query": "SELECT count(*) AS n FROM sales"}
     )
     assert table.column("n").to_pylist() == [3]
+
+
+@pytest.mark.parametrize("method", ["metrics", "calculation"])
+@pytest.mark.parametrize("arguments", [{"REGION": "EMEA"}, '{"REGION": "EMEA"}'])
+def test_a_documents_call_takes_arguments_as_the_tool_does(
+    method: str, arguments: Any
+) -> None:
+    """The model runs a calculation with its tool first, which takes JSON text.
+
+    A document that repeats the call has to pass on the same values, whether
+    it writes them as that text or as a dict.
+    """
+
+    class RecordingCommons:
+        received: Any = None
+
+        def metrics(self, arguments: Any) -> int:
+            self.received = arguments
+            return 1
+
+        calculation = metrics
+
+    commons = RecordingCommons()
+    resolve_artifact_input(commons, method, {"arguments": arguments})
+
+    assert commons.received == {"REGION": "EMEA"}
+
+
+def test_the_arguments_fixture_has_cases() -> None:
+    assert ARGUMENTS["cases"]
+
+
+@pytest.mark.parametrize("case", ARGUMENTS["cases"], ids=lambda case: case["name"])
+def test_a_documents_calls_take_arguments_as_text_or_an_object(
+    case: dict[str, Any], tmp_path: Path
+) -> None:
+    """The skill promises the tools' arguments, so both packages must take both forms."""
+    from commons import measure, semantic_layer
+
+    sales = pd.DataFrame(ARGUMENTS["sales"])
+
+    @measure(description="Count a region's orders.")
+    def order_count(
+        region: Annotated[str, Field(description="The sales region.")],
+    ) -> int:
+        return int((sales["region"] == region).sum())
+
+    dictionary = tmp_path / "data-dict.yaml"
+    dictionary.write_text(DICTIONARY, encoding="utf-8")
+    commons = Commons(
+        data_sources={"sales_db": data_source(sales=sales, dictionary=dictionary)},
+        semantic_layer=semantic_layer(order_count),
+    )
+
+    if case.get("refused"):
+        with pytest.raises(ValueError, match="arguments"):
+            resolve_artifact_input(commons, case["method"], case["call"])
+        return
+    value = resolve_artifact_input(commons, case["method"], case["call"])
+    if isinstance(value, pa.Table):
+        (value,) = value.column("total_revenue").to_pylist()
+    assert value == case["value"]
 
 
 def test_adjacent_code_folds_merge_into_one() -> None:

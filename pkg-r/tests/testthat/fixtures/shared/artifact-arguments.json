@@ -1,0 +1,40 @@
+{
+  "description": "How a document's `commons` calls take `arguments`: as JSON text, which is how the matching tools take them, or as an object. Each runner builds a `sales` table from `sales`, a governed metric `total_revenue` that sums `revenue`, and a measure `order_count` that counts the orders in its `region`. A case gives the answer as `value`, or `refused` when the call must fail: a governed metric takes no arguments, and empty text gives it none.",
+  "sales": [
+    { "region": "EMEA", "revenue": 500 },
+    { "region": "Americas", "revenue": 900 },
+    { "region": "EMEA", "revenue": 300 }
+  ],
+  "cases": [
+    {
+      "name": "a measure's arguments as text",
+      "method": "measure",
+      "call": { "name": "order_count", "arguments": "{\"region\": \"EMEA\"}" },
+      "value": 2
+    },
+    {
+      "name": "a measure's arguments as an object",
+      "method": "measure",
+      "call": { "name": "order_count", "arguments": { "region": "EMEA" } },
+      "value": 2
+    },
+    {
+      "name": "a metric with an empty object as text",
+      "method": "metrics",
+      "call": { "metrics": "total_revenue", "arguments": "{}" },
+      "value": 1700
+    },
+    {
+      "name": "a metric with empty text",
+      "method": "metrics",
+      "call": { "metrics": "total_revenue", "arguments": "" },
+      "value": 1700
+    },
+    {
+      "name": "a governed metric given arguments",
+      "method": "metrics",
+      "call": { "metrics": "total_revenue", "arguments": "{\"region\": \"EMEA\"}" },
+      "refused": true
+    }
+  ]
+}

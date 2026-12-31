@@ -19,7 +19,7 @@
 
   const artifactFor = (state, id) => {
     if (!state.artifacts.has(id)) {
-      state.artifacts.set(id, { id, pieces: [], status: "writing", error: null, thumbnail: null });
+      state.artifacts.set(id, { id, pieces: [], status: "writing", notice: null, dropped: null, thumbnail: null });
     }
     return state.artifacts.get(id);
   };
@@ -44,33 +44,39 @@
     }
     if (!msg.id) return;
     const a = artifactFor(state, msg.id);
+    if (msg.title != null) a.title = msg.title;
     switch (msg.type) {
       case "open":
         state.current = a.id;
-        Object.assign(a, { pieces: [], status: "writing", error: null });
+        Object.assign(a, { pieces: [], status: "writing", notice: null, dropped: null });
         break;
       case "version":
         state.current = a.id;
-        Object.assign(a, { status: "running", error: null });
+        Object.assign(a, { status: "running", notice: null, dropped: null });
         break;
       case "pieces":
         patch(a, msg);
         break;
       case "status":
-        Object.assign(a, { status: msg.status, error: msg.error || null });
+        // A version that finishes after a rewrite dropped keeps the reason.
+        Object.assign(a, { status: msg.status, notice: msg.error || null });
         break;
       case "rejected":
-        Object.assign(a, { status: "failed", error: msg.error });
+        // A refused edit saves no version, so an earlier dropped rewrite still counts.
+        Object.assign(a, { status: "failed", notice: msg.error });
         break;
       case "error":
-        Object.assign(a, { status: "failed", error: scanErrors[msg.reason] });
+        Object.assign(a, { status: "failed", dropped: scanErrors[msg.reason] });
         break;
       case "select":
-        state.current = a.id;
+      case "refresh":
+        // A refresh redraws a document without changing which one is shown.
+        if (msg.type === "select") state.current = a.id;
+        if (msg.type === "refresh") a.dropped = null;
         Object.assign(a, {
           pieces: [],
           status: msg.status,
-          error: msg.error || null,
+          notice: msg.error || null,
           thumbnail: msg.thumbnail || null,
         });
         patch(a, msg);
@@ -116,7 +122,11 @@
   // The stylesheet is inlined because the frame's opaque origin makes its
   // requests cross-site, so they go without the cookie a login-gated host
   // like Connect needs.
-  const nonce = crypto.randomUUID();
+  // getRandomValues, unlike randomUUID, also works on a page served over
+  // plain HTTP from another host.
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   let documentCss = null;
   const loadDocumentCss = () => {
     documentCss ??= fetch(new URL("commons-document.css", assetRoot))
@@ -242,7 +252,16 @@ parent.postMessage("ready", "*");
         share.hidden =
           a.status !== "ready" || !document.querySelector(".commons-share-config");
       }
-      notice.innerHTML = a.error ? `<p>${escape(a.error)}</p>` : "";
+      // `notice` is the server's message about the document; `dropped` says why
+      // the last rewrite wasn't saved. Both can apply at once.
+      const text = [a.notice, a.dropped].filter(Boolean).join(" ");
+      // Rewriting the alert makes screen readers announce it again, so
+      // rewrite it only when the document or its notice changes.
+      const key = `${a.id}\n${text}`;
+      if (notice.dataset.key !== key) {
+        notice.dataset.key = key;
+        notice.innerHTML = text ? `<p>${escape(text)}</p>` : "";
+      }
 
       const frame = this.frame();
       frame.title = a.title || "Document";

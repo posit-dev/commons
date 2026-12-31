@@ -225,9 +225,10 @@ class ArtifactRun:
                 self.close(wait=False)
                 with self._lock:
                     self._emit()
-                    outcome.set_result(
-                        KnitOutcome(html=list(self._sent), errors=self._errors())
-                    )
+                    result = KnitOutcome(html=list(self._sent), errors=self._errors())
+                # Outside the lock: the store's callbacks take its own lock, which
+                # is held while it reads this run.
+                outcome.set_result(result)
 
             idle = not self._running and not self._pending
             if not idle:
@@ -245,6 +246,27 @@ class ArtifactRun:
         """The code units and how each one ran."""
         with self._lock:
             return [dict(unit) for unit in self._units]
+
+    def html(self) -> list[str]:
+        """Each piece's HTML as last sent to the view."""
+        return list(self._sent)
+
+    @property
+    def heading(self) -> str:
+        """The document's title: its frontmatter's, or else its tag's."""
+        with self._lock:
+            return str((self._front or {}).get("title") or self.title)
+
+    @property
+    def front_error(self) -> str | None:
+        """Why the frontmatter was refused, or None."""
+        with self._lock:
+            return self._front_error
+
+    @property
+    def sending(self) -> threading.RLock:
+        """Held while the run sends pieces, so a copy of them sent meanwhile stays current."""
+        return self._lock
 
     def stop(self) -> None:
         """Stop the code still running or waiting, which becomes an error in place.

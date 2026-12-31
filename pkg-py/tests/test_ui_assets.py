@@ -18,13 +18,19 @@ from commons._ui._assets import (
 )
 
 
-def test_the_dependency_serves_the_chat_script_and_stylesheet() -> None:
+def test_the_dependency_serves_the_chat_and_document_scripts_and_stylesheets() -> None:
     dep = commons_chat_dependency()
     assert dep.name == "commons-chat"
     rendered = dep.as_dict()
     base = asset_base_url()
-    assert rendered["script"] == [{"src": f"{base}/commons-chat.js"}]
-    assert rendered["stylesheet"][0]["href"] == f"{base}/commons-chat.css"
+    assert rendered["script"] == [
+        {"src": f"{base}/commons-chat.js"},
+        {"src": f"{base}/commons-artifact.js"},
+    ]
+    assert [s["href"] for s in rendered["stylesheet"]] == [
+        f"{base}/commons-chat.css",
+        f"{base}/commons-artifact.css",
+    ]
 
 
 def test_the_dependency_serves_the_icons_beside_them() -> None:

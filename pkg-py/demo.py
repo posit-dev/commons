@@ -7,8 +7,9 @@ The chat is assembled here rather than through `commons.ui.app()`, because
 `app()` shares one agent across sessions; a deployed app should instead build
 one agent per session, inside the server function. The assembly is three pieces,
 at the bottom of this file: the page from `shinychat.page_chat()` with
-`theme=commons.ui.theme()`, a server function passing a fresh agent to
-`commons.ui.server()`, and `shiny.App()` joining the two.
+`theme=commons.ui.theme()` and a drawer for documents, a server function
+passing a fresh agent to `commons.ui.server()`, and `shiny.App()` joining the
+two.
 
 This demo is analogous to `pkg-r/inst/demo.R` in the R implementation. You
 can also play around with the demo interactively in a notebook by using
@@ -292,6 +293,7 @@ app_ui = shinychat.page_chat(
     id="chat",
     greeting=GREETING,
     theme=commons.ui.theme(),
+    drawer=shinychat.chat_drawer(width=640, open=False),
 )
 
 
