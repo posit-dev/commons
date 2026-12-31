@@ -191,10 +191,12 @@ class FakeHistory:
 
 @dataclass
 class _Stream:
-    state: str = "initial"
+    state: reactive.Value[str] = field(
+        default_factory=lambda: reactive.value("initial")
+    )
 
     def status(self) -> str:
-        return self.state
+        return self.state()
 
 
 @dataclass

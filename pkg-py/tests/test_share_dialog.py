@@ -440,6 +440,26 @@ async def test_the_viewers_connect_client_outlasts_a_dialog_closed_mid_publish(
     await session.close()
 
 
+async def test_a_share_made_while_an_answer_streams_is_saved_once_it_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """shinychat never replaces an exchange it has saved, so saving one part-way
+    through would lose the rest of its answer.
+    """
+    _, s, session = await open_session(monkeypatch)
+    s.chat.latest_message_stream.state.set("running")
+    await open_output_share(session, s)
+    assert s.chat.history.saves == 0
+    assert "fingerprint" in (s.receipt() or {})
+
+    async with reactive.lock():
+        s.chat.latest_message_stream.state.set("success")
+        await reactive.flush()
+    await session.settle()
+    assert s.chat.history.saves == 1
+    await session.close()
+
+
 @pytest.mark.parametrize("second", ["busy", "streaming", "gone"])
 async def test_a_share_whose_dialog_was_replaced_still_ends(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, second: str
@@ -456,7 +476,7 @@ async def test_a_share_whose_dialog_was_replaced_still_ends(
     _send(session, chat_share_output={"id": s.output_id, "nonce": 1})
     await _until(lambda: "POST content/copy1/deploy" in connect.requests)
     if second == "streaming":
-        s.chat.latest_message_stream.state = "running"
+        s.chat.latest_message_stream.state.set("running")
     id = s.output_id if second == "busy" else "0123456789abcdef"
     _send(session, chat_share_output={"id": id, "nonce": 2})
     await _until(lambda: len(session.modals) == 2)
@@ -594,7 +614,7 @@ async def test_an_output_still_streaming_asks_the_viewer_to_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     connect, s, session = await open_session(monkeypatch)
-    s.chat.latest_message_stream.state = "running"
+    s.chat.latest_message_stream.state.set("running")
 
     await session.set_inputs(chat_share_output={"id": "0123456789abcdef", "nonce": 1})
 

@@ -325,6 +325,8 @@ class _ShareDialog:
         # dialog.
         self.current: _Share | None = None
         self.busy: _Share | None = None
+        # Whether receipts changed while an answer was streaming.
+        self.unsaved = False
         self.tasks: set[asyncio.Task[Any]] = set()
         self.search_task: asyncio.Task[None] | None = None
         self.view: dict[str, reactive.Value[Any]] = {
@@ -422,7 +424,12 @@ class _ShareDialog:
 
     async def save_history(self) -> None:
         # Receipts are saved with the conversation, which otherwise saves
-        # only when an answer finishes.
+        # only when an answer finishes. While one streams, the save waits:
+        # shinychat never replaces an exchange it has saved, so saving one
+        # part-way through would lose the rest of its answer.
+        self.unsaved = self.streaming()
+        if self.unsaved:
+            return
         try:
             await self.chat.history.save()
         except Exception:
@@ -919,6 +926,12 @@ class _ShareDialog:
 
         for name, handler in self.targets().items():
             self._on(name, self._when_ready(handler))
+
+        @reactive.effect
+        async def _() -> None:
+            status = self.chat.latest_message_stream.status()
+            if status != "running" and self.unsaved:
+                await self.save_history()
 
         def update(value: Any) -> None:
             share = self.current
